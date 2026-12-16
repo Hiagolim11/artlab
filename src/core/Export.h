@@ -1,0 +1,60 @@
+#pragma once
+
+#include <QByteArray>
+#include <QImage>
+#include <QList>
+#include <QRect>
+#include <QString>
+#include <QStringList>
+
+class Sprite;
+
+constexpr int kMinExportScale = 1;
+constexpr int kMaxExportScale = 10;
+
+struct ExportOptions
+{
+    int scale = 1;           // 1–10, vizinho mais próximo
+    bool visibleOnly = true; // false = inclui as camadas ocultas
+    int firstFrame = 0;      // intervalo inclusivo, a partir de 0
+    int lastFrame = -1;      // -1 = último quadro
+
+    bool operator==(const ExportOptions&) const = default;
+};
+
+enum class SheetLayout { Row, Column, Grid };
+
+struct SheetOptions
+{
+    SheetLayout layout = SheetLayout::Row;
+    int columns = 4; // só em Grid
+    int spacing = 0; // pixels entre as células (não na borda)
+
+    bool operator==(const SheetOptions&) const = default;
+};
+
+// Quadros do intervalo, limitado ao sprite; nunca vazio.
+QList<int> exportFrameList(const Sprite& sprite, const ExportOptions& options);
+// Composto do quadro em ARGB32, ampliado pela escala (limitada a 1–10).
+QImage renderExportFrame(const Sprite& sprite, int frame, const ExportOptions& options);
+
+// Posição de cada célula na folha; as colunas da grade ficam entre 1 e count.
+QList<QRect> layoutSheet(int count, QSize cell, const SheetOptions& sheet, QSize* sheetSize);
+QImage buildSpritesheet(const Sprite& sprite, const ExportOptions& options, const SheetOptions& sheet,
+                        QList<QRect>* rects);
+// JSON para engines: retângulo e duração de cada quadro exportado, na ordem.
+QByteArray spritesheetJson(const Sprite& sprite, const ExportOptions& options, const QList<QRect>& rects,
+                           const QString& imageFileName, QSize sheetSize);
+
+// "d/nome.png" → d/nome_000.png, d/nome_001.png… (pelo menos 3 dígitos).
+QStringList pngSequencePaths(const QString& basePath, int count);
+
+// Gravam com QSaveFile. Em falha devolvem false e a mensagem (pt-BR) com o nome do arquivo.
+// A spritesheet grava também <nome>.json ao lado do PNG.
+bool exportSpritesheet(const Sprite& sprite, const QString& pngPath, const ExportOptions& options,
+                       const SheetOptions& sheet, QString* error);
+bool exportPngSequence(const Sprite& sprite, const QString& basePath, const ExportOptions& options,
+                       QString* error);
+
+// Uso interno das exportações (e do GIF): grava bytes ou um PNG com segurança.
+bool writeFileSafely(const QString& path, const QByteArray& bytes, QString* error);

@@ -1,0 +1,210 @@
+#include <QtTest>
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+
+#include "Export.h"
+#include "Sprite.h"
+
+class TstExport : public QObject
+{
+    Q_OBJECT
+    QTemporaryDir dir;
+    std::unique_ptr<Sprite> s;
+    const QRgb red = qRgba(255, 0, 0, 255);
+    const QRgb green = qRgba(0, 255, 0, 255);
+    const QRgb blue = qRgba(0, 0, 255, 255);
+    const QRgb white = qRgba(255, 255, 255, 255);
+
+    ExportOptions opts(int scale = 1, bool visibleOnly = true, int first = 0, int last = -1)
+    {
+        ExportOptions o;
+        o.scale = scale;
+        o.visibleOnly = visibleOnly;
+        o.firstFrame = first;
+        o.lastFrame = last;
+        return o;
+    }
+    SheetOptions sheet(SheetLayout layout, int columns = 4, int spacing = 0)
+    {
+        SheetOptions o;
+        o.layout = layout;
+        o.columns = columns;
+        o.spacing = spacing;
+        return o;
+    }
+
+private slots:
+    void init()
+    {
+        s = Sprite::create(4, 2);
+        s->layer(0).name = QStringLiteral("A");
+        s->addLayer(QStringLiteral("B"));
+        s->layer(1).visible = false;
+        s->frame(0).durationMs = 100;
+        s->addFrame(200);
+        s->addFrame(300);
+        const QRgb colors[3] = {red, green, blue};
+        for (int f = 0; f < 3; ++f) {
+            s->ensureCel(0, f).setPixel(0, 0, colors[f]);
+            s->ensureCel(1, f).setPixel(1, 0, white);
+        }
+    }
+
+    void frameListClampsRange()
+    {
+        QCOMPARE(exportFrameList(*s, opts()), (QList<int>{0, 1, 2}));
+        QCOMPARE(exportFrameList(*s, opts(1, true, 1, 1)), QList<int>{1});
+        QCOMPARE(exportFrameList(*s, opts(1, true, 5, -1)), QList<int>{2});
+        QCOMPARE(exportFrameList(*s, opts(1, true, 0, 99)), (QList<int>{0, 1, 2}));
+        QCOMPARE(exportFrameList(*s, opts(1, true, 2, 0)), QList<int>{2});
+        QCOMPARE(exportFrameList(*s, opts(1, true, -3, -1)), (QList<int>{0, 1, 2}));
+    }
+
+    void renderScalesNearest()
+    {
+        const QImage img = renderExportFrame(*s, 0, opts(3));
+        QCOMPARE(img.size(), QSize(12, 6));
+        QCOMPARE(img.format(), QImage::Format_ARGB32);
+        for (int y = 0; y < 3; ++y)
+            for (int x = 0; x < 3; ++x)
+                QCOMPARE(img.pixel(x, y), red);
+        QCOMPARE(qAlpha(img.pixel(3, 0)), 0);
+        QCOMPARE(renderExportFrame(*s, 0, opts(0)).size(), QSize(4, 2));
+        QCOMPARE(renderExportFrame(*s, 0, opts(11)).size(), QSize(40, 20));
+    }
+
+    void hiddenLayersFollowOption()
+    {
+        QCOMPARE(qAlpha(renderExportFrame(*s, 1, opts(1, true)).pixel(1, 0)), 0);
+        QCOMPARE(renderExportFrame(*s, 1, opts(1, false)).pixel(1, 0), white);
+        QCOMPARE(renderExportFrame(*s, 1, opts(1, false)).pixel(0, 0), green);
+    }
+
+    void sheetRowColumnGrid()
+    {
+        QSize size;
+        QList<QRect> rects = layoutSheet(3, QSize(4, 2), sheet(SheetLayout::Row), &size);
+        QCOMPARE(size, QSize(12, 2));
+        QCOMPARE(rects, (QList<QRect>{QRect(0, 0, 4, 2), QRect(4, 0, 4, 2), QRect(8, 0, 4, 2)}));
+        rects = layoutSheet(3, QSize(4, 2), sheet(SheetLayout::Column), &size);
+        QCOMPARE(size, QSize(4, 6));
+        QCOMPARE(rects.at(2), QRect(0, 4, 4, 2));
+        rects = layoutSheet(3, QSize(4, 2), sheet(SheetLayout::Grid, 2), &size);
+        QCOMPARE(size, QSize(8, 4));
+        QCOMPARE(rects.at(1), QRect(4, 0, 4, 2));
+        QCOMPARE(rects.at(2), QRect(0, 2, 4, 2));
+        rects = layoutSheet(3, QSize(4, 2), sheet(SheetLayout::Grid, 0), &size); // colunas limitadas a 1..count
+        QCOMPARE(size, QSize(4, 6));
+        rects = layoutSheet(3, QSize(4, 2), sheet(SheetLayout::Grid, 50), &size);
+        QCOMPARE(size, QSize(12, 2));
+    }
+
+    void sheetSpacingBetweenCells()
+    {
+        QSize size;
+        const QList<QRect> rects = layoutSheet(3, QSize(4, 2), sheet(SheetLayout::Row, 4, 2), &size);
+        QCOMPARE(size, QSize(16, 2));
+        QCOMPARE(rects.at(1).x(), 6);
+        QCOMPARE(rects.at(2).x(), 12);
+        QList<QRect> out;
+        const QImage img = buildSpritesheet(*s, opts(), sheet(SheetLayout::Row, 4, 2), &out);
+        QCOMPARE(img.size(), QSize(16, 2));
+        QCOMPARE(img.pixel(6, 0), green);
+        QCOMPARE(qAlpha(img.pixel(4, 0)), 0); // espaçamento transparente
+    }
+
+    void jsonHasRectsAndDurations()
+    {
+        QList<QRect> rects;
+        const QImage img = buildSpritesheet(*s, opts(2), sheet(SheetLayout::Row), &rects);
+        QCOMPARE(img.size(), QSize(24, 4));
+        const QByteArray json = spritesheetJson(*s, opts(2), rects, QStringLiteral("heroi.png"), img.size());
+        const QJsonObject root = QJsonDocument::fromJson(json).object();
+        const QJsonArray frames = root.value("frames").toArray();
+        QCOMPARE(frames.size(), 3);
+        const QJsonObject f1 = frames.at(1).toObject();
+        QCOMPARE(f1.value("filename").toString(), QStringLiteral("heroi_001"));
+        const QJsonObject r = f1.value("frame").toObject();
+        QCOMPARE(r.value("x").toInt(), 8);
+        QCOMPARE(r.value("y").toInt(), 0);
+        QCOMPARE(r.value("w").toInt(), 8);
+        QCOMPARE(r.value("h").toInt(), 4);
+        QCOMPARE(f1.value("duration").toInt(), 200);
+        const QJsonObject meta = root.value("meta").toObject();
+        QCOMPARE(meta.value("app").toString(), QStringLiteral("ArtLab"));
+        QCOMPARE(meta.value("image").toString(), QStringLiteral("heroi.png"));
+        QCOMPARE(meta.value("size").toObject().value("w").toInt(), 24);
+        QCOMPARE(meta.value("size").toObject().value("h").toInt(), 4);
+        QCOMPARE(meta.value("scale").toInt(), 2);
+    }
+
+    void jsonFollowsRange()
+    {
+        QList<QRect> rects;
+        const ExportOptions o = opts(1, true, 1, 2);
+        const QImage img = buildSpritesheet(*s, o, sheet(SheetLayout::Row), &rects);
+        QCOMPARE(img.size(), QSize(8, 2));
+        QCOMPARE(img.pixel(0, 0), green);
+        const QJsonArray frames =
+            QJsonDocument::fromJson(spritesheetJson(*s, o, rects, QStringLiteral("x.png"), img.size()))
+                .object().value("frames").toArray();
+        QCOMPARE(frames.size(), 2);
+        QCOMPARE(frames.at(0).toObject().value("filename").toString(), QStringLiteral("x_000"));
+        QCOMPARE(frames.at(0).toObject().value("duration").toInt(), 200);
+        QCOMPARE(frames.at(1).toObject().value("duration").toInt(), 300);
+    }
+
+    void exportSpritesheetWritesBoth()
+    {
+        const QString png = dir.filePath(QStringLiteral("heroi.png"));
+        QString error;
+        QVERIFY2(exportSpritesheet(*s, png, opts(), sheet(SheetLayout::Row), &error), qPrintable(error));
+        const QImage back(png);
+        QCOMPARE(back.size(), QSize(12, 2));
+        QCOMPARE(back.pixel(4, 0), green);
+        QFile json(dir.filePath(QStringLiteral("heroi.json")));
+        QVERIFY(json.open(QIODevice::ReadOnly));
+        const QJsonObject root = QJsonDocument::fromJson(json.readAll()).object();
+        QCOMPARE(root.value("frames").toArray().size(), 3);
+        QCOMPARE(root.value("meta").toObject().value("image").toString(), QStringLiteral("heroi.png"));
+    }
+
+    void pngSequenceNames()
+    {
+        QCOMPARE(pngSequencePaths(QStringLiteral("d/x.png"), 3),
+                 (QStringList{"d/x_000.png", "d/x_001.png", "d/x_002.png"}));
+        QCOMPARE(pngSequencePaths(QStringLiteral("d/x.png"), 1200).first(), QStringLiteral("d/x_0000.png"));
+        QCOMPARE(pngSequencePaths(QStringLiteral("d/x.png"), 1200).last(), QStringLiteral("d/x_1199.png"));
+        QCOMPARE(pngSequencePaths(QStringLiteral("d/x"), 1), QStringList{"d/x_000.png"});
+    }
+
+    void exportPngSequenceWrites()
+    {
+        const QString base = dir.filePath(QStringLiteral("seq/x.png"));
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("seq")));
+        QString error;
+        QVERIFY2(exportPngSequence(*s, base, opts(1, true, 1, 2), &error), qPrintable(error));
+        const QStringList files = QDir(dir.filePath(QStringLiteral("seq"))).entryList(QDir::Files, QDir::Name);
+        QCOMPARE(files, (QStringList{"x_000.png", "x_001.png"}));
+        QCOMPARE(QImage(dir.filePath(QStringLiteral("seq/x_000.png"))).pixel(0, 0), green);
+        QCOMPARE(QImage(dir.filePath(QStringLiteral("seq/x_001.png"))).pixel(0, 0), blue);
+    }
+
+    void exportToMissingDirFails()
+    {
+        const QString png = dir.filePath(QStringLiteral("nao-existe/heroi.png"));
+        QString error;
+        QVERIFY(!exportSpritesheet(*s, png, opts(), sheet(SheetLayout::Row), &error));
+        QVERIFY2(error.contains(QStringLiteral("heroi")), qPrintable(error));
+        error.clear();
+        QVERIFY(!exportPngSequence(*s, png, opts(), &error));
+        QVERIFY(!error.isEmpty());
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("nao-existe"))));
+    }
+};
+
+QTEST_MAIN(TstExport)
+#include "tst_export.moc"

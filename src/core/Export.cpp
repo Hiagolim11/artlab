@@ -1,0 +1,198 @@
+#include "Export.h"
+
+#include "Composite.h"
+#include "PaintCommand.h"
+#include "Sprite.h"
+
+#include <QBuffer>
+#include <QCoreApplication>
+#include <QFileInfo>
+#include <QImageWriter>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+
+#include <algorithm>
+
+namespace {
+
+QString tr(const char* text)
+{
+    return QCoreApplication::translate("Export", text);
+}
+
+QString writeError(const QString& path)
+{
+    return tr("Não foi possível gravar \"%1\".").arg(QFileInfo(path).fileName());
+}
+
+int clampScale(int scale)
+{
+    return std::clamp(scale, kMinExportScale, kMaxExportScale);
+}
+
+int sequenceDigits(int count)
+{
+    return std::max(3, int(QString::number(std::max(count - 1, 0)).size()));
+}
+
+// Pasta (com a barra) e nome-base de "d/nome.png".
+std::pair<QString, QString> splitBase(const QString& path)
+{
+    const QFileInfo info(path);
+    const QString prefix = path.left(path.size() - info.fileName().size());
+    return {prefix, info.completeBaseName()};
+}
+
+QString sequenceName(const QString& base, int index, int digits)
+{
+    return base + QLatin1Char('_') + QStringLiteral("%1").arg(index, digits, 10, QLatin1Char('0'));
+}
+
+bool writePng(const QImage& image, const QString& path, QString* error)
+{
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    QImageWriter writer(&buffer, "png");
+    if (!writer.write(image)) {
+        if (error)
+            *error = writeError(path);
+        return false;
+    }
+    return writeFileSafely(path, bytes, error);
+}
+
+} // namespace
+
+bool writeFileSafely(const QString& path, const QByteArray& bytes, QString* error)
+{
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+        if (error)
+            *error = writeError(path);
+        return false;
+    }
+    return true;
+}
+
+QList<int> exportFrameList(const Sprite& sprite, const ExportOptions& options)
+{
+    const int count = sprite.frameCount();
+    const int first = std::clamp(options.firstFrame, 0, count - 1);
+    int last = options.lastFrame < 0 ? count - 1 : std::clamp(options.lastFrame, 0, count - 1);
+    last = std::max(last, first);
+    QList<int> frames;
+    for (int f = first; f <= last; ++f)
+        frames.append(f);
+    return frames;
+}
+
+QImage renderExportFrame(const Sprite& sprite, int frame, const ExportOptions& options)
+{
+    const QImage image = compositeFrame(sprite, frame, !options.visibleOnly);
+    const int scale = clampScale(options.scale);
+    if (scale == 1)
+        return image;
+    return image.scaled(image.size() * scale, Qt::IgnoreAspectRatio, Qt::FastTransformation)
+        .convertToFormat(QImage::Format_ARGB32);
+}
+
+QList<QRect> layoutSheet(int count, QSize cell, const SheetOptions& sheet, QSize* sheetSize)
+{
+    QList<QRect> rects;
+    if (count <= 0) {
+        if (sheetSize)
+            *sheetSize = QSize();
+        return rects;
+    }
+    const int spacing = std::max(sheet.spacing, 0);
+    int columns = count;
+    if (sheet.layout == SheetLayout::Column)
+        columns = 1;
+    else if (sheet.layout == SheetLayout::Grid)
+        columns = std::clamp(sheet.columns, 1, count);
+    const int rows = (count + columns - 1) / columns;
+    for (int i = 0; i < count; ++i) {
+        const int col = i % columns;
+        const int row = i / columns;
+        rects.append(QRect(col * (cell.width() + spacing), row * (cell.height() + spacing), cell.width(), cell.height()));
+    }
+    if (sheetSize)
+        *sheetSize = QSize(columns * cell.width() + (columns - 1) * spacing, rows * cell.height() + (rows - 1) * spacing);
+    return rects;
+}
+
+QImage buildSpritesheet(const Sprite& sprite, const ExportOptions& options, const SheetOptions& sheet,
+                        QList<QRect>* rects)
+{
+    const QList<int> frames = exportFrameList(sprite, options);
+    const QSize cell = sprite.size() * clampScale(options.scale);
+    QSize size;
+    const QList<QRect> layout = layoutSheet(int(frames.size()), cell, sheet, &size);
+    QImage out(size, QImage::Format_ARGB32);
+    out.fill(0);
+    for (qsizetype i = 0; i < frames.size(); ++i)
+        copyPixels(out, renderExportFrame(sprite, frames.at(i), options), layout.at(i).topLeft());
+    if (rects)
+        *rects = layout;
+    return out;
+}
+
+QByteArray spritesheetJson(const Sprite& sprite, const ExportOptions& options, const QList<QRect>& rects,
+                           const QString& imageFileName, QSize sheetSize)
+{
+    const QList<int> frames = exportFrameList(sprite, options);
+    const QString base = QFileInfo(imageFileName).completeBaseName();
+    const int digits = sequenceDigits(int(frames.size()));
+    QJsonArray list;
+    for (qsizetype i = 0; i < frames.size() && i < rects.size(); ++i) {
+        const QRect& r = rects.at(i);
+        list.append(QJsonObject{
+            {"filename", sequenceName(base, int(i), digits)},
+            {"frame", QJsonObject{{"x", r.x()}, {"y", r.y()}, {"w", r.width()}, {"h", r.height()}}},
+            {"duration", sprite.frame(frames.at(i)).durationMs},
+        });
+    }
+    const QJsonObject meta{
+        {"app", "ArtLab"},
+        {"image", imageFileName},
+        {"size", QJsonObject{{"w", sheetSize.width()}, {"h", sheetSize.height()}}},
+        {"scale", clampScale(options.scale)},
+    };
+    return QJsonDocument(QJsonObject{{"frames", list}, {"meta", meta}}).toJson(QJsonDocument::Indented);
+}
+
+QStringList pngSequencePaths(const QString& basePath, int count)
+{
+    const auto [prefix, base] = splitBase(basePath);
+    const int digits = sequenceDigits(count);
+    QStringList paths;
+    for (int i = 0; i < count; ++i)
+        paths.append(prefix + sequenceName(base, i, digits) + QStringLiteral(".png"));
+    return paths;
+}
+
+bool exportSpritesheet(const Sprite& sprite, const QString& pngPath, const ExportOptions& options,
+                       const SheetOptions& sheet, QString* error)
+{
+    QList<QRect> rects;
+    const QImage image = buildSpritesheet(sprite, options, sheet, &rects);
+    if (!writePng(image, pngPath, error))
+        return false;
+    const auto [prefix, base] = splitBase(pngPath);
+    const QByteArray json = spritesheetJson(sprite, options, rects, QFileInfo(pngPath).fileName(), image.size());
+    return writeFileSafely(prefix + base + QStringLiteral(".json"), json, error);
+}
+
+bool exportPngSequence(const Sprite& sprite, const QString& basePath, const ExportOptions& options,
+                       QString* error)
+{
+    const QList<int> frames = exportFrameList(sprite, options);
+    const QStringList paths = pngSequencePaths(basePath, int(frames.size()));
+    for (qsizetype i = 0; i < frames.size(); ++i)
+        if (!writePng(renderExportFrame(sprite, frames.at(i), options), paths.at(i), error))
+            return false;
+    return true;
+}
