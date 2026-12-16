@@ -60,7 +60,7 @@ QString exportSizeError(const Sprite& sprite, ExportKind kind, const ExportOptio
 // "d/nome.png" → d/nome_000.png, d/nome_001.png… (pelo menos 3 dígitos).
 QStringList pngSequencePaths(const QString& basePath, int count);
 
-// Gravam com QSaveFile. Em falha devolvem false e a mensagem (pt-BR) com o nome do arquivo.
+// Gravam com writeFileSafely. Em falha devolvem false e a mensagem (pt-BR) com o nome do arquivo.
 // Resultado grande demais (exportSizeError) falha antes de gerar qualquer imagem.
 // A spritesheet grava também <nome>.json ao lado do PNG.
 bool exportSpritesheet(const Sprite& sprite, const QString& pngPath, const ExportOptions& options,
@@ -70,5 +70,19 @@ bool exportPngSequence(const Sprite& sprite, const QString& basePath, const Expo
 // GIF animado com as durações dos quadros, loop infinito e transparência.
 bool exportGif(const Sprite& sprite, const QString& path, const ExportOptions& options, QString* error);
 
-// Uso interno das exportações (e do GIF): grava bytes ou um PNG com segurança.
+// Exportação em memória (para juntar num .zip ou compartilhar): os arquivos com os nomes que teriam
+// numa pasta. Spritesheet → <base>.png e <base>.json (o JSON aponta para <base>.png); Gif → <base>.gif;
+// PngSequence → <base>_000.png… Grande demais (exportSizeError): lista vazia e a mensagem em error.
+struct ExportFile
+{
+    QString name;
+    QByteArray bytes;
+};
+QList<ExportFile> renderExportFiles(const Sprite& sprite, ExportKind kind, const ExportOptions& options,
+                                    const SheetOptions& sheet, const QString& baseName, QString* error);
+// Um .zip com os arquivos na raiz (nomes em UTF-8); vazio se não deu para montar.
+QByteArray zipExportFiles(const QList<ExportFile>& files);
+
+// Uso interno das exportações (e do GIF): grava bytes com segurança (writeFileBytes; URI content:
+// do Android grava direto).
 bool writeFileSafely(const QString& path, const QByteArray& bytes, QString* error);

@@ -1,6 +1,7 @@
 #include "Export.h"
 
 #include "Composite.h"
+#include "FileIO.h"
 #include "GifEncoder.h"
 #include "PaintCommand.h"
 #include "Sprite.h"
@@ -12,7 +13,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
+
+#include <miniz.h>
 
 #include <algorithm>
 
@@ -25,7 +27,7 @@ QString tr(const char* text)
 
 QString writeError(const QString& path)
 {
-    return tr("Não foi possível gravar \"%1\".").arg(QFileInfo(path).fileName());
+    return tr("Não foi possível gravar \"%1\".").arg(displayFileName(path));
 }
 
 int clampScale(int scale)
@@ -51,13 +53,22 @@ QString sequenceName(const QString& base, int index, int digits)
     return base + QLatin1Char('_') + QStringLiteral("%1").arg(index, digits, 10, QLatin1Char('0'));
 }
 
-bool writePng(const QImage& image, const QString& path, QString* error)
+// PNG em memória; vazio se não deu para codificar.
+QByteArray encodePngBytes(const QImage& image)
 {
     QByteArray bytes;
     QBuffer buffer(&bytes);
     buffer.open(QIODevice::WriteOnly);
     QImageWriter writer(&buffer, "png");
-    if (!writer.write(image)) {
+    if (!writer.write(image))
+        return {};
+    return bytes;
+}
+
+bool writePng(const QImage& image, const QString& path, QString* error)
+{
+    const QByteArray bytes = encodePngBytes(image);
+    if (bytes.isEmpty()) {
         if (error)
             *error = writeError(path);
         return false;
@@ -69,8 +80,7 @@ bool writePng(const QImage& image, const QString& path, QString* error)
 
 bool writeFileSafely(const QString& path, const QByteArray& bytes, QString* error)
 {
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+    if (!writeFileBytes(path, bytes, writeModeFor(path))) {
         if (error)
             *error = writeError(path);
         return false;
@@ -247,8 +257,81 @@ bool exportGif(const Sprite& sprite, const QString& path, const ExportOptions& o
     const QByteArray bytes = encodeGif(frames);
     if (bytes.isEmpty()) {
         if (error)
-            *error = tr("Não foi possível gravar \"%1\".").arg(QFileInfo(path).fileName());
+            *error = writeError(path);
         return false;
     }
     return writeFileSafely(path, bytes, error);
+}
+
+QList<ExportFile> renderExportFiles(const Sprite& sprite, ExportKind kind, const ExportOptions& options,
+                                    const SheetOptions& sheet, const QString& baseName, QString* error)
+{
+    if (!checkSize(sprite, kind, options, sheet, error))
+        return {};
+    const auto failed = [&](const QString& name) {
+        if (error)
+            *error = writeError(name);
+        return QList<ExportFile>{};
+    };
+    QList<ExportFile> files;
+    switch (kind) {
+    case ExportKind::Spritesheet: {
+        QList<QRect> rects;
+        const QImage image = buildSpritesheet(sprite, options, sheet, &rects);
+        const QString pngName = baseName + QStringLiteral(".png");
+        const QByteArray png = encodePngBytes(image);
+        if (png.isEmpty())
+            return failed(pngName);
+        files.append({pngName, png});
+        files.append({baseName + QStringLiteral(".json"), spritesheetJson(sprite, options, rects, pngName, image.size())});
+        break;
+    }
+    case ExportKind::Gif: {
+        QList<GifFrame> frames;
+        for (int f : exportFrameList(sprite, options))
+            frames.append(GifFrame{renderExportFrame(sprite, f, options), sprite.frame(f).durationMs});
+        const QString gifName = baseName + QStringLiteral(".gif");
+        const QByteArray gif = encodeGif(frames);
+        if (gif.isEmpty())
+            return failed(gifName);
+        files.append({gifName, gif});
+        break;
+    }
+    case ExportKind::PngSequence: {
+        const QList<int> frames = exportFrameList(sprite, options);
+        const int digits = sequenceDigits(int(frames.size()));
+        for (qsizetype i = 0; i < frames.size(); ++i) {
+            const QString name = sequenceName(baseName, int(i), digits) + QStringLiteral(".png");
+            const QByteArray png = encodePngBytes(renderExportFrame(sprite, frames.at(i), options));
+            if (png.isEmpty())
+                return failed(name);
+            files.append({name, png});
+        }
+        break;
+    }
+    }
+    return files;
+}
+
+QByteArray zipExportFiles(const QList<ExportFile>& files)
+{
+    mz_zip_archive zip{};
+    if (!mz_zip_writer_init_heap(&zip, 0, 0))
+        return {};
+    bool ok = true;
+    for (const ExportFile& file : files) {
+        // PNG e GIF já vêm comprimidos: guardar sem comprimir de novo.
+        const bool compressed = file.name.endsWith(QLatin1String(".png")) || file.name.endsWith(QLatin1String(".gif"));
+        ok = ok && mz_zip_writer_add_mem(&zip, file.name.toUtf8().constData(), file.bytes.constData(),
+                                         size_t(file.bytes.size()), compressed ? MZ_NO_COMPRESSION : MZ_DEFAULT_LEVEL);
+    }
+    void* buffer = nullptr;
+    size_t size = 0;
+    ok = ok && mz_zip_writer_finalize_heap_archive(&zip, &buffer, &size);
+    QByteArray bytes;
+    if (ok)
+        bytes = QByteArray(static_cast<const char*>(buffer), qsizetype(size));
+    mz_free(buffer);
+    mz_zip_writer_end(&zip);
+    return bytes;
 }
