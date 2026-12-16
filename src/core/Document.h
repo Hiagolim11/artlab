@@ -7,6 +7,7 @@
 #include <memory>
 
 class Sprite;
+struct OnionSettings;
 
 // Um sprite aberto: o modelo, a pilha de desfazer e o caminho do arquivo.
 class Document : public QObject
@@ -30,9 +31,15 @@ public:
     void notifyPixelsChanged(int layer, int frame, const QRect& rect);
     // Camadas adicionadas, removidas, reordenadas ou com propriedades alteradas.
     void notifyLayersChanged() { emit layersChanged(); }
-    // Uma operação de camada vai começar: quem tem edição em andamento (traço, forma, conteúdo
-    // solto) a confirma agora, antes do retrato que vai para o desfazer.
-    void notifyLayersAboutToChange() { emit layersAboutToChange(); }
+    // Uma operação de camada ou de quadro vai começar: quem tem edição em andamento (traço,
+    // forma, conteúdo solto) a confirma agora, antes do retrato que vai para o desfazer.
+    void notifyStructureAboutToChange() { emit structureAboutToChange(); }
+    // Quadros adicionados, removidos, reordenados ou com duração alterada.
+    void notifyFramesChanged() { emit framesChanged(); }
+
+    // Onion skin: configuração da tela salva no projeto; não entra no desfazer.
+    // Limita antes/depois a 0–10 e a opacidade a 0–100; igual à atual não faz nada.
+    void setOnion(const OnionSettings& onion);
     void notifyPaletteChanged() { emit paletteChanged(); }
 
     // Seleção retangular: vazia = nenhuma; sempre dentro do sprite. Mudar a seleção sozinha não
@@ -46,7 +53,9 @@ signals:
     void filePathChanged(const QString& path);
     void selectionChanged(const QRect& rect);
     void layersChanged();
-    void layersAboutToChange();
+    void structureAboutToChange();
+    void framesChanged();
+    void onionChanged();
     void paletteChanged();
 
 private:

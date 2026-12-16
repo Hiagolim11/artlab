@@ -28,6 +28,8 @@ struct OnionSettings
     int after = 1;
     int opacityPercent = 30;
     bool enabled = true;
+
+    bool operator==(const OnionSettings&) const = default;
 };
 
 // Documento de pixel art: camadas × quadros, cada par com uma cel (QImage ARGB32 ou nula).
@@ -37,6 +39,13 @@ struct LayerData
 {
     LayerInfo info;
     std::vector<QImage> cels;
+};
+
+// Camadas e quadros inteiros, para desfazer operações de quadro.
+struct SpriteStructure
+{
+    std::vector<LayerData> layers;
+    std::vector<FrameInfo> frames;
 };
 
 class Sprite
@@ -66,6 +75,9 @@ public:
     // pelo menos uma camada e exatamente frameCount() cels em cada uma.
     std::vector<LayerData> layersSnapshot() const;
     void restoreLayers(std::vector<LayerData> layers);
+    // Idem, com os quadros: ao menos uma camada e um quadro; cada camada com frames.size() cels.
+    SpriteStructure structureSnapshot() const;
+    void restoreStructure(SpriteStructure structure);
 
     // A cel existe e a camada pode ser editada (visível e destravada).
     bool isEditable(int layer, int frame) const;

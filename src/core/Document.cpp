@@ -1,5 +1,7 @@
 #include "Document.h"
 
+#include <algorithm>
+
 #include <QFileInfo>
 
 #include "Sprite.h"
@@ -43,4 +45,16 @@ void Document::setSelection(const QRect& rect)
         return;
     selection_ = clipped;
     emit selectionChanged(selection_);
+}
+
+void Document::setOnion(const OnionSettings& onion)
+{
+    OnionSettings o = onion;
+    o.before = std::clamp(o.before, 0, 10);
+    o.after = std::clamp(o.after, 0, 10);
+    o.opacityPercent = std::clamp(o.opacityPercent, 0, 100);
+    if (o == sprite_->onion())
+        return;
+    sprite_->onion() = o;
+    emit onionChanged();
 }
