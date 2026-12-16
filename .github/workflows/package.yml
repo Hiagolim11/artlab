@@ -3,7 +3,8 @@ name: Pacotes
 # Monta o zip e o instalador do Windows e o AppImage do Linux, testa se eles abrem (teste de fumaça)
 # e, numa tag v<versão>, publica tudo no GitHub Releases.
 # Roda em toda tag v*, numa release publicada pelo site (que cria a tag; dá para fazer pelo celular),
-# em pushes que mexem no empacotamento e à mão (Actions › Pacotes › Run workflow).
+# em pushes que mexem no empacotamento e à mão (Actions › Pacotes › Run workflow; com o campo "tag"
+# preenchido, monta os pacotes daquela tag e anexa na release dela, que já precisa existir).
 on:
   push:
     branches: ['**']
@@ -18,13 +19,22 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag de uma release que já existe (ex.: v0.1.0), para montar e anexar os pacotes dela. Vazio: só monta.'
+        required: false
+        default: ''
 
 permissions:
   contents: read
 
+env:
+  # Tag a publicar: a da rodada (push de tag ou release) ou a pedida à mão. Vazia: só monta os pacotes.
+  RELEASE_TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
+
 # Release criada pelo site dispara dois eventos (a tag nova e a release): fica só a rodada mais recente.
 concurrency:
-  group: pacotes-${{ github.ref }}
+  group: pacotes-${{ github.ref }}-${{ inputs.tag }}
   cancel-in-progress: true
 
 jobs:
@@ -49,12 +59,13 @@ jobs:
           #   qt_arch: clang_64
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}  # vazio: o commit da rodada
 
       - name: Tag confere com a versão do projeto
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          TAG: ${{ github.ref_name }}
-        run: cmake "-DTAG=$TAG" -P packaging/check_version.cmake
+        if: env.RELEASE_TAG != ''
+        shell: bash  # no Windows o padrão é o PowerShell, onde $RELEASE_TAG não lê a variável de ambiente
+        run: cmake "-DTAG=$RELEASE_TAG" -P packaging/check_version.cmake
 
       - name: Instalar Qt 6.8.3
         uses: jurplel/install-qt-action@v4
@@ -163,7 +174,7 @@ jobs:
 
   release:
     name: Publicar release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
     needs: package
     runs-on: ubuntu-24.04
     permissions:
@@ -177,7 +188,7 @@ jobs:
       - name: Publicar os pacotes na release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ env.RELEASE_TAG }}
         run: |
           ls -la dist
           # Release já criada pelo site: só anexa os pacotes. Tag enviada pelo git: cria a release.

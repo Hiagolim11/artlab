@@ -46,6 +46,8 @@ Pacotes na própria máquina:
 3. O workflow **Pacotes** compila, testa, monta os três pacotes, confere que cada um abre e publica-os
    na release `vx.y.z` (cria a release se ela ainda não existir). Leva uns 20 minutos. Se a tag não
    bater com a versão do `CMakeLists.txt`, nenhum pacote é publicado.
+4. Se essa rodada falhar, dá para refazer sem mexer na tag: **Actions › Pacotes › Run workflow**,
+   branch `main`, campo **tag** = `vx.y.z`. Ela monta os pacotes do código da tag e anexa na release.
 
 ## Mac depois
 
