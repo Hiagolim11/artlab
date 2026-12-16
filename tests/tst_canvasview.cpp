@@ -526,6 +526,38 @@ private slots:
         const QRgb off = view->grab().toImage().pixel(line + QPoint(5, 0));
         QVERIFY(qBlue(off) < qRed(off) + 40);
     }
+
+    void layerOperationCommitsFloatingFirst()
+    {
+        doc->sprite().addLayer(QStringLiteral("Cima"));
+        doc->sprite().ensureCel(1, 0).setPixel(9, 9, secondary);
+        liftAndMoveTo55(); // camada 0: (2,2) solto em (5,5)
+        QVERIFY(view->hasFloating());
+        QVERIFY(deleteLayer(*doc, 0));
+        QVERIFY(!view->hasFloating());
+        QCOMPARE(doc->sprite().layerCount(), 1);
+        QCOMPARE(pxl(0, 9, 9), secondary); // a camada que sobrou não foi sobrescrita
+        QCOMPARE(pxl(0, 5, 5), 0u);
+        QCOMPARE(doc->undoStack().count(), 3); // Pintar, Mover, Apagar camada
+        doc->undoStack().undo();
+        doc->undoStack().undo();
+        QCOMPARE(pxl(0, 2, 2), primary);
+        QCOMPARE(pxl(0, 5, 5), 0u);
+        QCOMPARE(pxl(1, 9, 9), secondary);
+    }
+
+    void hidingLayerCommitsFloatingFirst()
+    {
+        liftAndMoveTo55();
+        QVERIFY(setLayerVisible(*doc, 0, false));
+        QVERIFY(!view->hasFloating());
+        QCOMPARE(doc->undoStack().count(), 3); // Pintar, Mover, Ocultar camada
+        doc->undoStack().undo();
+        doc->undoStack().undo();
+        QCOMPARE(px(2, 2), primary);
+        QCOMPARE(px(5, 5), 0u);
+        QVERIFY(doc->sprite().layer(0).visible);
+    }
 };
 
 QTEST_MAIN(TstCanvasView)

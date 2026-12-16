@@ -120,6 +120,7 @@ void CanvasView::setDocument(Document* doc)
     if (doc_) {
         connect(doc_, &Document::pixelsChanged, this, &CanvasView::onPixelsChanged);
         connect(doc_, &Document::layersChanged, this, &CanvasView::onLayersChanged);
+        connect(doc_, &Document::layersAboutToChange, this, &CanvasView::finishInteraction);
         connect(doc_, &Document::selectionChanged, this, [this] { update(); });
     }
 

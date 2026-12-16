@@ -66,6 +66,13 @@ bool validLayer(const Document& doc, int layer)
     return layer >= 0 && layer < doc.sprite().layerCount();
 }
 
+// Avisa que a estrutura vai mudar (o canvas confirma o que estiver em andamento) e tira o retrato.
+Layers beginEdit(Document& doc)
+{
+    doc.notifyLayersAboutToChange();
+    return doc.sprite().layersSnapshot();
+}
+
 void push(Document& doc, Layers before, Layers after, const QString& text, int opacityLayer = -1)
 {
     doc.undoStack().push(new LayersCommand(&doc, std::move(before), std::move(after), text, opacityLayer));
@@ -101,7 +108,7 @@ int addLayer(Document& doc, int above)
     Sprite& s = doc.sprite();
     if (above < -1 || above >= s.layerCount())
         return -1;
-    Layers before = s.layersSnapshot();
+    Layers before = beginEdit(doc);
     Layers after = before;
     LayerData data;
     data.info.name = nextLayerName(s);
@@ -116,7 +123,7 @@ int duplicateLayer(Document& doc, int layer)
 {
     if (!validLayer(doc, layer))
         return -1;
-    Layers before = doc.sprite().layersSnapshot();
+    Layers before = beginEdit(doc);
     Layers after = before;
     LayerData copy = after[size_t(layer)];
     copy.info.name = tr("%1 cópia").arg(copy.info.name);
@@ -129,7 +136,7 @@ bool deleteLayer(Document& doc, int layer)
 {
     if (!validLayer(doc, layer) || doc.sprite().layerCount() < 2)
         return false;
-    Layers before = doc.sprite().layersSnapshot();
+    Layers before = beginEdit(doc);
     Layers after = before;
     after.erase(after.begin() + layer);
     push(doc, std::move(before), std::move(after), tr("Apagar camada"));
@@ -141,7 +148,7 @@ bool renameLayer(Document& doc, int layer, const QString& name)
     const QString trimmed = name.trimmed();
     if (!validLayer(doc, layer) || trimmed.isEmpty() || trimmed == doc.sprite().layer(layer).name)
         return false;
-    Layers before = doc.sprite().layersSnapshot();
+    Layers before = beginEdit(doc);
     Layers after = before;
     after[size_t(layer)].info.name = trimmed;
     push(doc, std::move(before), std::move(after), tr("Renomear camada"));
@@ -152,7 +159,7 @@ bool moveLayer(Document& doc, int from, int to)
 {
     if (!validLayer(doc, from) || !validLayer(doc, to) || from == to)
         return false;
-    Layers before = doc.sprite().layersSnapshot();
+    Layers before = beginEdit(doc);
     Layers after = before;
     LayerData moved = std::move(after[size_t(from)]);
     after.erase(after.begin() + from);
@@ -165,7 +172,7 @@ bool setLayerVisible(Document& doc, int layer, bool visible)
 {
     if (!validLayer(doc, layer) || doc.sprite().layer(layer).visible == visible)
         return false;
-    Layers before = doc.sprite().layersSnapshot();
+    Layers before = beginEdit(doc);
     Layers after = before;
     after[size_t(layer)].info.visible = visible;
     push(doc, std::move(before), std::move(after), visible ? tr("Mostrar camada") : tr("Ocultar camada"));
@@ -176,7 +183,7 @@ bool setLayerLocked(Document& doc, int layer, bool locked)
 {
     if (!validLayer(doc, layer) || doc.sprite().layer(layer).locked == locked)
         return false;
-    Layers before = doc.sprite().layersSnapshot();
+    Layers before = beginEdit(doc);
     Layers after = before;
     after[size_t(layer)].info.locked = locked;
     push(doc, std::move(before), std::move(after), locked ? tr("Travar camada") : tr("Destravar camada"));
@@ -188,7 +195,7 @@ bool setLayerOpacity(Document& doc, int layer, int percent)
     percent = std::clamp(percent, 0, 100);
     if (!validLayer(doc, layer) || doc.sprite().layer(layer).opacityPercent == percent)
         return false;
-    Layers before = doc.sprite().layersSnapshot();
+    Layers before = beginEdit(doc);
     Layers after = before;
     after[size_t(layer)].info.opacityPercent = percent;
     push(doc, std::move(before), std::move(after), tr("Opacidade da camada"), layer);
@@ -200,7 +207,7 @@ bool mergeLayerDown(Document& doc, int layer)
     const Sprite& s = doc.sprite();
     if (!validLayer(doc, layer) || layer == 0 || s.layer(layer).locked || s.layer(layer - 1).locked)
         return false;
-    Layers before = s.layersSnapshot();
+    Layers before = beginEdit(doc);
     Layers after = before;
     const LayerData& upper = after[size_t(layer)];
     LayerData& lower = after[size_t(layer - 1)];

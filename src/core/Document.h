@@ -30,6 +30,9 @@ public:
     void notifyPixelsChanged(int layer, int frame, const QRect& rect);
     // Camadas adicionadas, removidas, reordenadas ou com propriedades alteradas.
     void notifyLayersChanged() { emit layersChanged(); }
+    // Uma operação de camada vai começar: quem tem edição em andamento (traço, forma, conteúdo
+    // solto) a confirma agora, antes do retrato que vai para o desfazer.
+    void notifyLayersAboutToChange() { emit layersAboutToChange(); }
     void notifyPaletteChanged() { emit paletteChanged(); }
 
     // Seleção retangular: vazia = nenhuma; sempre dentro do sprite. Mudar a seleção sozinha não
@@ -43,6 +46,7 @@ signals:
     void filePathChanged(const QString& path);
     void selectionChanged(const QRect& rect);
     void layersChanged();
+    void layersAboutToChange();
     void paletteChanged();
 
 private:
