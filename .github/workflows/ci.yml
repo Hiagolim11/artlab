@@ -48,3 +48,19 @@ jobs:
 
       - name: Testar
         run: ctest --preset dev --output-on-failure
+
+      - name: Diagnóstico temporário (thememanager no Windows)
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $exe = "build/dev/tests/tst_thememanager.exe"
+          & $exe 2>&1 | Out-String | Write-Host
+          Write-Host "run completo -> $LASTEXITCODE"
+          $fns = & $exe -functions | ForEach-Object { $_.Trim().TrimEnd('(', ')').Replace('()', '') }
+          foreach ($f in $fns) {
+            Remove-Item diag.txt -ErrorAction SilentlyContinue
+            & $exe $f -o diag.txt,txt 2>&1 | Out-String | Write-Host
+            Write-Host "$f -> $LASTEXITCODE"
+            if (Test-Path diag.txt) { Get-Content diag.txt | Select-Object -Last 6 | Write-Host }
+          }
