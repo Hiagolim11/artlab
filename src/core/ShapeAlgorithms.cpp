@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <map>
+#include <numbers>
 
 namespace {
 // Acrescenta sem repetir, mantendo a ordem.
@@ -117,8 +118,8 @@ QPoint constrainLineEnd(QPoint from, QPoint to)
     double bestDiff = 1e9;
     for (const QPoint& u : candidates) {
         double diff = std::abs(std::atan2(double(u.y()), double(u.x())) - angle);
-        if (diff > M_PI)
-            diff = 2 * M_PI - diff;
+        if (diff > std::numbers::pi)
+            diff = 2 * std::numbers::pi - diff;
         if (diff < bestDiff) {
             bestDiff = diff;
             best = u;
