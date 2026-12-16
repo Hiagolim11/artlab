@@ -21,8 +21,8 @@ void copyPixels(QImage& dst, const QImage& patch, QPoint at)
 }
 
 PaintCommand::PaintCommand(Document* doc, int layer, int frame, const QRect& rect, QImage before, QImage after,
-                           const QString& text)
-    : QUndoCommand(text)
+                           const QString& text, QUndoCommand* parent)
+    : QUndoCommand(text, parent)
     , doc_(doc)
     , layer_(layer)
     , frame_(frame)

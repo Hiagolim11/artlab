@@ -29,13 +29,20 @@ public:
 
     void notifyPixelsChanged(int layer, int frame, const QRect& rect);
 
+    // Seleção retangular: vazia = nenhuma; sempre dentro do sprite. Mudar a seleção sozinha não
+    // entra no desfazer (operações que mudam pixels e seleção juntos usam SelectionCommand).
+    QRect selection() const { return selection_; }
+    void setSelection(const QRect& rect);
+
 signals:
     void pixelsChanged(int layer, int frame, const QRect& rect);
     void modifiedChanged(bool modified);
     void filePathChanged(const QString& path);
+    void selectionChanged(const QRect& rect);
 
 private:
     std::unique_ptr<Sprite> sprite_;
     QUndoStack undoStack_;
     QString filePath_;
+    QRect selection_;
 };

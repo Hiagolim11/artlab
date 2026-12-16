@@ -33,3 +33,14 @@ void Document::notifyPixelsChanged(int layer, int frame, const QRect& rect)
 {
     emit pixelsChanged(layer, frame, rect);
 }
+
+void Document::setSelection(const QRect& rect)
+{
+    QRect clipped = rect.normalized().intersected(QRect(QPoint(0, 0), sprite_->size()));
+    if (clipped.isEmpty())
+        clipped = QRect();
+    if (clipped == selection_)
+        return;
+    selection_ = clipped;
+    emit selectionChanged(selection_);
+}

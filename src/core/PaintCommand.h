@@ -11,7 +11,7 @@ class PaintCommand : public QUndoCommand
 {
 public:
     PaintCommand(Document* doc, int layer, int frame, const QRect& rect, QImage before, QImage after,
-                 const QString& text);
+                 const QString& text, QUndoCommand* parent = nullptr);
 
     void undo() override;
     void redo() override;
