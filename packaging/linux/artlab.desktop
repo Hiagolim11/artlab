@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ArtLab
+GenericName=Editor de pixel art
+Comment=Desenhe e anime pixel art
+Exec=artlab %f
+Icon=artlab
+Categories=Graphics;2DGraphics;RasterGraphics;
+Terminal=false

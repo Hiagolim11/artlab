@@ -2,12 +2,28 @@
 
 #include <QFile>
 #include <QImage>
+#include <QSet>
 #include <QTest>
 
 class TestThemeAssets : public QObject
 {
     Q_OBJECT
 private slots:
+    void appIconPresent()
+    {
+        const QImage icon(QStringLiteral(":/app/artlab.png"));
+        QCOMPARE(icon.size(), QSize(256, 256));
+        const QImage img = icon.convertToFormat(QImage::Format_ARGB32);
+        QCOMPARE(qAlpha(img.pixel(0, 0)), 0); // cantos cortados
+        QCOMPARE(qAlpha(img.pixel(255, 255)), 0);
+        QCOMPARE(qAlpha(img.pixel(128, 128)), 255);
+        QSet<QRgb> colors;
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x)
+                colors.insert(img.pixel(x, y));
+        QVERIFY2(colors.size() <= 8, qPrintable(QString::number(colors.size()))); // vizinho mais próximo, sem borrão
+    }
+
     void fontsRegister()
     {
         const QStringList families = registerBundledFonts();

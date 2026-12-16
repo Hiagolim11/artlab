@@ -48,4 +48,3 @@ jobs:
 
       - name: Testar
         run: ctest --preset dev --output-on-failure
-

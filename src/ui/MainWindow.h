@@ -84,6 +84,8 @@ public:
     std::function<QMessageBox::StandardButton(const RecoveryEntry& entry)> askRestore;
     // Projeto acima do limite de pixels ao abrir: true = abrir mesmo assim.
     std::function<bool(const QString& fileName)> askOpenLarge;
+    // Mostra o "Sobre o ArtLab" (padrão: QMessageBox::about).
+    std::function<void(const QString& title, const QString& text)> showAbout;
     // Mostra as Preferências (padrão: dialog.exec()).
     std::function<int(PreferencesDialog& dialog)> execPreferences;
 
@@ -99,6 +101,7 @@ private:
     void createDocks();
     void createStatusBar();
     void createThemeControls();
+    void createHelpMenu();
     void applyTheme(const Theme& theme);
     void applyEffectsLevel(EffectsLevel level);
     void updateToolPulse();
