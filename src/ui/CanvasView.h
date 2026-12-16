@@ -1,9 +1,11 @@
 #pragma once
 
+#include "Onion.h"
 #include "ToolOptions.h"
 #include "ViewTransform.h"
 
 #include <QImage>
+#include <QList>
 #include <QPoint>
 #include <QRgb>
 #include <QWidget>
@@ -17,8 +19,8 @@ class StrokeSession;
 
 enum class Tool { Pencil, Eraser, Bucket, Line, Rectangle, Ellipse, Select, Move, Eyedropper };
 
-// Área de desenho: mostra o quadro atual ampliado sem suavização e recebe as ferramentas
-// (mouse ou mesa digitalizadora), zoom pela roda e arrasto da vista.
+// Área de desenho: mostra o quadro atual ampliado sem suavização, com o onion skin por baixo,
+// e recebe as ferramentas (mouse ou mesa digitalizadora), zoom pela roda e arrasto da vista.
 // Quem chama garante que o Document vive mais que a vista ou chama
 // setDocument(nullptr) antes de destruí-lo.
 class CanvasView : public QWidget
@@ -70,8 +72,11 @@ signals:
     void colorPicked(QRgb color, bool primary);
     void toolChanged(Tool tool);
     void floatingChanged(bool floating);
+    // O botão desceu com uma ferramenta (não no arrasto da vista).
+    void interactionStarted();
 
 protected:
+    bool event(QEvent* ev) override;
     void paintEvent(QPaintEvent* ev) override;
     void resizeEvent(QResizeEvent* ev) override;
     void showEvent(QShowEvent* ev) override;
@@ -100,6 +105,9 @@ private:
     void clearHover();
     void onPixelsChanged(int layer, int frame, const QRect& rect);
     void onLayersChanged();
+    void onFramesChanged();
+    void clampIndices();
+    void invalidateOnion();
     void applyZoom(int newZoom, QPointF anchor);
     void fitIfPending();
     void updateCursor();
@@ -107,6 +115,8 @@ private:
     QRect hoverWidgetRect() const;
     bool showsBrushFootprint() const;
     const QImage& composite();
+    // Silhuetas do onion skin do quadro atual (refeitas só quando algo muda).
+    const QList<QImage>& onionImages();
 
     Document* doc_ = nullptr;
     ViewTransform view_;
@@ -122,6 +132,9 @@ private:
 
     QImage composite_;
     bool compositeDirty_ = true;
+    QList<OnionFrame> onionFrames_;
+    QList<QImage> onionImages_;
+    bool onionDirty_ = true;
 
     Drag drag_ = Drag::None;
     Qt::MouseButton dragButton_ = Qt::NoButton;
