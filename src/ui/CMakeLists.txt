@@ -3,6 +3,7 @@ add_library(artlab_ui STATIC
     Fonts.cpp
     Theme.cpp
     Effects.cpp
+    ThemeManager.cpp
     ExportDialog.cpp
     SliceDialog.cpp
     ColorSwatches.cpp
