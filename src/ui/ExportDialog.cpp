@@ -1,0 +1,214 @@
+#include "ExportDialog.h"
+
+#include "Sprite.h"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QVBoxLayout>
+
+#include <algorithm>
+
+namespace {
+
+QString extensionFor(ExportKind kind)
+{
+    return kind == ExportKind::Gif ? QStringLiteral("gif") : QStringLiteral("png");
+}
+
+// Troca .png/.gif pela extensão dada; sem extensão, acrescenta. Outras extensões ficam no nome.
+QString withExtension(const QString& path, const QString& ext)
+{
+    if (path.trimmed().isEmpty())
+        return path;
+    const int slash = std::max(path.lastIndexOf(QLatin1Char('/')), path.lastIndexOf(QLatin1Char('\\')));
+    const int dot = path.lastIndexOf(QLatin1Char('.'));
+    QString base = path;
+    if (dot > slash + 1) {
+        const QString suffix = path.mid(dot + 1).toLower();
+        if (suffix == QLatin1String("png") || suffix == QLatin1String("gif"))
+            base = path.left(dot);
+    }
+    return base + QLatin1Char('.') + ext;
+}
+
+} // namespace
+
+ExportDialog::ExportDialog(const Sprite& sprite, const ExportRequest& initial, QWidget* parent)
+    : QDialog(parent)
+    , sprite_(sprite)
+{
+    setWindowTitle(tr("Exportar"));
+    askPath = [this](const QString& suggested, ExportKind kind) {
+        const QString filter = kind == ExportKind::Gif ? tr("GIF animado (*.gif)") : tr("Imagens PNG (*.png)");
+        return QFileDialog::getSaveFileName(this, tr("Exportar"), suggested, filter);
+    };
+
+    kind_ = new QComboBox(this);
+    kind_->setObjectName(QStringLiteral("kindCombo"));
+    kind_->addItems({tr("Spritesheet PNG"), tr("GIF animado"), tr("PNGs soltos")});
+
+    path_ = new QLineEdit(this);
+    path_->setObjectName(QStringLiteral("pathEdit"));
+    path_->setMinimumWidth(280);
+    auto* browseButton = new QPushButton(tr("Escolher…"), this);
+    browseButton->setObjectName(QStringLiteral("browseButton"));
+    browseButton->setAutoDefault(false);
+    auto* pathRow = new QHBoxLayout;
+    pathRow->addWidget(path_, 1);
+    pathRow->addWidget(browseButton);
+
+    scale_ = new QSpinBox(this);
+    scale_->setObjectName(QStringLiteral("scaleSpin"));
+    scale_->setRange(kMinExportScale, kMaxExportScale);
+    scale_->setSuffix(tr("×"));
+
+    visibleOnly_ = new QCheckBox(tr("Só camadas visíveis"), this);
+    visibleOnly_->setObjectName(QStringLiteral("visibleOnlyCheck"));
+
+    const int frames = sprite.frameCount();
+    from_ = new QSpinBox(this);
+    from_->setObjectName(QStringLiteral("fromSpin"));
+    from_->setRange(1, frames);
+    to_ = new QSpinBox(this);
+    to_->setObjectName(QStringLiteral("toSpin"));
+    to_->setRange(1, frames);
+    auto* rangeRow = new QHBoxLayout;
+    rangeRow->addWidget(from_);
+    rangeRow->addWidget(new QLabel(tr("até"), this));
+    rangeRow->addWidget(to_);
+    rangeRow->addStretch();
+
+    sheetGroup_ = new QGroupBox(tr("Spritesheet"), this);
+    sheetGroup_->setObjectName(QStringLiteral("sheetGroup"));
+    layout_ = new QComboBox(sheetGroup_);
+    layout_->setObjectName(QStringLiteral("layoutCombo"));
+    layout_->addItems({tr("Em linha"), tr("Em coluna"), tr("Em grade")});
+    columns_ = new QSpinBox(sheetGroup_);
+    columns_->setObjectName(QStringLiteral("columnsSpin"));
+    columns_->setRange(1, 999);
+    spacing_ = new QSpinBox(sheetGroup_);
+    spacing_->setObjectName(QStringLiteral("spacingSpin"));
+    spacing_->setRange(0, 64);
+    spacing_->setSuffix(tr(" px"));
+    auto* sheetForm = new QFormLayout(sheetGroup_);
+    sheetForm->addRow(tr("Disposição:"), layout_);
+    sheetForm->addRow(tr("Colunas:"), columns_);
+    sheetForm->addRow(tr("Espaçamento:"), spacing_);
+
+    size_ = new QLabel(this);
+    size_->setObjectName(QStringLiteral("sizeLabel"));
+
+    auto* form = new QFormLayout;
+    form->addRow(tr("Tipo:"), kind_);
+    form->addRow(tr("Arquivo:"), pathRow);
+    form->addRow(tr("Escala:"), scale_);
+    form->addRow(QString(), visibleOnly_);
+    form->addRow(tr("Quadros:"), rangeRow);
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    buttons->setObjectName(QStringLiteral("buttons"));
+    ok_ = buttons->button(QDialogButtonBox::Ok);
+    ok_->setText(tr("Exportar"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Cancelar"));
+    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+
+    auto* layout = new QVBoxLayout(this);
+    layout->addLayout(form);
+    layout->addWidget(sheetGroup_);
+    layout->addWidget(size_);
+    layout->addWidget(buttons);
+
+    // Valores iniciais (o tipo antes do caminho, para não trocar a extensão pedida).
+    kind_->setCurrentIndex(int(initial.kind));
+    path_->setText(initial.path);
+    scale_->setValue(initial.options.scale);
+    visibleOnly_->setChecked(initial.options.visibleOnly);
+    const int first = std::clamp(initial.options.firstFrame, 0, frames - 1);
+    const int last = initial.options.lastFrame < 0 ? frames - 1 : std::clamp(initial.options.lastFrame, first, frames - 1);
+    from_->setValue(first + 1);
+    to_->setValue(last + 1);
+    layout_->setCurrentIndex(int(initial.sheet.layout));
+    columns_->setValue(initial.sheet.columns);
+    spacing_->setValue(initial.sheet.spacing);
+
+    connect(kind_, &QComboBox::currentIndexChanged, this, &ExportDialog::onKindChanged);
+    connect(browseButton, &QPushButton::clicked, this, &ExportDialog::browse);
+    connect(path_, &QLineEdit::textChanged, this, &ExportDialog::updateState);
+    connect(from_, &QSpinBox::valueChanged, this, [this](int v) {
+        if (to_->value() < v)
+            to_->setValue(v);
+        updateState();
+    });
+    connect(to_, &QSpinBox::valueChanged, this, [this](int v) {
+        if (from_->value() > v)
+            from_->setValue(v);
+        updateState();
+    });
+    for (QSpinBox* s : {scale_, columns_, spacing_})
+        connect(s, &QSpinBox::valueChanged, this, &ExportDialog::updateState);
+    connect(layout_, &QComboBox::currentIndexChanged, this, &ExportDialog::updateState);
+    updateState();
+}
+
+ExportKind ExportDialog::kind() const
+{
+    return ExportKind(std::max(kind_->currentIndex(), 0));
+}
+
+ExportRequest ExportDialog::request() const
+{
+    ExportRequest r;
+    r.kind = kind();
+    r.path = path_->text().trimmed();
+    r.options.scale = scale_->value();
+    r.options.visibleOnly = visibleOnly_->isChecked();
+    r.options.firstFrame = from_->value() - 1;
+    r.options.lastFrame = to_->value() - 1;
+    r.sheet.layout = SheetLayout(std::max(layout_->currentIndex(), 0));
+    r.sheet.columns = columns_->value();
+    r.sheet.spacing = spacing_->value();
+    return r;
+}
+
+void ExportDialog::onKindChanged()
+{
+    path_->setText(withExtension(path_->text(), extensionFor(kind())));
+    updateState();
+}
+
+void ExportDialog::browse()
+{
+    if (!askPath)
+        return;
+    QString chosen = askPath(path_->text().trimmed(), kind());
+    if (chosen.isEmpty())
+        return;
+    if (QFileInfo(chosen).suffix().isEmpty())
+        chosen = withExtension(chosen, extensionFor(kind()));
+    path_->setText(chosen);
+}
+
+void ExportDialog::updateState()
+{
+    const bool sheet = kind() == ExportKind::Spritesheet;
+    sheetGroup_->setEnabled(sheet);
+    columns_->setEnabled(layout_->currentIndex() == int(SheetLayout::Grid));
+
+    const ExportRequest r = request();
+    QSize result = sprite_.size() * r.options.scale;
+    if (sheet)
+        layoutSheet(r.options.lastFrame - r.options.firstFrame + 1, result, r.sheet, &result);
+    size_->setText(tr("Resultado: %1×%2 px").arg(result.width()).arg(result.height()));
+    ok_->setEnabled(!r.path.isEmpty());
+}

@@ -1,0 +1,251 @@
+#include <QtTest>
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QGroupBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSpinBox>
+
+#include "ExportDialog.h"
+#include "SliceDialog.h"
+#include "Sprite.h"
+
+namespace {
+
+// Sprite 8×8 com 5 quadros.
+std::unique_ptr<Sprite> makeSprite()
+{
+    auto sprite = Sprite::create(8, 8);
+    while (sprite->frameCount() < 5)
+        sprite->addFrame();
+    return sprite;
+}
+
+template <class T>
+T* child(QObject* parent, const char* name)
+{
+    T* w = parent->findChild<T*>(QLatin1String(name));
+    if (!w)
+        qWarning("filho não encontrado: %s", name);
+    return w;
+}
+
+QPushButton* okButton(QDialog* d)
+{
+    return child<QDialogButtonBox>(d, "buttons")->button(QDialogButtonBox::Ok);
+}
+
+} // namespace
+
+class TstExportDialog : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void exportDefaults()
+    {
+        auto sprite = makeSprite();
+        ExportRequest initial;
+        initial.path = QStringLiteral("a/x.png");
+        ExportDialog d(*sprite, initial);
+        QCOMPARE(d.windowTitle(), QStringLiteral("Exportar"));
+        QCOMPARE(child<QComboBox>(&d, "kindCombo")->currentText(), QStringLiteral("Spritesheet PNG"));
+        QCOMPARE(child<QSpinBox>(&d, "scaleSpin")->value(), 1);
+        QCOMPARE(child<QSpinBox>(&d, "scaleSpin")->minimum(), 1);
+        QCOMPARE(child<QSpinBox>(&d, "scaleSpin")->maximum(), 10);
+        QCOMPARE(child<QSpinBox>(&d, "scaleSpin")->suffix(), QStringLiteral("×"));
+        QVERIFY(child<QCheckBox>(&d, "visibleOnlyCheck")->isChecked());
+        QCOMPARE(child<QSpinBox>(&d, "fromSpin")->value(), 1);
+        QCOMPARE(child<QSpinBox>(&d, "toSpin")->value(), 5);
+        QCOMPARE(child<QSpinBox>(&d, "toSpin")->maximum(), 5);
+        QCOMPARE(child<QComboBox>(&d, "layoutCombo")->currentText(), QStringLiteral("Em linha"));
+        QCOMPARE(child<QSpinBox>(&d, "spacingSpin")->value(), 0);
+        QCOMPARE(okButton(&d)->text(), QStringLiteral("Exportar"));
+        QVERIFY(okButton(&d)->isEnabled());
+
+        ExportRequest expected = initial;
+        expected.options.lastFrame = 4;
+        QCOMPARE(d.request(), expected);
+    }
+
+    void initialRequestIsShown()
+    {
+        auto sprite = makeSprite();
+        ExportRequest initial;
+        initial.kind = ExportKind::PngSequence;
+        initial.path = QStringLiteral("c/z.png");
+        initial.options = {4, false, 1, 2};
+        initial.sheet = {SheetLayout::Grid, 3, 2};
+        ExportDialog d(*sprite, initial);
+        QCOMPARE(d.request(), initial);
+    }
+
+    void exportFieldsMapToRequest()
+    {
+        auto sprite = makeSprite();
+        ExportDialog d(*sprite, ExportRequest{});
+        child<QComboBox>(&d, "kindCombo")->setCurrentIndex(1);
+        child<QSpinBox>(&d, "scaleSpin")->setValue(3);
+        child<QCheckBox>(&d, "visibleOnlyCheck")->setChecked(false);
+        child<QSpinBox>(&d, "fromSpin")->setValue(2);
+        child<QSpinBox>(&d, "toSpin")->setValue(4);
+        const ExportRequest r = d.request();
+        QCOMPARE(r.kind, ExportKind::Gif);
+        QCOMPARE(r.options, (ExportOptions{3, false, 1, 3}));
+    }
+
+    void kindChangesExtension()
+    {
+        auto sprite = makeSprite();
+        ExportRequest initial;
+        initial.path = QStringLiteral("a/x.png");
+        ExportDialog d(*sprite, initial);
+        auto* kind = child<QComboBox>(&d, "kindCombo");
+        auto* path = child<QLineEdit>(&d, "pathEdit");
+        kind->setCurrentIndex(1);
+        QCOMPARE(path->text(), QStringLiteral("a/x.gif"));
+        kind->setCurrentIndex(2);
+        QCOMPARE(path->text(), QStringLiteral("a/x.png"));
+        QCOMPARE(kind->currentText(), QStringLiteral("PNGs soltos"));
+        path->setText(QStringLiteral("a.b/semext"));
+        kind->setCurrentIndex(1);
+        QCOMPARE(path->text(), QStringLiteral("a.b/semext.gif"));
+    }
+
+    void sheetControlsFollowKind()
+    {
+        auto sprite = makeSprite();
+        ExportDialog d(*sprite, ExportRequest{});
+        auto* group = child<QGroupBox>(&d, "sheetGroup");
+        auto* columns = child<QSpinBox>(&d, "columnsSpin");
+        QVERIFY(group->isEnabled());
+        QVERIFY(!columns->isEnabled());
+        child<QComboBox>(&d, "kindCombo")->setCurrentIndex(1);
+        QVERIFY(!group->isEnabled());
+        child<QComboBox>(&d, "kindCombo")->setCurrentIndex(0);
+        QVERIFY(group->isEnabled());
+        child<QComboBox>(&d, "layoutCombo")->setCurrentIndex(2);
+        QCOMPARE(child<QComboBox>(&d, "layoutCombo")->currentText(), QStringLiteral("Em grade"));
+        QVERIFY(columns->isEnabled());
+        QCOMPARE(columns->minimum(), 1);
+        QCOMPARE(columns->maximum(), 999);
+        columns->setValue(2);
+        child<QSpinBox>(&d, "spacingSpin")->setValue(3);
+        QCOMPARE(d.request().sheet, (SheetOptions{SheetLayout::Grid, 2, 3}));
+        QCOMPARE(child<QSpinBox>(&d, "spacingSpin")->maximum(), 64);
+    }
+
+    void sizeLabelShowsResult()
+    {
+        auto sprite = makeSprite();
+        ExportDialog d(*sprite, ExportRequest{});
+        auto* label = child<QLabel>(&d, "sizeLabel");
+        child<QSpinBox>(&d, "scaleSpin")->setValue(2);
+        QCOMPARE(label->text(), QStringLiteral("Resultado: 80×16 px"));
+        child<QComboBox>(&d, "layoutCombo")->setCurrentIndex(2);
+        child<QSpinBox>(&d, "columnsSpin")->setValue(2);
+        child<QSpinBox>(&d, "spacingSpin")->setValue(1);
+        QCOMPARE(label->text(), QStringLiteral("Resultado: 33×50 px"));
+        child<QSpinBox>(&d, "toSpin")->setValue(1);
+        QCOMPARE(label->text(), QStringLiteral("Resultado: 16×16 px"));
+        child<QComboBox>(&d, "kindCombo")->setCurrentIndex(1);
+        child<QSpinBox>(&d, "toSpin")->setValue(5);
+        QCOMPARE(label->text(), QStringLiteral("Resultado: 16×16 px"));
+    }
+
+    void rangeStaysOrdered()
+    {
+        auto sprite = makeSprite();
+        ExportDialog d(*sprite, ExportRequest{});
+        auto* from = child<QSpinBox>(&d, "fromSpin");
+        auto* to = child<QSpinBox>(&d, "toSpin");
+        to->setValue(2);
+        from->setValue(4);
+        QCOMPARE(to->value(), 4);
+        to->setValue(3);
+        QCOMPARE(from->value(), 3);
+    }
+
+    void okNeedsPath()
+    {
+        auto sprite = makeSprite();
+        ExportDialog d(*sprite, ExportRequest{});
+        QVERIFY(!okButton(&d)->isEnabled());
+        child<QLineEdit>(&d, "pathEdit")->setText(QStringLiteral("x.png"));
+        QVERIFY(okButton(&d)->isEnabled());
+        child<QLineEdit>(&d, "pathEdit")->setText(QStringLiteral("   "));
+        QVERIFY(!okButton(&d)->isEnabled());
+    }
+
+    void browseUsesHook()
+    {
+        auto sprite = makeSprite();
+        ExportRequest initial;
+        initial.path = QStringLiteral("a/x.png");
+        ExportDialog d(*sprite, initial);
+        QString answer = QStringLiteral("b/y.gif");
+        QString suggested;
+        ExportKind askedKind = ExportKind::Spritesheet;
+        d.askPath = [&](const QString& s, ExportKind k) {
+            suggested = s;
+            askedKind = k;
+            return answer;
+        };
+        child<QComboBox>(&d, "kindCombo")->setCurrentIndex(1);
+        auto* browse = child<QPushButton>(&d, "browseButton");
+        QCOMPARE(browse->text(), QStringLiteral("Escolher…"));
+        browse->click();
+        QCOMPARE(suggested, QStringLiteral("a/x.gif"));
+        QCOMPARE(askedKind, ExportKind::Gif);
+        QCOMPARE(child<QLineEdit>(&d, "pathEdit")->text(), QStringLiteral("b/y.gif"));
+        answer.clear();
+        browse->click();
+        QCOMPARE(child<QLineEdit>(&d, "pathEdit")->text(), QStringLiteral("b/y.gif"));
+    }
+
+    void sliceCountsCells()
+    {
+        QImage image(64, 32, QImage::Format_ARGB32);
+        image.fill(Qt::red);
+        SliceDialog d(image);
+        QCOMPARE(d.windowTitle(), QStringLiteral("Importar spritesheet"));
+        QCOMPARE(child<QSpinBox>(&d, "cellWidthSpin")->value(), 16);
+        QCOMPARE(child<QSpinBox>(&d, "cellHeightSpin")->maximum(), 2048);
+        QCOMPARE(child<QSpinBox>(&d, "marginSpin")->maximum(), 512);
+        QVERIFY(child<QCheckBox>(&d, "dropEmptyCheck")->isChecked());
+        QCOMPARE(child<QLabel>(&d, "countLabel")->text(), QStringLiteral("8 quadros"));
+        QVERIFY(okButton(&d)->isEnabled());
+        QVERIFY(!child<QLabel>(&d, "slicePreview")->pixmap().isNull());
+        child<QSpinBox>(&d, "cellWidthSpin")->setValue(100);
+        QCOMPARE(child<QLabel>(&d, "countLabel")->text(), QStringLiteral("0 quadros"));
+        QVERIFY(!okButton(&d)->isEnabled());
+    }
+
+    void sliceDefaultFitsSmallImage()
+    {
+        QImage image(10, 40, QImage::Format_ARGB32);
+        image.fill(Qt::red);
+        SliceDialog d(image);
+        QCOMPARE(d.options().cellWidth, 10);
+        QCOMPARE(d.options().cellHeight, 16);
+    }
+
+    void sliceOptionsMapped()
+    {
+        QImage image(64, 32, QImage::Format_ARGB32);
+        image.fill(Qt::red);
+        SliceDialog d(image);
+        child<QSpinBox>(&d, "cellWidthSpin")->setValue(8);
+        child<QSpinBox>(&d, "cellHeightSpin")->setValue(8);
+        child<QSpinBox>(&d, "marginSpin")->setValue(1);
+        child<QSpinBox>(&d, "spacingSpin")->setValue(2);
+        child<QCheckBox>(&d, "dropEmptyCheck")->setChecked(false);
+        QCOMPARE(d.options(), (SliceOptions{8, 8, 1, 2, false}));
+    }
+};
+
+QTEST_MAIN(TstExportDialog)
+#include "tst_exportdialog.moc"
