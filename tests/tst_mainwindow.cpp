@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include <QCheckBox>
 #include <QClipboard>
 #include <QDockWidget>
 #include <QLabel>
@@ -11,17 +12,21 @@
 #include <QTemporaryDir>
 #include <QToolBar>
 
+#include "AnimationPlayer.h"
 #include "CanvasView.h"
 #include "ColorSwatches.h"
 #include "Document.h"
+#include "FrameOps.h"
 #include "LayerOps.h"
 #include "LayersPanel.h"
 #include "MainWindow.h"
 #include "NewSprite.h"
 #include "PalettePanel.h"
+#include "PreviewPanel.h"
 #include "PxaFormat.h"
 #include "Sprite.h"
 #include "StrokeSession.h"
+#include "TimelinePanel.h"
 #include "ToolOptionsPanel.h"
 
 namespace {
@@ -62,6 +67,13 @@ bool showActive(MainWindow& w)
         return false;
     w.canvas()->setFocus();
     return true;
+}
+
+// Dois "Novo quadro" pelo menu: 3 quadros, o atual é o último.
+void addTwoFrames(MainWindow& w)
+{
+    findAction(&w, QStringLiteral("Novo quadro"))->trigger();
+    findAction(&w, QStringLiteral("Novo quadro"))->trigger();
 }
 
 // Pinta (1,1), seleciona só esse pixel e o arrasta com a ferramenta Mover até (4,4).
@@ -127,13 +139,15 @@ private slots:
         QStringList titles;
         for (QAction* a : w.menuBar()->actions())
             titles << a->text();
-        QCOMPARE(titles, (QStringList{"Arquivo", "Editar", "Imagem", "Ver"}));
+        QCOMPARE(titles, (QStringList{"Arquivo", "Editar", "Imagem", "Quadro", "Ver"}));
         for (const char* t : {"Novo…", "Abrir…", "Salvar", "Salvar como…", "Sair", "Ajustar à janela", "100%",
                               "Grade de pixel", "Lápis", "Borracha", "Balde", "Linha", "Retângulo", "Elipse",
                               "Seleção", "Mover", "Conta-gotas", "Desfazer", "Refazer", "Recortar", "Copiar",
                               "Colar", "Apagar", "Selecionar tudo", "Desmarcar", "Espelhar horizontal",
                               "Espelhar vertical", "Girar 90° horário", "Girar 90° anti-horário", "Desligada", "8×8",
-                              "16×16", "32×32", "64×64"})
+                              "16×16", "32×32", "64×64", "Novo quadro", "Duplicar quadro", "Apagar quadro",
+                              "Quadro anterior", "Próximo quadro", "Tocar/Pausar", "Onion skin", "Quadros",
+                              "Prévia"})
             QVERIFY2(findAction(&w, QString::fromUtf8(t)), t);
         QStringList view;
         for (QAction* a : w.menuBar()->actions().last()->menu()->actions())
@@ -330,6 +344,9 @@ private slots:
         QCOMPARE(shortcuts("Desmarcar"), KS{QKeySequence(Qt::CTRL | Qt::Key_D)});
         QCOMPARE(shortcuts("Espelhar horizontal"), KS{QKeySequence(Qt::SHIFT | Qt::Key_H)});
         QCOMPARE(shortcuts("Espelhar vertical"), KS{QKeySequence(Qt::SHIFT | Qt::Key_V)});
+        QCOMPARE(shortcuts("Quadro anterior"), KS{QKeySequence(Qt::Key_Comma)});
+        QCOMPARE(shortcuts("Próximo quadro"), KS{QKeySequence(Qt::Key_Period)});
+        QCOMPARE(shortcuts("Tocar/Pausar"), (KS{QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)}));
     }
 
     void toolActionsDriveCanvasAndFollowIt()
@@ -637,6 +654,189 @@ private slots:
         QCOMPARE(size->text(), QStringLiteral("64×48 px"));
     }
 
+    void docksAtBottom()
+    {
+        MainWindow w;
+        auto* timeline = w.findChild<QDockWidget*>(QStringLiteral("timelineDock"));
+        auto* preview = w.findChild<QDockWidget*>(QStringLiteral("previewDock"));
+        QVERIFY(timeline && preview);
+        QCOMPARE(timeline->windowTitle(), QStringLiteral("Quadros"));
+        QCOMPARE(preview->windowTitle(), QStringLiteral("Prévia"));
+        QCOMPARE(w.dockWidgetArea(timeline), Qt::BottomDockWidgetArea);
+        QCOMPARE(w.dockWidgetArea(preview), Qt::BottomDockWidgetArea);
+        QVERIFY(w.timelinePanel() && w.previewPanel());
+        QCOMPARE(w.previewPanel()->document(), w.document());
+    }
+
+    void nextPrevWrapAndDriveCanvas()
+    {
+        MainWindow w;
+        addTwoFrames(w);
+        QCOMPARE(w.document()->sprite().frameCount(), 3);
+        QCOMPARE(w.timelinePanel()->currentFrame(), 2);
+        QCOMPARE(w.canvas()->currentFrame(), 2);
+        auto* label = w.findChild<QLabel*>(QStringLiteral("frameLabel"));
+        QVERIFY(label);
+        QCOMPARE(label->text(), QStringLiteral("Quadro 3/3"));
+        findAction(&w, QStringLiteral("Próximo quadro"))->trigger();
+        QCOMPARE(w.canvas()->currentFrame(), 0);
+        QCOMPARE(w.timelinePanel()->currentFrame(), 0);
+        QCOMPARE(label->text(), QStringLiteral("Quadro 1/3"));
+        findAction(&w, QStringLiteral("Quadro anterior"))->trigger();
+        QCOMPARE(w.canvas()->currentFrame(), 2);
+        QVERIFY(showActive(w));
+        QTest::keyClick(w.canvas(), Qt::Key_Comma);
+        QCOMPARE(w.canvas()->currentFrame(), 1);
+        QTest::keyClick(w.canvas(), Qt::Key_Period);
+        QCOMPARE(w.canvas()->currentFrame(), 2);
+    }
+
+    void enterInCanvasTogglesPlayback()
+    {
+        MainWindow w;
+        QVERIFY(showActive(w));
+        QTest::keyClick(w.canvas(), Qt::Key_Return);
+        QVERIFY(w.player().isPlaying());
+        QVERIFY(w.timelinePanel()->findChild<QPushButton*>(QStringLiteral("playButton"))->isChecked());
+        QTest::keyClick(w.canvas(), Qt::Key_Return);
+        QVERIFY(!w.player().isPlaying());
+        auto* grid = w.timelinePanel()->findChild<QWidget*>(QStringLiteral("timelineGrid"));
+        grid->setFocus();
+        QTest::keyClick(grid, Qt::Key_Enter, Qt::KeypadModifier);
+        QVERIFY(w.player().isPlaying());
+    }
+
+    void enterInTextFieldDoesNotPlay()
+    {
+        MainWindow w;
+        QVERIFY(showActive(w));
+        auto* spin = w.timelinePanel()->findChild<QSpinBox*>(QStringLiteral("durationSpin"));
+        spin->setFocus();
+        QTest::keyClick(spin, Qt::Key_Return);
+        QVERIFY(!w.player().isPlaying());
+    }
+
+    void enterWithFloatingCommitsAndDoesNotPlay()
+    {
+        MainWindow w;
+        QVERIFY(showActive(w));
+        floatPixelTo44(w);
+        QVERIFY(w.canvas()->hasFloating());
+        QTest::keyClick(w.canvas(), Qt::Key_Return);
+        QVERIFY(!w.canvas()->hasFloating());
+        QVERIFY(!w.player().isPlaying());
+    }
+
+    void playbackMovesEditorFrame()
+    {
+        MainWindow w;
+        qint64 t = 0;
+        w.player().clock = [&t] { return t; };
+        addTwoFrames(w);
+        w.timelinePanel()->setCurrentFrame(0);
+        findAction(&w, QStringLiteral("Tocar/Pausar"))->trigger();
+        QVERIFY(w.player().isPlaying());
+        t = 150;
+        w.player().tick();
+        QCOMPARE(w.canvas()->currentFrame(), 1);
+        QCOMPARE(w.timelinePanel()->currentFrame(), 1);
+        t = 250; // o tempo não recomeça quando o player avisa o quadro novo
+        w.player().tick();
+        QCOMPARE(w.canvas()->currentFrame(), 2);
+        QVERIFY(setFrameDuration(*w.document(), {2}, 1000));
+        t = 900;
+        w.player().tick();
+        QCOMPARE(w.canvas()->currentFrame(), 2);
+    }
+
+    void drawingPausesPlayback()
+    {
+        MainWindow w;
+        QVERIFY(showActive(w));
+        findAction(&w, QStringLiteral("Tocar/Pausar"))->trigger();
+        QVERIFY(w.player().isPlaying());
+        QTest::mouseClick(w.canvas(), Qt::LeftButton, {}, at(w, {3, 3}));
+        QVERIFY(!w.player().isPlaying());
+        QVERIFY(!w.timelinePanel()->findChild<QPushButton*>(QStringLiteral("playButton"))->isChecked());
+    }
+
+    void deleteFrameWhilePlayingIsSafe()
+    {
+        MainWindow w;
+        addTwoFrames(w);
+        findAction(&w, QStringLiteral("Tocar/Pausar"))->trigger();
+        w.timelinePanel()->setCurrentFrame(2);
+        findAction(&w, QStringLiteral("Apagar quadro"))->trigger();
+        QCOMPARE(w.document()->sprite().frameCount(), 2);
+        QVERIFY(w.canvas()->currentFrame() < 2);
+        QVERIFY(w.timelinePanel()->currentFrame() < 2);
+        QVERIFY(w.player().frame() < 2);
+        QCOMPARE(w.player().durations().size(), 2);
+        w.player().tick();
+        w.grab();
+        w.document()->undoStack().undo();
+        QCOMPARE(w.document()->sprite().frameCount(), 3);
+    }
+
+    void frameActionsFollowTimeline()
+    {
+        MainWindow w;
+        paint(*w.document(), {2, 2}, {2, 2});
+        findAction(&w, QStringLiteral("Duplicar quadro"))->trigger();
+        QCOMPARE(w.document()->sprite().frameCount(), 2);
+        QCOMPARE(w.canvas()->currentFrame(), 1);
+        QCOMPARE(w.document()->sprite().cel(0, 1).pixel(2, 2), qRgba(255, 0, 0, 255));
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Duplicar quadro"));
+    }
+
+    void timelineAndLayersShareLayer()
+    {
+        MainWindow w;
+        QVERIFY(showActive(w));
+        addLayer(*w.document(), 0);
+        auto* grid = w.timelinePanel()->findChild<QWidget*>(QStringLiteral("timelineGrid"));
+        QVERIFY(grid);
+        w.layersPanel()->setCurrentLayer(0);
+        QCOMPARE(w.timelinePanel()->currentLayer(), 0);
+        QTest::mouseClick(grid, Qt::LeftButton, {}, w.timelinePanel()->cellRect(1, 0).center());
+        QCOMPARE(w.layersPanel()->currentLayer(), 1);
+        QCOMPARE(w.canvas()->currentLayer(), 1);
+        w.layersPanel()->setCurrentLayer(0);
+        QCOMPARE(w.timelinePanel()->currentLayer(), 0);
+        QCOMPARE(w.canvas()->currentLayer(), 0);
+    }
+
+    void onionMenuMirrorsDocument()
+    {
+        MainWindow w;
+        QAction* onion = findAction(&w, QStringLiteral("Onion skin"));
+        QVERIFY(onion && onion->isCheckable() && onion->isChecked());
+        onion->trigger();
+        QVERIFY(!w.document()->sprite().onion().enabled);
+        QVERIFY(!w.timelinePanel()->findChild<QCheckBox*>(QStringLiteral("onionCheck"))->isChecked());
+        OnionSettings o = w.document()->sprite().onion();
+        o.enabled = true;
+        w.document()->setOnion(o);
+        QVERIFY(onion->isChecked());
+        QCOMPARE(w.document()->undoStack().count(), 0);
+    }
+
+    void newDocumentResetsAnimation()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        addTwoFrames(w);
+        findAction(&w, QStringLiteral("Tocar/Pausar"))->trigger();
+        QVERIFY(w.newSprite(NewSpriteOptions{16, 8, std::nullopt}));
+        QVERIFY(!w.player().isPlaying());
+        QCOMPARE(w.player().frame(), 0);
+        QCOMPARE(w.player().durations().size(), 1);
+        QCOMPARE(w.timelinePanel()->currentFrame(), 0);
+        QCOMPARE(w.canvas()->currentFrame(), 0);
+        QCOMPARE(w.previewPanel()->document(), w.document());
+        QCOMPARE(w.findChild<QLabel*>(QStringLiteral("frameLabel"))->text(), QStringLiteral("Quadro 1/1"));
+    }
+
     void screenshot()
     {
         const QString out = qEnvironmentVariable("ARTLAB_SCREENSHOT");
@@ -658,6 +858,14 @@ private slots:
         }
         doc.setSelection(QRect(8, 8, 16, 12));
         w.canvas()->setCustomGrid(8);
+        findAction(&w, QStringLiteral("Duplicar quadro"))->trigger();
+        findAction(&w, QStringLiteral("Duplicar quadro"))->trigger();
+        for (int f = 1; f < 3; ++f) {
+            StrokeSession s(doc, 0, f, qRgba(0xe8, 0xe0, 0xd0, 255), StrokeSession::Mode::Paint);
+            s.addPoint({4 + 8 * f, 26});
+            s.addPoint({4 + 8 * f, 30});
+        }
+        w.timelinePanel()->setCurrentFrame(1);
         w.canvas()->zoomToFit();
         QVERIFY(w.grab().save(out));
     }

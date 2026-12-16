@@ -46,6 +46,7 @@ public:
     {
         setObjectName(QStringLiteral("previewView"));
         setMinimumSize(64, 64);
+        setFocusPolicy(Qt::ClickFocus);
     }
 
 protected:

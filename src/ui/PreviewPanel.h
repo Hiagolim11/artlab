@@ -21,6 +21,7 @@ public:
     explicit PreviewPanel(QWidget* parent = nullptr);
 
     void setDocument(Document* doc); // nullptr permitido; volta ao quadro 0 e começa a tocar
+    Document* document() const { return doc_; }
     AnimationPlayer& player() { return player_; }
     int scale() const { return scale_; }
     void setScale(int s); // limitado a 1–8

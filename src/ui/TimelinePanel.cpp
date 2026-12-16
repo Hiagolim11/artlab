@@ -43,6 +43,7 @@ public:
         , panel_(panel)
     {
         setObjectName(QStringLiteral("timelineGrid"));
+        setFocusPolicy(Qt::ClickFocus);
     }
 
 protected:
