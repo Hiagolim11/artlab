@@ -2,6 +2,8 @@
 #include "StartupOptions.h"
 
 #include <QApplication>
+#include <QIcon>
+#include <QImage>
 #include <QLibraryInfo>
 #include <QStyleFactory>
 #include <QTimer>
@@ -14,6 +16,13 @@ int main(int argc, char* argv[])
     QApplication::setOrganizationName(QStringLiteral("ArtLab"));
     QApplication::setApplicationVersion(QStringLiteral(ARTLAB_VERSION));
     QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+
+    // Ícone da janela em todos os tamanhos, reduzido por vizinho mais próximo (a arte é 16×16 × 16).
+    const QImage iconArt(QStringLiteral(":/app/artlab.png"));
+    QIcon icon;
+    for (int size : {16, 32, 48, 64, 128, 256})
+        icon.addPixmap(QPixmap::fromImage(iconArt.scaled(size, size, Qt::IgnoreAspectRatio, Qt::FastTransformation)));
+    QApplication::setWindowIcon(icon);
 
     // Diálogos padrão do Qt (cores, arquivos) em português, quando a tradução existir.
     QTranslator qtTranslator;

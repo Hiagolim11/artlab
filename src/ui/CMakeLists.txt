@@ -24,8 +24,9 @@ target_link_libraries(artlab_ui PUBLIC artlab_core Qt6::Widgets)
 target_compile_definitions(artlab_ui PUBLIC ARTLAB_VERSION="${PROJECT_VERSION}")
 artlab_warnings(artlab_ui)
 
-# Fontes e pacotes de tema embutidos (":/fonts/...", ":/themes/<id>/...").
+# Fontes, pacotes de tema e ícone embutidos (":/fonts/...", ":/themes/<id>/...", ":/app/artlab.png").
 file(GLOB_RECURSE ARTLAB_RESOURCE_FILES CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/resources/app/*.png"
     "${CMAKE_SOURCE_DIR}/resources/fonts/*"
     "${CMAKE_SOURCE_DIR}/resources/themes/*")
 qt_add_resources(artlab_ui "artlab_resources"
