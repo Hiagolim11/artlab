@@ -21,6 +21,7 @@ const QColor kCheckerDark(0x3c, 0x38, 0x42);
 const QColor kGrid(0, 0, 0, 70);
 constexpr int kCheckerCell = 8;
 constexpr int kGridMinZoom = 8;
+constexpr int kWheelStep = 120; // um "clique" da roda (QWheelEvent::DefaultDeltasPerStep)
 
 QBrush checkerBrush()
 {
@@ -343,9 +344,20 @@ void CanvasView::mouseReleaseEvent(QMouseEvent* ev)
 
 void CanvasView::wheelEvent(QWheelEvent* ev)
 {
+    // Touchpads mandam muitos deltas pequenos: acumula e dá um passo a cada 120.
     const int dy = ev->angleDelta().y();
-    if (dy != 0)
-        applyZoom(view_.stepZoom(dy > 0 ? +1 : -1), ev->position());
+    if (dy == 0) {
+        ev->accept();
+        return;
+    }
+    if ((dy > 0) != (wheelAccum_ > 0))
+        wheelAccum_ = 0; // mudou de direção
+    wheelAccum_ += dy;
+    while (std::abs(wheelAccum_) >= kWheelStep) {
+        const int direction = wheelAccum_ > 0 ? +1 : -1;
+        wheelAccum_ -= direction * kWheelStep;
+        applyZoom(view_.stepZoom(direction), ev->position());
+    }
     ev->accept();
 }
 

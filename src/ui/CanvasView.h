@@ -92,6 +92,8 @@ private:
     std::unique_ptr<StrokeSession> stroke_;
     Qt::MouseButton strokeButton_ = Qt::NoButton;
 
+    int wheelAccum_ = 0; // deltas da roda ainda abaixo de um passo (120)
+
     bool spaceHeld_ = false;
     bool panning_ = false;
     Qt::MouseButton panButton_ = Qt::NoButton;

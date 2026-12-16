@@ -94,6 +94,26 @@ private slots:
         QCOMPARE(spy.last().at(0).toInt(), 24);
     }
 
+    void smallWheelDeltasAccumulate()
+    {
+        // Touchpads mandam deltas pequenos; cada 120 (um "clique" da roda) é um passo de zoom.
+        const QPointF pos(200, 200);
+        auto wheel = [&](int dy) {
+            QWheelEvent ev(pos, view->mapToGlobal(pos), QPoint(), QPoint(0, dy), Qt::NoButton, Qt::NoModifier,
+                           Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(view.get(), &ev);
+        };
+        wheel(40);
+        QCOMPARE(view->view().zoom(), 16);
+        wheel(40);
+        QCOMPARE(view->view().zoom(), 16);
+        wheel(40);
+        QCOMPARE(view->view().zoom(), 24);
+        wheel(-60);
+        wheel(-60);
+        QCOMPARE(view->view().zoom(), 16);
+    }
+
     void middleDragPansWithoutPainting()
     {
         const QPointF start = view->view().offset();

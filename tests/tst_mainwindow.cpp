@@ -224,6 +224,42 @@ private slots:
         QCOMPARE(w.canvas()->tool(), Tool::Pencil);
     }
 
+    void shortcutsMatchSpecOnEveryPlatform()
+    {
+        // Sequências explícitas: as StandardKey mudam por sistema (no Windows, Redo já é
+        // Ctrl+Y e "Salvar como" não tem atalho).
+        MainWindow w;
+        auto shortcuts = [&](const QString& prefix) {
+            for (QAction* a : w.findChildren<QAction*>())
+                if (a->text() == prefix || a->text().startsWith(prefix + QLatin1Char(' ')))
+                    return a->shortcuts();
+            return QList<QKeySequence>{};
+        };
+        using KS = QList<QKeySequence>;
+        QCOMPARE(shortcuts("Novo…"), KS{QKeySequence(Qt::CTRL | Qt::Key_N)});
+        QCOMPARE(shortcuts("Abrir…"), KS{QKeySequence(Qt::CTRL | Qt::Key_O)});
+        QCOMPARE(shortcuts("Salvar"), KS{QKeySequence(Qt::CTRL | Qt::Key_S)});
+        QCOMPARE(shortcuts("Salvar como…"), KS{QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S)});
+        QCOMPARE(shortcuts("Desfazer"), KS{QKeySequence(Qt::CTRL | Qt::Key_Z)});
+        QCOMPARE(shortcuts("Refazer"),
+                 (KS{QKeySequence(Qt::CTRL | Qt::Key_Y), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)}));
+        QCOMPARE(shortcuts("Ajustar à janela"), KS{QKeySequence(Qt::CTRL | Qt::Key_0)});
+        QCOMPARE(shortcuts("100%"), KS{QKeySequence(Qt::CTRL | Qt::Key_1)});
+        QCOMPARE(shortcuts("Lápis"), KS{QKeySequence(Qt::Key_B)});
+        QCOMPARE(shortcuts("Borracha"), KS{QKeySequence(Qt::Key_E)});
+        QCOMPARE(shortcuts("Trocar cores"), KS{QKeySequence(Qt::Key_X)});
+    }
+
+    void canvasHasFocusOnStart()
+    {
+        // Espaço+arrastar só faz pan se o canvas tiver o foco; senão pinta ou aperta um botão.
+        MainWindow w;
+        w.show();
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(w.canvas()));
+    }
+
     void gridActionTogglesCanvasGrid()
     {
         MainWindow w;

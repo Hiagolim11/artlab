@@ -66,15 +66,17 @@ MainWindow::~MainWindow()
 
 void MainWindow::createActions()
 {
+    // Atalhos com sequências explícitas, iguais em todo sistema: as StandardKey mudam
+    // (no Windows, Redo já é Ctrl+Y — duplicar deixa o atalho ambíguo — e SaveAs não tem atalho).
     QMenu* file = menuBar()->addMenu(tr("Arquivo"));
     QAction* a = file->addAction(tr("Novo…"), this, &MainWindow::onNew);
-    a->setShortcut(QKeySequence::New);
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
     a = file->addAction(tr("Abrir…"), this, &MainWindow::onOpen);
-    a->setShortcut(QKeySequence::Open);
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_O));
     a = file->addAction(tr("Salvar"), this, [this] { save(); });
-    a->setShortcut(QKeySequence::Save);
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_S));
     a = file->addAction(tr("Salvar como…"), this, [this] { saveAs(); });
-    a->setShortcut(QKeySequence::SaveAs);
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
     file->addSeparator();
     a = file->addAction(tr("Sair"), this, &QWidget::close);
     a->setShortcut(QKeySequence::Quit);
@@ -160,9 +162,9 @@ void MainWindow::rebuildUndoActions()
     delete undoAction_;
     delete redoAction_;
     undoAction_ = doc_->undoStack().createUndoAction(this, tr("Desfazer"));
-    undoAction_->setShortcut(QKeySequence::Undo);
+    undoAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Z));
     redoAction_ = doc_->undoStack().createRedoAction(this, tr("Refazer"));
-    redoAction_->setShortcuts({QKeySequence::Redo, QKeySequence(Qt::CTRL | Qt::Key_Y)});
+    redoAction_->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Y), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)});
     editMenu_->addAction(undoAction_);
     editMenu_->addAction(redoAction_);
 }
