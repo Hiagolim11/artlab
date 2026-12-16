@@ -269,6 +269,8 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
+          # A partição de dados padrão (~7 GB) às vezes não cabe no disco livre do runner; 2 GB sobram.
+          disk-size: 2G
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: packaging/android/emulator-smoke.sh dist
 
