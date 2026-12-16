@@ -2,6 +2,7 @@ add_library(artlab_ui STATIC
     CanvasView.cpp
     ColorSwatches.cpp
     MainWindow.cpp
+    LayersPanel.cpp
     NewSpriteDialog.cpp
     PalettePanel.cpp
     ToolOptionsPanel.cpp
