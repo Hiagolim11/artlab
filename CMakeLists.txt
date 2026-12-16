@@ -30,4 +30,7 @@ add_subdirectory(third_party)
 add_subdirectory(src/core)
 add_subdirectory(src/ui)
 add_subdirectory(src/app)
-add_subdirectory(tests)
+# Os testes rodam no desktop; no Android o build só gera o APK.
+if(NOT ANDROID)
+    add_subdirectory(tests)
+endif()

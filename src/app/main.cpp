@@ -36,7 +36,13 @@ int main(int argc, char* argv[])
 
     if (options.smokeTest) {
         // Teste de fumaça dos pacotes: só prova que o programa abre com o que foi empacotado.
-        QTimer::singleShot(1000, &app, [&window] { QApplication::exit(window.isVisible() ? 0 : 1); });
+        // A linha "artlab-smoke: ok" é o que a fumaça do emulador Android procura no logcat.
+        QTimer::singleShot(1000, &app, [&window] {
+            const bool ok = window.isVisible();
+            if (ok)
+                qInfo("artlab-smoke: ok");
+            QApplication::exit(ok ? 0 : 1);
+        });
         return app.exec();
     }
 
