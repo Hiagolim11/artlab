@@ -138,6 +138,32 @@ private slots:
         QVERIFY(qApp->styleSheet().contains(QDir::fromNativeSeparators(userDir_->path()) + QStringLiteral("/meu/panel.png")));
     }
 
+    void userThemeInFolderWithSpacesDrawsPanels()
+    {
+        // No Windows a pasta do usuário costuma ter espaço ("C:/Users/João Silva/…").
+        QDir(userDir_->path()).mkpath(QStringLiteral("João Silva"));
+        const QString parent = userDir_->path() + QStringLiteral("/João Silva");
+        copyTheme(QStringLiteral("grimorio"), parent, QStringLiteral("meu tema"), QStringLiteral("meu-tema"),
+                  QStringLiteral("Meu Tema"));
+        ThemeManager m(nullptr, parent);
+        for (const char* id : {"grimorio", "meu-tema"}) {
+            QVERIFY(m.setTheme(QLatin1String(id)));
+            const QImage panel(m.current().path(QStringLiteral("panel.png")));
+            QVERIFY(!panel.isNull());
+            QWidget w;
+            w.setProperty("artlabPanel", true);
+            w.setAttribute(Qt::WA_StyledBackground, true);
+            w.resize(96, 96);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            const QImage shot = w.grab().toImage();
+            // O canto do 9-slice sai 1:1: o pixel opaco do canto da peça aparece igual na tela.
+            const QPoint p(m.current().panelSlice / 2, m.current().panelSlice / 2);
+            QVERIFY(qAlpha(panel.pixel(p)) == 255);
+            QVERIFY2((shot.pixel(p) & 0xffffff) == (panel.pixel(p) & 0xffffff), id);
+        }
+    }
+
     void brokenUserThemesSkipped()
     {
         QDir(userDir_->path()).mkpath(QStringLiteral("quebrado"));

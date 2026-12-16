@@ -28,7 +28,7 @@ QToolBar QToolButton:checked { border-color: @{accent}; background: @{panel2}; }
 QDockWidget { color: @{text}; }
 QWidget[artlabPanel="true"] {
     background: @{panel};
-    border-image: url(@{dir}/panel.png) @{panelSlice} @{panelSlice} @{panelSlice} @{panelSlice} repeat repeat;
+    border-image: url("@{dir}/panel.png") @{panelSlice} @{panelSlice} @{panelSlice} @{panelSlice} repeat repeat;
     border-width: @{panelSlice}px;
 }
 
@@ -38,7 +38,7 @@ QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled { color: @{muted}; }
 
 QPushButton {
     color: @{text};
-    border-image: url(@{dir}/button.png) 6 6 6 6 repeat repeat;
+    border-image: url("@{dir}/button.png") 6 6 6 6 repeat repeat;
     border-width: 6px;
     padding: 0 8px;
     min-height: 14px;
