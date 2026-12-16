@@ -121,7 +121,155 @@ private slots:
         QVERIFY(!s.finish());
         QCOMPARE(doc->undoStack().count(), 0);
     }
+    // ---- Fase 2: pincel, simetria e pixel-perfect (sprite 16×16) ----
+    void brushSize3PaintsSquare()
+    {
+        Document d(Sprite::create(16, 16));
+        StrokeOptions o;
+        o.brush.size = 3;
+        {
+            StrokeSession s(d, 0, 0, red, StrokeSession::Mode::Paint, o);
+            s.addPoint({5, 5});
+        }
+        const QImage& c = d.sprite().cel(0, 0);
+        for (int y = 4; y <= 6; ++y)
+            for (int x = 4; x <= 6; ++x)
+                QCOMPARE(c.pixel(x, y), red);
+        QCOMPARE(c.pixel(3, 5), 0u);
+        QCOMPARE(c.pixel(7, 5), 0u);
+        QCOMPARE(d.undoStack().count(), 1);
+    }
+
+    void roundBrush4PaintsTwelve()
+    {
+        Document d(Sprite::create(16, 16));
+        StrokeOptions o;
+        o.brush.size = 4;
+        o.brush.shape = BrushShape::Round;
+        {
+            StrokeSession s(d, 0, 0, red, StrokeSession::Mode::Paint, o);
+            s.addPoint({8, 8});
+        }
+        int painted = 0;
+        const QImage& c = d.sprite().cel(0, 0);
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 16; ++x)
+                painted += c.pixel(x, y) == red;
+        QCOMPARE(painted, 12);
+    }
+
+    void bigBrushAtBorderClips()
+    {
+        Document d(Sprite::create(16, 16));
+        StrokeOptions o;
+        o.brush.size = 5;
+        {
+            StrokeSession s(d, 0, 0, red, StrokeSession::Mode::Paint, o);
+            s.addPoint({0, 0});
+        }
+        const QImage& c = d.sprite().cel(0, 0);
+        QCOMPARE(c.pixel(2, 2), red);
+        QCOMPARE(c.pixel(3, 0), 0u);
+        d.undoStack().undo();
+        QCOMPARE(d.sprite().cel(0, 0).pixel(0, 0), 0u);
+        QCOMPARE(d.sprite().cel(0, 0).pixel(2, 2), 0u);
+    }
+
+    void symmetryMirrorsStroke()
+    {
+        Document d(Sprite::create(16, 16));
+        StrokeOptions o;
+        o.symmetry.horizontal = true;
+        {
+            StrokeSession s(d, 0, 0, red, StrokeSession::Mode::Paint, o);
+            s.addPoint({2, 3});
+        }
+        QCOMPARE(d.sprite().cel(0, 0).pixel(2, 3), red);
+        QCOMPARE(d.sprite().cel(0, 0).pixel(13, 3), red);
+        d.undoStack().undo();
+        QCOMPARE(d.sprite().cel(0, 0).pixel(13, 3), 0u);
+    }
+
+    void symmetryAppliesToEraser()
+    {
+        Document d(Sprite::create(16, 16));
+        d.sprite().ensureCel(0, 0).fill(red);
+        StrokeOptions o;
+        o.symmetry.horizontal = true;
+        {
+            StrokeSession s(d, 0, 0, red, StrokeSession::Mode::Erase, o);
+            s.addPoint({2, 3});
+        }
+        QCOMPARE(d.sprite().cel(0, 0).pixel(2, 3), 0u);
+        QCOMPARE(d.sprite().cel(0, 0).pixel(13, 3), 0u);
+        QCOMPARE(d.sprite().cel(0, 0).pixel(3, 3), red);
+    }
+
+    void pixelPerfectRemovesLCorner()
+    {
+        Document d(Sprite::create(16, 16));
+        StrokeOptions o;
+        o.brush.pixelPerfect = true;
+        {
+            StrokeSession s(d, 0, 0, red, StrokeSession::Mode::Paint, o);
+            s.addPoint({1, 1});
+            s.addPoint({2, 1});
+            s.addPoint({2, 2});
+        }
+        const QImage& c = d.sprite().cel(0, 0);
+        QCOMPARE(c.pixel(1, 1), red);
+        QCOMPARE(c.pixel(2, 2), red);
+        QCOMPARE(c.pixel(2, 1), 0u);
+        QCOMPARE(d.undoStack().count(), 1);
+        d.undoStack().undo();
+        QCOMPARE(d.sprite().cel(0, 0).pixel(1, 1), 0u);
+        QCOMPARE(d.sprite().cel(0, 0).pixel(2, 2), 0u);
+    }
+
+    void pixelPerfectRestoresUnderlyingPixel()
+    {
+        Document d(Sprite::create(16, 16));
+        const QRgb blue = qRgba(0, 0, 255, 255);
+        d.sprite().ensureCel(0, 0).setPixel(2, 1, blue);
+        StrokeOptions o;
+        o.brush.pixelPerfect = true;
+        {
+            StrokeSession s(d, 0, 0, red, StrokeSession::Mode::Paint, o);
+            s.addPoint({1, 1});
+            s.addPoint({2, 1});
+            s.addPoint({2, 2});
+        }
+        QCOMPARE(d.sprite().cel(0, 0).pixel(2, 1), blue);
+    }
+
+    void pixelPerfectIgnoredForBigBrushAndEraser()
+    {
+        Document d(Sprite::create(16, 16));
+        StrokeOptions o;
+        o.brush.pixelPerfect = true;
+        o.brush.size = 2;
+        {
+            StrokeSession s(d, 0, 0, red, StrokeSession::Mode::Paint, o);
+            s.addPoint({1, 1});
+            s.addPoint({4, 1});
+            s.addPoint({4, 4});
+        }
+        QCOMPARE(d.sprite().cel(0, 0).pixel(4, 1), red);
+
+        Document e(Sprite::create(16, 16));
+        e.sprite().ensureCel(0, 0).fill(red);
+        StrokeOptions pe;
+        pe.brush.pixelPerfect = true;
+        {
+            StrokeSession s(e, 0, 0, red, StrokeSession::Mode::Erase, pe);
+            s.addPoint({1, 1});
+            s.addPoint({2, 1});
+            s.addPoint({2, 2});
+        }
+        QCOMPARE(e.sprite().cel(0, 0).pixel(2, 1), 0u);
+    }
 };
+
 
 QTEST_MAIN(TstStroke)
 #include "tst_stroke.moc"

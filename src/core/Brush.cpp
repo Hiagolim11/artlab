@@ -24,21 +24,29 @@ QList<QPoint> brushFootprint(int size, BrushShape shape)
     return out;
 }
 
+QList<QPoint> brushPixels(const QList<QPoint>& centers, const BrushOptions& brush, const SymmetryOptions& symmetry,
+                          QSize bounds)
+{
+    const QRect area(QPoint(0, 0), bounds);
+    const QList<QPoint> footprint = brushFootprint(brush.size, brush.shape);
+    QList<QPoint> out;
+    for (const QPoint& c : centers)
+        for (const QPoint& offset : footprint)
+            for (const QPoint& q : symmetricPixels(c + offset, symmetry, bounds))
+                if (area.contains(q))
+                    out.append(q);
+    return out;
+}
+
 QRect stampPixels(QImage& image, const QList<QPoint>& centers, const BrushOptions& brush,
                   const SymmetryOptions& symmetry, QRgb color)
 {
-    const QRect bounds = image.rect();
-    const QList<QPoint> footprint = brushFootprint(brush.size, brush.shape);
     QRect changed;
-    for (const QPoint& c : centers) {
-        for (const QPoint& offset : footprint) {
-            for (const QPoint& q : symmetricPixels(c + offset, symmetry, image.size())) {
-                if (!bounds.contains(q) || image.pixel(q) == color)
-                    continue;
-                image.setPixel(q, color);
-                changed |= QRect(q, QSize(1, 1));
-            }
-        }
+    for (const QPoint& q : brushPixels(centers, brush, symmetry, image.size())) {
+        if (image.pixel(q) == color)
+            continue;
+        image.setPixel(q, color);
+        changed |= QRect(q, QSize(1, 1));
     }
     return changed;
 }

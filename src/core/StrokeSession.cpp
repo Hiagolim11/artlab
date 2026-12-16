@@ -7,12 +7,15 @@
 #include "PaintCommand.h"
 #include "Sprite.h"
 
-StrokeSession::StrokeSession(Document& doc, int layer, int frame, QRgb color, Mode mode)
+StrokeSession::StrokeSession(Document& doc, int layer, int frame, QRgb color, Mode mode,
+                             const StrokeOptions& options)
     : doc_(doc)
     , layer_(layer)
     , frame_(frame)
     , color_(mode == Mode::Erase ? 0u : color)
     , mode_(mode)
+    , options_(options)
+    , pixelPerfect_(mode == Mode::Paint && options.brush.pixelPerfect && options.brush.size == 1)
 {
     const Sprite& s = doc.sprite();
     active_ = layer >= 0 && layer < s.layerCount() && frame >= 0 && frame < s.frameCount()
@@ -35,21 +38,38 @@ void StrokeSession::addPoint(QPoint pixel)
     last_ = pixel;
 
     Sprite& sprite = doc_.sprite();
-    const QRect bounds(QPoint(0, 0), sprite.size());
     QRect changed;
     QImage* cel = nullptr;
-    for (const QPoint& p : points) {
-        if (!bounds.contains(p))
-            continue;
+    auto celForWriting = [&]() -> QImage& {
         if (!cel) {
             cel = &sprite.ensureCel(layer_, frame_);
             if (before_.isNull())
-                before_ = *cel; // compartilhamento implícito: a cel se separa no primeiro setPixel
+                before_ = *cel; // compartilhamento implícito: a cel se separa na primeira escrita
         }
-        if (cel->pixel(p) == color_)
-            continue;
-        cel->setPixel(p, color_);
-        changed |= QRect(p, QSize(1, 1));
+        return *cel;
+    };
+
+    for (const QPoint& p : points) {
+        if (pixelPerfect_) {
+            if (const std::optional<QPoint> corner = filter_.add(p); corner && !before_.isNull()) {
+                // Desfaz o canto em "L": o pixel (e as cópias espelhadas) volta ao que era antes do traço.
+                for (const QPoint& q : brushPixels({*corner}, options_.brush, options_.symmetry, sprite.size())) {
+                    QImage& img = celForWriting();
+                    const QRgb original = before_.pixel(q);
+                    if (img.pixel(q) != original) {
+                        img.setPixel(q, original);
+                        changed |= QRect(q, QSize(1, 1));
+                    }
+                }
+            }
+        }
+        for (const QPoint& q : brushPixels({p}, options_.brush, options_.symmetry, sprite.size())) {
+            QImage& img = celForWriting();
+            if (img.pixel(q) == color_)
+                continue;
+            img.setPixel(q, color_);
+            changed |= QRect(q, QSize(1, 1));
+        }
     }
     if (!changed.isEmpty()) {
         dirty_ |= changed;

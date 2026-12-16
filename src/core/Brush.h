@@ -25,6 +25,11 @@ struct BrushOptions
 // O tamanho é limitado a 1–32.
 QList<QPoint> brushFootprint(int size, BrushShape shape);
 
+// Pixels que o pincel cobre em cada centro, com as cópias espelhadas, só os de dentro de `bounds`
+// (pode repetir pixels).
+QList<QPoint> brushPixels(const QList<QPoint>& centers, const BrushOptions& brush, const SymmetryOptions& symmetry,
+                          QSize bounds);
+
 // Pinta o pincel em cada centro e nas cópias espelhadas, recortado à imagem; pula pixels que
 // já têm a cor. Devolve o retângulo dos pixels que mudaram (vazio se nenhum).
 QRect stampPixels(QImage& image, const QList<QPoint>& centers, const BrushOptions& brush,
