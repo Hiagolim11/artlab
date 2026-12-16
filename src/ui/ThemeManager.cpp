@@ -1,6 +1,7 @@
 #include "ThemeManager.h"
 
 #include "Fonts.h"
+#include "UiMode.h"
 
 #include <QApplication>
 #include <QDir>
@@ -157,5 +158,5 @@ void ThemeManager::apply()
     font.setPixelSize(current_->textSize);
     QApplication::setFont(font);
     QApplication::setPalette(themePalette(*current_));
-    app->setStyleSheet(renderStyleSheet(*current_));
+    app->setStyleSheet(renderStyleSheet(*current_) + (touchUi() ? touchStyleSheet() : QString()));
 }

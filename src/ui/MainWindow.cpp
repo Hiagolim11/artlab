@@ -22,8 +22,10 @@
 #include "Sprite.h"
 #include "TimelinePanel.h"
 #include "ToolOptionsPanel.h"
+#include "TouchShell.h"
 
 #include <QActionGroup>
+#include <QBoxLayout>
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDir>
@@ -31,10 +33,13 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLocale>
+#include <QMenu>
 #include <QMenuBar>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QStatusBar>
@@ -43,6 +48,7 @@
 #include <QToolButton>
 #include <QUndoStack>
 
+#include <functional>
 #include <limits>
 
 namespace {
@@ -62,6 +68,41 @@ const QString kRecentKey = QStringLiteral("arquivos/recentes");
 constexpr int kMaxRecentFiles = 10;
 constexpr int kAutosaveMs = 2 * 60 * 1000;
 constexpr int kStatusMs = 5000;
+
+// Paleta do modo toque: as cores atuais ao lado da grade (faixa larga) ou em cima dela (coluna).
+class TouchPaletteBox : public QWidget
+{
+public:
+    TouchPaletteBox(QWidget* swatches, QWidget* palette)
+    {
+        setObjectName(QStringLiteral("touch-palette-box"));
+        layout_ = new QBoxLayout(QBoxLayout::LeftToRight, this);
+        layout_->setContentsMargins(0, 0, 0, 0);
+        layout_->setSpacing(kTouchSpacing);
+        layout_->addWidget(swatches, 0, Qt::AlignCenter);
+        layout_->addWidget(palette, 1);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* ev) override
+    {
+        QWidget::resizeEvent(ev);
+        layout_->setDirection(width() >= height() ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    }
+
+private:
+    QBoxLayout* layout_ = nullptr;
+};
+
+// Painel do modo toque numa área rolável: em tela pequena ele rola em vez de ser cortado.
+QScrollArea* scrollable(QWidget* panel)
+{
+    auto* area = new QScrollArea;
+    area->setFrameShape(QFrame::NoFrame);
+    area->setWidgetResizable(true);
+    area->setWidget(panel);
+    return area;
+}
 } // namespace
 
 MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
@@ -150,6 +191,8 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     createStatusBar();
     createThemeControls();
     createHelpMenu();
+    if (options_.touch)
+        createTouchShell();
     resize(1280, 800);
     setDockNestingEnabled(true);
 
@@ -160,14 +203,22 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     connect(autosaveTimer_, &QTimer::timeout, this, &MainWindow::autosaveNow);
     autosaveTimer_->start();
 
+    // Gestos de toque (dois dedos = Desfazer, três = Refazer) e "Desenhar só com a caneta" valem em todo modo.
+    connect(canvas_, &CanvasView::undoRequested, this, &MainWindow::undo);
+    connect(canvas_, &CanvasView::redoRequested, this, &MainWindow::redo);
+    canvas_->setPenOnly(loadPenOnly());
+    // No Android o sistema pode encerrar o app em segundo plano sem aviso.
+    if (options_.android)
+        connect(qApp, &QGuiApplication::applicationStateChanged, this, &MainWindow::onApplicationStateChanged);
+
     setDocument(std::make_unique<Document>(createSprite(NewSpriteOptions{})));
     rebuildRecentMenu();
 
-    // Layout da sessão anterior (docks, barra de ferramentas e janela).
+    // Layout da sessão anterior (docks, barra de ferramentas e janela). O modo toque se arruma sozinho.
     QSettings settings;
-    if (settings.contains(kGeometryKey))
+    if (!options_.touch && settings.contains(kGeometryKey))
         restoreGeometry(settings.value(kGeometryKey).toByteArray());
-    if (settings.contains(kStateKey))
+    if (!options_.touch && settings.contains(kStateKey))
         restoreState(settings.value(kStateKey).toByteArray());
 }
 
@@ -300,10 +351,10 @@ void MainWindow::createActions()
         connect(g, &QAction::triggered, canvas_, [this, cell] { canvas_->setCustomGrid(cell); });
     }
 
-    QAction* swap = new QAction(tr("Trocar cores"), this);
-    swap->setShortcut(QKeySequence(Qt::Key_X));
-    connect(swap, &QAction::triggered, swatches_, &ColorSwatches::swap);
-    addAction(swap);
+    swapAction_ = new QAction(tr("Trocar cores"), this);
+    swapAction_->setShortcut(QKeySequence(Qt::Key_X));
+    connect(swapAction_, &QAction::triggered, swatches_, &ColorSwatches::swap);
+    addAction(swapAction_);
 }
 
 void MainWindow::createToolBar()
@@ -313,7 +364,10 @@ void MainWindow::createToolBar()
     tools->setObjectName(QStringLiteral("toolsToolBar"));
     tools->setToolButtonStyle(Qt::ToolButtonIconOnly);
     tools->setIconSize(QSize(32, 32));
-    addToolBar(Qt::LeftToolBarArea, tools);
+    if (options_.touch)
+        tools->hide(); // a TouchShell mostra as ferramentas
+    else
+        addToolBar(Qt::LeftToolBarArea, tools);
 
     toolGroup_ = new QActionGroup(this);
     toolGroup_->setExclusive(true);
@@ -356,7 +410,10 @@ void MainWindow::createToolBar()
     toolPulse_ = new PulseOverlay(tools);
     updateToolPulse();
     tools->addSeparator();
-    tools->addWidget(swatches_);
+    if (options_.touch)
+        addActions(toolGroup_->actions()); // com a barra escondida, os atalhos (B, E, G…) vêm da janela
+    else
+        tools->addWidget(swatches_);
 }
 
 QDockWidget* MainWindow::addPanel(QWidget* panel, const QString& title, const char* objectName,
@@ -380,18 +437,27 @@ void MainWindow::createDocks()
     palettePanel_ = new PalettePanel(this);
     layersPanel_ = new LayersPanel(this);
     toolOptionsPanel_ = new ToolOptionsPanel(this);
-    QDockWidget* palette = addPanel(palettePanel_, tr("Paleta"), "paletteDock");
-    QDockWidget* layers = addPanel(layersPanel_, tr("Camadas"), "layersDock");
-    QDockWidget* options = addPanel(toolOptionsPanel_, tr("Pincel"), "toolOptionsDock");
     timelinePanel_ = new TimelinePanel(this);
     previewPanel_ = new PreviewPanel(this);
-    QDockWidget* timeline = addPanel(timelinePanel_, tr("Quadros"), "timelineDock", Qt::BottomDockWidgetArea);
-    QDockWidget* preview = addPanel(previewPanel_, tr("Prévia"), "previewDock", Qt::BottomDockWidgetArea);
-    splitDockWidget(timeline, preview, Qt::Horizontal);
+    if (options_.touch) {
+        // A TouchShell posiciona os painéis (createTouchShell); a moldura do tema vale igual.
+        for (QWidget* panel : std::initializer_list<QWidget*>{palettePanel_, layersPanel_, toolOptionsPanel_,
+                                                              timelinePanel_, previewPanel_}) {
+            panel->setProperty("artlabPanel", true);
+            panel->setAttribute(Qt::WA_StyledBackground, true);
+        }
+    } else {
+        QDockWidget* palette = addPanel(palettePanel_, tr("Paleta"), "paletteDock");
+        QDockWidget* layers = addPanel(layersPanel_, tr("Camadas"), "layersDock");
+        QDockWidget* options = addPanel(toolOptionsPanel_, tr("Pincel"), "toolOptionsDock");
+        QDockWidget* timeline = addPanel(timelinePanel_, tr("Quadros"), "timelineDock", Qt::BottomDockWidgetArea);
+        QDockWidget* preview = addPanel(previewPanel_, tr("Prévia"), "previewDock", Qt::BottomDockWidgetArea);
+        splitDockWidget(timeline, preview, Qt::Horizontal);
 
-    QMenu* panels = viewMenu_->addMenu(tr("Painéis"));
-    for (QDockWidget* d : {palette, layers, options, timeline, preview})
-        panels->addAction(d->toggleViewAction());
+        QMenu* panels = viewMenu_->addMenu(tr("Painéis"));
+        for (QDockWidget* d : {palette, layers, options, timeline, preview})
+            panels->addAction(d->toggleViewAction());
+    }
 
     for (const char* name : {"timelineGrid", "previewView"}) {
         QWidget* w = findChild<QWidget*>(QLatin1String(name));
@@ -541,7 +607,8 @@ void MainWindow::updateToolPulse()
 void MainWindow::onPreferences()
 {
     PreferencesDialog dialog(themes_, this);
-    execPreferences(dialog);
+    if (execPreferences(dialog) == QDialog::Accepted)
+        canvas_->setPenOnly(loadPenOnly());
 }
 
 void MainWindow::changeEvent(QEvent* ev)
@@ -579,6 +646,8 @@ void MainWindow::createStatusBar()
     statusBar()->addPermanentWidget(frameLabel_);
     statusBar()->addPermanentWidget(sizeLabel_);
     statusBar()->addPermanentWidget(zoomLabel_);
+    if (options_.touch)
+        statusBar()->hide(); // o zoom aparece sobre o canvas (TouchShell::showZoom)
 
     connect(canvas_, &CanvasView::zoomChanged, this, &MainWindow::updateZoomLabel);
     connect(canvas_, &CanvasView::hoverPixelChanged, this, [this](QPoint pixel, bool inside) {
@@ -627,6 +696,9 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
             recovery_->clear(); // de volta ao estado salvo: nada a recuperar
     });
     connect(doc_.get(), &Document::filePathChanged, this, &MainWindow::updateTitle);
+    connect(doc_.get(), &Document::modifiedChanged, this, &MainWindow::updateTitle);
+    connect(doc_.get(), &Document::selectionChanged, this, &MainWindow::updateContextBar);
+    updateContextBar();
     updateTitle();
     updateSizeLabel();
     updateZoomLabel(canvas_->view().zoom());
@@ -768,6 +840,8 @@ void MainWindow::updateTitle()
 {
     setWindowTitle(tr("%1[*] — ArtLab").arg(doc_->displayName()));
     setWindowModified(doc_->isModified());
+    if (shell_)
+        shell_->setTitle(doc_->isModified() ? doc_->displayName() + QStringLiteral("•") : doc_->displayName());
 }
 
 void MainWindow::updateSizeLabel()
@@ -900,9 +974,11 @@ void MainWindow::closeEvent(QCloseEvent* ev)
         ev->ignore();
         return;
     }
-    QSettings settings;
-    settings.setValue(kGeometryKey, saveGeometry());
-    settings.setValue(kStateKey, saveState());
+    if (!options_.touch) {
+        QSettings settings;
+        settings.setValue(kGeometryKey, saveGeometry());
+        settings.setValue(kStateKey, saveState());
+    }
     recovery_->clear();
     ev->accept();
 }
@@ -1160,4 +1236,129 @@ void MainWindow::offerRecovery()
     default:
         return; // fica para a próxima vez
     }
+}
+
+// ---- Modo toque ----
+
+void MainWindow::createTouchShell()
+{
+    TouchShellParts parts;
+    parts.canvas = takeCentralWidget(); // o canvas passa para a TouchShell
+    parts.tools = toolGroup_->actions();
+    parts.palette = new TouchPaletteBox(swatches_, palettePanel_);
+    parts.panels = {{tr("Camadas"), scrollable(layersPanel_)},
+                    {tr("Quadros"), scrollable(timelinePanel_)},
+                    {tr("Prévia"), scrollable(previewPanel_)},
+                    {tr("Pincel"), scrollable(toolOptionsPanel_)}};
+    auto* menuAction = new QAction(tr("Menu"), this);
+    menuAction->setObjectName(QStringLiteral("touch-menu-action"));
+    parts.menu = menuAction;
+    parts.undo = undoAction_;
+    parts.redo = redoAction_;
+    parts.play = playAction_;
+    parts.swapColors = swapAction_;
+
+    // Barra de contexto: textos curtos das ações de seleção, e Confirmar/Cancelar do conteúdo solto.
+    auto contextAction = [this](const QString& text, std::function<void()> slot) {
+        auto* a = new QAction(text, this);
+        connect(a, &QAction::triggered, this, std::move(slot));
+        return a;
+    };
+    confirmAction_ = contextAction(tr("Confirmar"), [this] { canvas_->commitFloating(); });
+    confirmAction_->setObjectName(QStringLiteral("confirm-floating"));
+    cancelAction_ = contextAction(tr("Cancelar"), [this] { canvas_->cancelFloating(); });
+    cancelAction_->setObjectName(QStringLiteral("cancel-floating"));
+    parts.context = {contextAction(tr("Recortar"), [this] { cut(); }),
+                     contextAction(tr("Copiar"), [this] { copy(); }),
+                     contextAction(tr("Colar"), [this] { paste(); }),
+                     contextAction(tr("Girar"), [this] { rotate(true); }),
+                     contextAction(tr("Espelhar ↔"), [this] { flip(Qt::Horizontal); }),
+                     contextAction(tr("Espelhar ↕"), [this] { flip(Qt::Vertical); }),
+                     confirmAction_,
+                     cancelAction_};
+
+    shell_ = new TouchShell(parts, this);
+    shell_->setObjectName(QStringLiteral("touch-shell"));
+    setCentralWidget(shell_);
+    connect(canvas_, &CanvasView::zoomGesture, shell_, &TouchShell::showZoom);
+    connect(canvas_, &CanvasView::floatingChanged, this, &MainWindow::updateContextBar);
+
+    // Menu ☰: os mesmos submenus da barra de menus (itens da altura de um dedo pelo touchStyleSheet).
+    touchMenu_ = new QMenu(this);
+    touchMenu_->setObjectName(QStringLiteral("touch-menu"));
+    touchMenu_->addActions(menuBar()->actions());
+    std::function<void(QMenu*)> adapt = [&](QMenu* menu) {
+        menu->installEventFilter(this); // Voltar fecha o menu
+        for (QAction* a : menu->actions()) {
+            if (a->menu())
+                adapt(a->menu());
+            else if (!a->shortcuts().isEmpty() && a->shortcutContext() != Qt::WidgetShortcut)
+                addAction(a); // com a barra de menus escondida, os atalhos vêm da janela
+        }
+    };
+    adapt(touchMenu_);
+    connect(menuAction, &QAction::triggered, this,
+            [this] { touchMenu_->popup(shell_->mapToGlobal(QPoint(0, kTouchTarget + kTouchSpacing))); });
+    menuBar()->hide();
+    updateContextBar();
+}
+
+void MainWindow::updateContextBar()
+{
+    if (!shell_)
+        return;
+    const bool floating = canvas_->hasFloating();
+    confirmAction_->setEnabled(floating);
+    cancelAction_->setEnabled(floating);
+    shell_->setContextVisible(floating || (doc_ && !doc_->selection().isEmpty()));
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* ev)
+{
+    // Voltar num menu do modo toque fecha esse menu, como Esc.
+    if ((ev->type() == QEvent::KeyPress || ev->type() == QEvent::KeyRelease)
+        && static_cast<QKeyEvent*>(ev)->key() == Qt::Key_Back) {
+        if (auto* menu = qobject_cast<QMenu*>(watched)) {
+            if (ev->type() == QEvent::KeyPress) {
+                QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                QCoreApplication::sendEvent(menu, &esc);
+            }
+            return true;
+        }
+    }
+    return QMainWindow::eventFilter(watched, ev);
+}
+
+void MainWindow::keyPressEvent(QKeyEvent* ev)
+{
+    // Voltar (modo toque ou Android): fecha o painel aberto; senão fecha a janela, que pergunta sobre
+    // alterações. Sem aceitar a tecla, o Android encerraria o app sem perguntar.
+    if (ev->key() == Qt::Key_Back && (shell_ || options_.android)) {
+        ev->accept();
+        if (!ev->isAutoRepeat() && !(shell_ && shell_->handleBack()))
+            close();
+        return;
+    }
+    QMainWindow::keyPressEvent(ev);
+}
+
+void MainWindow::keyReleaseEvent(QKeyEvent* ev)
+{
+    if (ev->key() == Qt::Key_Back && (shell_ || options_.android)) {
+        ev->accept();
+        return;
+    }
+    QMainWindow::keyReleaseEvent(ev);
+}
+
+void MainWindow::onApplicationStateChanged(Qt::ApplicationState state)
+{
+    if (state == Qt::ApplicationActive) {
+        themes_->setPaused(!isVisible() || isMinimized());
+        return;
+    }
+    // Em segundo plano o sistema pode encerrar o app sem aviso: a cópia de recuperação vai agora.
+    autosaveNow();
+    setPlaying(false);
+    themes_->setPaused(true);
 }

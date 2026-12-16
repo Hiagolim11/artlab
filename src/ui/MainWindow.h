@@ -35,6 +35,7 @@ class QLabel;
 class QMenu;
 class QTimer;
 class TimelinePanel;
+class TouchShell;
 class ToolOptionsPanel;
 class Sprite;
 struct NewSpriteOptions;
@@ -74,6 +75,9 @@ public:
     void offerRecovery();
     // Arquivos recentes (mais recente primeiro, até 10), compartilhados entre as janelas.
     QStringList recentFiles() const;
+    // Ciclo de vida do app (no Android, ligado a qApp): fora de Active grava a cópia de recuperação,
+    // pausa a reprodução e o relógio dos efeitos; de volta a Active, o relógio anda de novo.
+    void onApplicationStateChanged(Qt::ApplicationState state);
 
     // Ganchos para teste (padrão = diálogos reais).
     std::function<QMessageBox::StandardButton(const QString& docName)> askSaveChanges; // Save | Discard | Cancel
@@ -97,6 +101,9 @@ protected:
     void changeEvent(QEvent* ev) override;
     void showEvent(QShowEvent* ev) override;
     void hideEvent(QHideEvent* ev) override;
+    void keyPressEvent(QKeyEvent* ev) override;
+    void keyReleaseEvent(QKeyEvent* ev) override;
+    bool eventFilter(QObject* watched, QEvent* ev) override;
 
 private:
     void createActions();
@@ -105,6 +112,8 @@ private:
     void createStatusBar();
     void createThemeControls();
     void createHelpMenu();
+    void createTouchShell();
+    void updateContextBar();
     void applyTheme(const Theme& theme);
     void applyEffectsLevel(EffectsLevel level);
     void updateToolPulse();
@@ -183,6 +192,12 @@ private:
     QList<std::pair<Tool, QAction*>> toolActions_;
     QAction* undoAction_ = nullptr;
     QAction* redoAction_ = nullptr;
+    QAction* swapAction_ = nullptr;
+    // Modo toque.
+    TouchShell* shell_ = nullptr;
+    QMenu* touchMenu_ = nullptr;
+    QAction* confirmAction_ = nullptr;
+    QAction* cancelAction_ = nullptr;
     QLabel* sizeLabel_ = nullptr;
     QLabel* zoomLabel_ = nullptr;
     QLabel* positionLabel_ = nullptr;

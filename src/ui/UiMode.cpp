@@ -1,7 +1,16 @@
 #include "UiMode.h"
 
+#include "TouchLayout.h"
+
+#include <QAbstractButton>
+#include <QAbstractSpinBox>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QSlider>
 #include <QSettings>
 #include <QString>
+
+#include <algorithm>
 
 namespace {
 
@@ -87,4 +96,24 @@ MainWindowOptions MainWindowOptions::fromSettings()
     o.android = isAndroid();
     o.touch = resolveTouch(loadInterfaceMode(), o.android);
     return o;
+}
+
+void enlargeForTouch(QWidget* root)
+{
+    for (QWidget* w : root->findChildren<QWidget*>()) {
+        // O campo de texto de dentro de uma caixa de número ou lista suspensa segue o dono.
+        const bool inner = qobject_cast<QAbstractSpinBox*>(w->parentWidget()) || qobject_cast<QComboBox*>(w->parentWidget());
+        if (!inner
+            && (qobject_cast<QAbstractButton*>(w) || qobject_cast<QAbstractSpinBox*>(w) || qobject_cast<QComboBox*>(w)
+                || qobject_cast<QLineEdit*>(w) || qobject_cast<QSlider*>(w)))
+            w->setMinimumHeight(std::max(w->minimumHeight(), kTouchTarget));
+    }
+}
+
+QString touchStyleSheet()
+{
+    // min-height é a altura do conteúdo: 36 + a borda de 6 px do botão dos temas, em cima e embaixo = 48.
+    return QStringLiteral("\nQPushButton { min-height: %1px; }\nQMenu::item { min-height: %2px; }\n")
+        .arg(kTouchTarget - 12)
+        .arg(kTouchTarget);
 }

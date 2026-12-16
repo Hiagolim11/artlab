@@ -19,6 +19,17 @@ bool resolveTouch(InterfaceMode mode, bool android);
 bool touchUi();
 void setTouchUi(bool on);
 
+class QString;
+class QWidget;
+
+// Alvos de toque: botões, caixas de número, listas suspensas, campos de texto e controles deslizantes
+// dentro de root ficam com altura mínima de 48 px (kTouchTarget).
+void enlargeForTouch(QWidget* root);
+
+// Regras que o tema acrescenta à folha de estilo no modo toque: botões e itens de menu da altura de um
+// dedo. (O min-height do tema venceria o setMinimumHeight de enlargeForTouch a cada polimento.)
+QString touchStyleSheet();
+
 // Como a MainWindow é montada. Padrão: janela clássica do desktop.
 struct MainWindowOptions
 {

@@ -3,6 +3,8 @@
 #include "Document.h"
 #include "LayerOps.h"
 #include "Sprite.h"
+#include "TouchLayout.h"
+#include "UiMode.h"
 
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -12,6 +14,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QStyledItemDelegate>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -41,6 +44,19 @@ QIcon lockIcon()
     return icon;
 }
 
+// Modo toque: cada linha da lista tem pelo menos a altura de um dedo.
+class TouchRowDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        QSize s = QStyledItemDelegate::sizeHint(option, index);
+        s.setHeight(std::max(s.height(), kTouchTarget));
+        return s;
+    }
+};
+
 } // namespace
 
 LayersPanel::LayersPanel(QWidget* parent)
@@ -53,6 +69,8 @@ LayersPanel::LayersPanel(QWidget* parent)
     list_->setSelectionMode(QAbstractItemView::SingleSelection);
     list_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     list_->setIconSize(QSize(12, 12));
+    if (touchUi())
+        list_->setItemDelegate(new TouchRowDelegate(list_));
     connect(list_, &QListWidget::itemChanged, this, &LayersPanel::onItemChanged);
     connect(list_, &QListWidget::currentRowChanged, this, &LayersPanel::onCurrentRowChanged);
     connect(list_->model(), &QAbstractItemModel::rowsMoved, this,
@@ -140,6 +158,8 @@ LayersPanel::LayersPanel(QWidget* parent)
     layout->addLayout(opacity);
     layout->addLayout(buttons);
 
+    if (touchUi())
+        enlargeForTouch(this);
     rebuild();
 }
 

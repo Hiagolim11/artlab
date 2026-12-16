@@ -1,6 +1,7 @@
 #include "ToolOptionsPanel.h"
 
 #include "Sprite.h"
+#include "UiMode.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -77,6 +78,8 @@ ToolOptionsPanel::ToolOptionsPanel(QWidget* parent)
     for (QCheckBox* c : {pixelPerfectCheck_, filledCheck_, contiguousCheck_, symmetryHCheck_, symmetryVCheck_})
         connect(c, &QCheckBox::toggled, this, &ToolOptionsPanel::controlChanged);
 
+    if (touchUi())
+        enlargeForTouch(this);
     updateEnabled();
 }
 

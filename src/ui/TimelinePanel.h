@@ -59,6 +59,8 @@ private:
 
     Document* doc_ = nullptr;
     int frame_ = 0;
+    int header_ = 18; // altura do cabeçalho dos quadros (maior no modo toque)
+    int cell_ = 20;   // lado da célula (48 no modo toque)
     int layer_ = 0;
     qreal pulse_ = 1.0;
     int anchor_ = 0; // de onde o Shift+clique estende
