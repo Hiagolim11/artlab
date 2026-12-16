@@ -1,10 +1,13 @@
 #include "PreferencesDialog.h"
 
 #include "ThemeManager.h"
+#include "UiMode.h"
 
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QGridLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPushButton>
@@ -185,6 +188,43 @@ PreferencesDialog::PreferencesDialog(ThemeManager* themes, QWidget* parent)
     }
     effects->setColumnStretch(1, 1);
     layout->addLayout(effects);
+
+    // Interface: grupo próprio, para não disputar a marcação com os rádios dos efeitos.
+    layout->addSpacing(6);
+    layout->addWidget(heading(tr("Interface"), "subheading", this));
+    auto* modes = new QButtonGroup(this);
+    auto* modeRow = new QHBoxLayout;
+    modeRow->setSpacing(16);
+    const InterfaceMode mode = loadInterfaceMode();
+    struct ModeOption
+    {
+        QRadioButton** radio;
+        const char* name;
+        QString text;
+        InterfaceMode mode;
+    };
+    const ModeOption modeOptions[] = {
+        {&uiAuto_, "ui-auto", tr("Automática"), InterfaceMode::Automatic},
+        {&uiClassic_, "ui-classic", tr("Clássica"), InterfaceMode::Classic},
+        {&uiTouch_, "ui-touch", tr("Toque"), InterfaceMode::Touch},
+    };
+    for (const ModeOption& o : modeOptions) {
+        auto* radio = new QRadioButton(o.text, this);
+        radio->setObjectName(QLatin1String(o.name));
+        modes->addButton(radio); // antes de marcar: sem grupo, desmarcaria os rádios dos efeitos
+        radio->setChecked(mode == o.mode);
+        modeRow->addWidget(radio);
+        *o.radio = radio;
+    }
+    modeRow->addStretch(1);
+    layout->addLayout(modeRow);
+    auto* modeNote = new QLabel(tr("Vale ao abrir o ArtLab de novo."), this);
+    modeNote->setEnabled(false);
+    layout->addWidget(modeNote);
+    penOnly_ = new QCheckBox(tr("Desenhar só com a caneta"), this);
+    penOnly_->setObjectName(QStringLiteral("pen-only"));
+    penOnly_->setChecked(loadPenOnly());
+    layout->addWidget(penOnly_);
     layout->addStretch(1);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
@@ -214,5 +254,9 @@ void PreferencesDialog::accept()
 {
     themes_->setTheme(selectedTheme());
     themes_->setEffectsLevel(selectedLevel());
+    saveInterfaceMode(uiTouch_->isChecked() ? InterfaceMode::Touch
+                      : uiClassic_->isChecked() ? InterfaceMode::Classic
+                                                : InterfaceMode::Automatic);
+    savePenOnly(penOnly_->isChecked());
     QDialog::accept();
 }

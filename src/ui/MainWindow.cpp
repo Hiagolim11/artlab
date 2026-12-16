@@ -64,9 +64,11 @@ constexpr int kAutosaveMs = 2 * 60 * 1000;
 constexpr int kStatusMs = 5000;
 } // namespace
 
-MainWindow::MainWindow(QWidget* parent)
+MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     : QMainWindow(parent)
+    , options_(options)
 {
+    setTouchUi(options_.touch);
     askSaveChanges = [this](const QString& docName) {
         QMessageBox box(QMessageBox::Warning, tr("ArtLab"), tr("Salvar alterações em \"%1\"?").arg(docName),
                         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
@@ -129,7 +131,8 @@ MainWindow::MainWindow(QWidget* parent)
     execPreferences = [](PreferencesDialog& dialog) { return dialog.exec(); };
     showAbout = [this](const QString& title, const QString& text) { QMessageBox::about(this, title, text); };
     // Tema salvo aplicado antes de criar os widgets; o relógio dos efeitos só anda com a janela à vista.
-    themes_ = new ThemeManager(this);
+    themes_ = new ThemeManager(this, ThemeManager::defaultUserDir(),
+                               options_.android ? EffectsLevel::Reduced : EffectsLevel::Full);
     themes_->setPaused(true);
 
     canvas_ = new CanvasView(this);

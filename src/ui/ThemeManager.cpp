@@ -21,7 +21,7 @@ constexpr int kTickMs = 33;
 
 } // namespace
 
-ThemeManager::ThemeManager(QObject* parent, const QString& userDir)
+ThemeManager::ThemeManager(QObject* parent, const QString& userDir, EffectsLevel defaultLevel)
     : QObject(parent)
 {
     registerBundledFonts();
@@ -38,7 +38,7 @@ ThemeManager::ThemeManager(QObject* parent, const QString& userDir)
     current_ = find(settings.value(kThemeKey).toString());
     if (!current_)
         current_ = find(kDefaultTheme);
-    level_ = effectsLevelFromKey(settings.value(kEffectsKey).toString()).value_or(EffectsLevel::Full);
+    level_ = effectsLevelFromKey(settings.value(kEffectsKey).toString()).value_or(defaultLevel);
 
     clock_ = new QTimer(this);
     clock_->setInterval(kTickMs);

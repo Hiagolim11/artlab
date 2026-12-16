@@ -233,6 +233,17 @@ private slots:
         QVERIFY(m.clockRunning());
     }
 
+    void defaultLevelUsedWithoutSetting()
+    {
+        {
+            ThemeManager m(nullptr, userDir_->path(), EffectsLevel::Reduced);
+            QCOMPARE(m.effectsLevel(), EffectsLevel::Reduced);
+        }
+        QSettings().setValue(QStringLiteral("aparencia/efeitos"), QStringLiteral("completos"));
+        ThemeManager m(nullptr, userDir_->path(), EffectsLevel::Reduced);
+        QCOMPARE(m.effectsLevel(), EffectsLevel::Full);
+    }
+
     void tickAdvances()
     {
         ThemeManager m(nullptr, userDir_->path());

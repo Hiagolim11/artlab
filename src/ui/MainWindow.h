@@ -4,6 +4,7 @@
 #include "ExportDialog.h"
 #include "Import.h"
 #include "Recovery.h"
+#include "UiMode.h"
 
 #include <QMainWindow>
 #include <QMessageBox>
@@ -43,9 +44,11 @@ class MainWindow : public QMainWindow
 {
     Q_OBJECT
 public:
-    explicit MainWindow(QWidget* parent = nullptr); // começa com um sprite 32×32 transparente
+    // Começa com um sprite 32×32 transparente. options: janela clássica ou de toque, Android.
+    explicit MainWindow(QWidget* parent = nullptr, const MainWindowOptions& options = {});
     ~MainWindow() override;
 
+    const MainWindowOptions& options() const { return options_; }
     Document* document() const { return doc_.get(); }
     CanvasView* canvas() const { return canvas_; }
     ColorSwatches* swatches() const { return swatches_; }
@@ -150,6 +153,7 @@ private:
     QString documentBaseName() const;
 
     std::unique_ptr<Document> doc_;
+    MainWindowOptions options_;
     ThemeManager* themes_ = nullptr;
     LogoWidget* logo_ = nullptr;
     QToolButton* themeButton_ = nullptr;

@@ -7,6 +7,7 @@
 #include <QPixmap>
 
 class QButtonGroup;
+class QCheckBox;
 class QRadioButton;
 class ThemeManager;
 
@@ -31,8 +32,9 @@ private:
     QPixmap panel_, skull_;
 };
 
-// Preferências › Aparência: tema (cartões) e nível dos efeitos visuais.
-// "Aplicar" grava no ThemeManager e fecha; "Cancelar" fecha sem mudar nada.
+// Preferências › Aparência: tema (cartões), nível dos efeitos visuais e interface (Automática, Clássica
+// ou Toque, vale ao abrir de novo; "Desenhar só com a caneta").
+// "Aplicar" grava no ThemeManager e em QSettings e fecha; "Cancelar" fecha sem mudar nada.
 class PreferencesDialog : public QDialog
 {
     Q_OBJECT
@@ -49,4 +51,8 @@ private:
     QRadioButton* full_;
     QRadioButton* reduced_;
     QRadioButton* off_;
+    QRadioButton* uiAuto_;
+    QRadioButton* uiClassic_;
+    QRadioButton* uiTouch_;
+    QCheckBox* penOnly_;
 };

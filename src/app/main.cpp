@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 #include "StartupOptions.h"
+#include "UiMode.h"
 
 #include <QApplication>
 #include <QIcon>
@@ -31,7 +32,7 @@ int main(int argc, char* argv[])
 
     const StartupOptions options = parseStartupOptions(QApplication::arguments());
 
-    MainWindow window;
+    MainWindow window(nullptr, MainWindowOptions::fromSettings());
     window.show();
 
     if (options.smokeTest) {
