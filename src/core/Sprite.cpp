@@ -1,0 +1,96 @@
+#include "Sprite.h"
+
+#include <QCoreApplication>
+
+Sprite::Sprite(QSize size)
+    : size_(size)
+    , palette_(Palette::defaultPalette())
+{
+}
+
+std::unique_ptr<Sprite> Sprite::create(int width, int height)
+{
+    if (width < 1 || height < 1 || width > kMaxSize || height > kMaxSize)
+        return nullptr;
+    std::unique_ptr<Sprite> s(new Sprite(QSize(width, height)));
+    s->frames_.push_back(FrameInfo{});
+    s->addLayer(QCoreApplication::translate("Sprite", "Camada 1"));
+    return s;
+}
+
+LayerInfo& Sprite::layer(int i)
+{
+    Q_ASSERT(i >= 0 && i < layerCount());
+    return layers_[size_t(i)];
+}
+
+const LayerInfo& Sprite::layer(int i) const
+{
+    Q_ASSERT(i >= 0 && i < layerCount());
+    return layers_[size_t(i)];
+}
+
+FrameInfo& Sprite::frame(int i)
+{
+    Q_ASSERT(i >= 0 && i < frameCount());
+    return frames_[size_t(i)];
+}
+
+const FrameInfo& Sprite::frame(int i) const
+{
+    Q_ASSERT(i >= 0 && i < frameCount());
+    return frames_[size_t(i)];
+}
+
+int Sprite::addLayer(const QString& name)
+{
+    LayerInfo info;
+    info.name = name;
+    layers_.push_back(info);
+    cels_.emplace_back(frames_.size());
+    return layerCount() - 1;
+}
+
+int Sprite::addFrame(int durationMs)
+{
+    frames_.push_back(FrameInfo{durationMs});
+    for (auto& row : cels_)
+        row.emplace_back();
+    return frameCount() - 1;
+}
+
+bool Sprite::validCel(int layer, int frame) const
+{
+    return layer >= 0 && layer < layerCount() && frame >= 0 && frame < frameCount();
+}
+
+const QImage& Sprite::cel(int layer, int frame) const
+{
+    Q_ASSERT(validCel(layer, frame));
+    return cels_[size_t(layer)][size_t(frame)];
+}
+
+QImage& Sprite::ensureCel(int layer, int frame)
+{
+    Q_ASSERT(validCel(layer, frame));
+    QImage& img = cels_[size_t(layer)][size_t(frame)];
+    if (img.isNull()) {
+        img = QImage(size_, QImage::Format_ARGB32);
+        img.fill(Qt::transparent);
+    }
+    return img;
+}
+
+bool Sprite::setCel(int layer, int frame, QImage image)
+{
+    if (!validCel(layer, frame))
+        return false;
+    if (!image.isNull()) {
+        if (image.size() != size_)
+            return false;
+        if (image.format() != QImage::Format_ARGB32)
+            image = image.convertToFormat(QImage::Format_ARGB32);
+    }
+    cels_[size_t(layer)][size_t(frame)] = std::move(image);
+    return true;
+}

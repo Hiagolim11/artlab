@@ -1,0 +1,77 @@
+#pragma once
+
+#include <QImage>
+#include <QSize>
+#include <QString>
+
+#include <memory>
+#include <vector>
+
+#include "Palette.h"
+
+struct LayerInfo
+{
+    QString name;
+    bool visible = true;
+    bool locked = false;
+    int opacityPercent = 100;
+};
+
+struct FrameInfo
+{
+    int durationMs = 100;
+};
+
+struct OnionSettings
+{
+    int before = 1;
+    int after = 1;
+    int opacityPercent = 30;
+    bool enabled = true;
+};
+
+// Documento de pixel art: camadas × quadros, cada par com uma cel (QImage ARGB32 ou nula).
+// A camada 0 é a de baixo.
+class Sprite
+{
+public:
+    static constexpr int kMaxSize = 2048;
+
+    // nullptr se largura ou altura estiver fora de [1, kMaxSize].
+    static std::unique_ptr<Sprite> create(int width, int height);
+
+    int width() const { return size_.width(); }
+    int height() const { return size_.height(); }
+    QSize size() const { return size_; }
+
+    int layerCount() const { return int(layers_.size()); }
+    int frameCount() const { return int(frames_.size()); }
+
+    LayerInfo& layer(int i);
+    const LayerInfo& layer(int i) const;
+    FrameInfo& frame(int i);
+    const FrameInfo& frame(int i) const;
+
+    int addLayer(const QString& name);
+    int addFrame(int durationMs = 100);
+
+    const QImage& cel(int layer, int frame) const;
+    QImage& ensureCel(int layer, int frame);
+    bool setCel(int layer, int frame, QImage image);
+
+    Palette& palette() { return palette_; }
+    const Palette& palette() const { return palette_; }
+    OnionSettings& onion() { return onion_; }
+    const OnionSettings& onion() const { return onion_; }
+
+private:
+    explicit Sprite(QSize size);
+    bool validCel(int layer, int frame) const;
+
+    QSize size_;
+    std::vector<LayerInfo> layers_;
+    std::vector<FrameInfo> frames_;
+    std::vector<std::vector<QImage>> cels_; // [camada][quadro]
+    Palette palette_;
+    OnionSettings onion_;
+};

@@ -11,3 +11,4 @@ function(artlab_add_test name)
 endfunction()
 
 artlab_add_test(smoke)
+artlab_add_test(sprite)
