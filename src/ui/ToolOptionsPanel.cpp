@@ -1,0 +1,148 @@
+#include "ToolOptionsPanel.h"
+
+#include "Sprite.h"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QSignalBlocker>
+#include <QSpinBox>
+
+#include <cmath>
+
+ToolOptionsPanel::ToolOptionsPanel(QWidget* parent)
+    : QWidget(parent)
+{
+    sizeSpin_ = new QSpinBox(this);
+    sizeSpin_->setObjectName(QStringLiteral("sizeSpin"));
+    sizeSpin_->setRange(1, kMaxBrushSize);
+    sizeSpin_->setSuffix(QStringLiteral(" px"));
+
+    tipCombo_ = new QComboBox(this);
+    tipCombo_->setObjectName(QStringLiteral("tipCombo"));
+    tipCombo_->addItem(tr("Quadrada"));
+    tipCombo_->addItem(tr("Redonda"));
+
+    pixelPerfectCheck_ = new QCheckBox(tr("Pixel-perfect"), this);
+    pixelPerfectCheck_->setObjectName(QStringLiteral("pixelPerfectCheck"));
+    pixelPerfectCheck_->setToolTip(tr("Remove os cantos dobrados do traço (lápis de tamanho 1)"));
+
+    filledCheck_ = new QCheckBox(tr("Formas preenchidas"), this);
+    filledCheck_->setObjectName(QStringLiteral("filledCheck"));
+
+    contiguousCheck_ = new QCheckBox(tr("Contíguo"), this);
+    contiguousCheck_->setObjectName(QStringLiteral("contiguousCheck"));
+    contiguousCheck_->setChecked(true);
+
+    toleranceSpin_ = new QSpinBox(this);
+    toleranceSpin_->setObjectName(QStringLiteral("toleranceSpin"));
+    toleranceSpin_->setRange(0, 100);
+    toleranceSpin_->setSuffix(QStringLiteral("%"));
+
+    symmetryHCheck_ = new QCheckBox(tr("Espelhar ↔"), this);
+    symmetryHCheck_->setObjectName(QStringLiteral("symmetryHCheck"));
+    symmetryVCheck_ = new QCheckBox(tr("Espelhar ↕"), this);
+    symmetryVCheck_->setObjectName(QStringLiteral("symmetryVCheck"));
+
+    auto makeAxis = [this](const char* name) {
+        auto* spin = new QDoubleSpinBox(this);
+        spin->setObjectName(QLatin1String(name));
+        spin->setDecimals(1);
+        spin->setSingleStep(0.5);
+        spin->setRange(0, Sprite::kMaxSize);
+        return spin;
+    };
+    axisXSpin_ = makeAxis("axisXSpin");
+    axisYSpin_ = makeAxis("axisYSpin");
+
+    auto* form = new QFormLayout(this);
+    form->setContentsMargins(6, 6, 6, 6);
+    form->addRow(tr("Tamanho"), sizeSpin_);
+    form->addRow(tr("Ponta"), tipCombo_);
+    form->addRow(pixelPerfectCheck_);
+    form->addRow(filledCheck_);
+    form->addRow(contiguousCheck_);
+    form->addRow(tr("Tolerância"), toleranceSpin_);
+    form->addRow(symmetryHCheck_);
+    form->addRow(tr("Eixo X"), axisXSpin_);
+    form->addRow(symmetryVCheck_);
+    form->addRow(tr("Eixo Y"), axisYSpin_);
+
+    connect(sizeSpin_, &QSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
+    connect(tipCombo_, &QComboBox::currentIndexChanged, this, &ToolOptionsPanel::controlChanged);
+    connect(toleranceSpin_, &QSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
+    connect(axisXSpin_, &QDoubleSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
+    connect(axisYSpin_, &QDoubleSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
+    for (QCheckBox* c : {pixelPerfectCheck_, filledCheck_, contiguousCheck_, symmetryHCheck_, symmetryVCheck_})
+        connect(c, &QCheckBox::toggled, this, &ToolOptionsPanel::controlChanged);
+
+    updateEnabled();
+}
+
+ToolOptions ToolOptionsPanel::options() const
+{
+    ToolOptions o;
+    o.brush.size = sizeSpin_->value();
+    o.brush.shape = tipCombo_->currentIndex() == 1 ? BrushShape::Round : BrushShape::Square;
+    o.brush.pixelPerfect = pixelPerfectCheck_->isChecked();
+    o.shapeFilled = filledCheck_->isChecked();
+    o.fillContiguous = contiguousCheck_->isChecked();
+    o.fillTolerance = toleranceSpin_->value();
+    o.symmetry.horizontal = symmetryHCheck_->isChecked();
+    o.symmetry.vertical = symmetryVCheck_->isChecked();
+    // Sem tamanho de sprite, os eixos ficam no centro (-1).
+    if (spriteSize_.isValid()) {
+        o.symmetry.axisX2 = int(std::lround(axisXSpin_->value() * 2));
+        o.symmetry.axisY2 = int(std::lround(axisYSpin_->value() * 2));
+    }
+    return o;
+}
+
+void ToolOptionsPanel::setOptions(const ToolOptions& o)
+{
+    const QSignalBlocker b1(sizeSpin_), b2(tipCombo_), b3(pixelPerfectCheck_), b4(filledCheck_),
+        b5(contiguousCheck_), b6(toleranceSpin_), b7(symmetryHCheck_), b8(symmetryVCheck_), b9(axisXSpin_),
+        b10(axisYSpin_);
+    sizeSpin_->setValue(o.brush.size);
+    tipCombo_->setCurrentIndex(o.brush.shape == BrushShape::Round ? 1 : 0);
+    pixelPerfectCheck_->setChecked(o.brush.pixelPerfect);
+    filledCheck_->setChecked(o.shapeFilled);
+    contiguousCheck_->setChecked(o.fillContiguous);
+    toleranceSpin_->setValue(o.fillTolerance);
+    symmetryHCheck_->setChecked(o.symmetry.horizontal);
+    symmetryVCheck_->setChecked(o.symmetry.vertical);
+    if (spriteSize_.isValid()) {
+        axisXSpin_->setValue(o.symmetry.axisX2 < 0 ? spriteSize_.width() / 2.0 : o.symmetry.axisX2 / 2.0);
+        axisYSpin_->setValue(o.symmetry.axisY2 < 0 ? spriteSize_.height() / 2.0 : o.symmetry.axisY2 / 2.0);
+    }
+    updateEnabled();
+}
+
+void ToolOptionsPanel::setSpriteSize(QSize s)
+{
+    if (!s.isValid())
+        return;
+    spriteSize_ = s;
+    {
+        const QSignalBlocker bx(axisXSpin_), by(axisYSpin_);
+        axisXSpin_->setRange(0, s.width());
+        axisYSpin_->setRange(0, s.height());
+        axisXSpin_->setValue(s.width() / 2.0);
+        axisYSpin_->setValue(s.height() / 2.0);
+    }
+    emit optionsChanged(options());
+}
+
+void ToolOptionsPanel::controlChanged()
+{
+    updateEnabled();
+    emit optionsChanged(options());
+}
+
+void ToolOptionsPanel::updateEnabled()
+{
+    pixelPerfectCheck_->setEnabled(sizeSpin_->value() == 1);
+    axisXSpin_->setEnabled(symmetryHCheck_->isChecked());
+    axisYSpin_->setEnabled(symmetryVCheck_->isChecked());
+}

@@ -1,0 +1,117 @@
+#include <QtTest>
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QSpinBox>
+
+#include "ToolOptionsPanel.h"
+
+class TstToolOptionsPanel : public QObject
+{
+    Q_OBJECT
+    template <typename T>
+    T* child(ToolOptionsPanel& p, const char* name)
+    {
+        T* w = p.findChild<T*>(QLatin1String(name));
+        if (!w)
+            qFatal("falta o filho %s", name);
+        return w;
+    }
+
+private slots:
+    void defaults()
+    {
+        ToolOptionsPanel p;
+        const ToolOptions o = p.options();
+        QCOMPARE(o.brush.size, 1);
+        QCOMPARE(o.brush.shape, BrushShape::Square);
+        QVERIFY(!o.brush.pixelPerfect);
+        QVERIFY(!o.shapeFilled);
+        QVERIFY(o.fillContiguous);
+        QCOMPARE(o.fillTolerance, 0);
+        QVERIFY(!o.symmetry.horizontal);
+        QVERIFY(!o.symmetry.vertical);
+        QCOMPARE(child<QSpinBox>(p, "sizeSpin")->maximum(), 32);
+        QCOMPARE(child<QSpinBox>(p, "toleranceSpin")->maximum(), 100);
+        QCOMPARE(child<QComboBox>(p, "tipCombo")->itemText(1), QStringLiteral("Redonda"));
+    }
+
+    void controlsEmitOptions()
+    {
+        ToolOptionsPanel p;
+        QSignalSpy spy(&p, &ToolOptionsPanel::optionsChanged);
+        child<QSpinBox>(p, "sizeSpin")->setValue(5);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.last().at(0).value<ToolOptions>().brush.size, 5);
+        child<QComboBox>(p, "tipCombo")->setCurrentIndex(1);
+        QCOMPARE(spy.last().at(0).value<ToolOptions>().brush.shape, BrushShape::Round);
+        child<QSpinBox>(p, "toleranceSpin")->setValue(30);
+        QCOMPARE(spy.last().at(0).value<ToolOptions>().fillTolerance, 30);
+        child<QCheckBox>(p, "filledCheck")->setChecked(true);
+        QVERIFY(p.options().shapeFilled);
+        child<QCheckBox>(p, "contiguousCheck")->setChecked(false);
+        QVERIFY(!p.options().fillContiguous);
+        child<QCheckBox>(p, "symmetryHCheck")->setChecked(true);
+        QVERIFY(p.options().symmetry.horizontal);
+        child<QCheckBox>(p, "symmetryVCheck")->setChecked(true);
+        QVERIFY(p.options().symmetry.vertical);
+        child<QCheckBox>(p, "pixelPerfectCheck")->setChecked(true);
+        QVERIFY(p.options().brush.pixelPerfect);
+        QCOMPARE(spy.count(), 8);
+    }
+
+    void axisMapsToHalfPixels()
+    {
+        ToolOptionsPanel p;
+        p.setSpriteSize(QSize(16, 12));
+        auto* ax = child<QDoubleSpinBox>(p, "axisXSpin");
+        auto* ay = child<QDoubleSpinBox>(p, "axisYSpin");
+        QCOMPARE(ax->value(), 8.0);
+        QCOMPARE(ay->value(), 6.0);
+        QCOMPARE(ax->maximum(), 16.0);
+        QCOMPARE(ay->maximum(), 12.0);
+        QCOMPARE(ax->singleStep(), 0.5);
+        ax->setValue(7.5);
+        QCOMPARE(p.options().symmetry.axisX2, 15);
+        QCOMPARE(p.options().symmetry.axisY2, 12);
+    }
+
+    void setOptionsDoesNotEmit()
+    {
+        ToolOptionsPanel p;
+        p.setSpriteSize(QSize(16, 16));
+        QSignalSpy spy(&p, &ToolOptionsPanel::optionsChanged);
+        ToolOptions o;
+        o.brush.size = 7;
+        o.brush.shape = BrushShape::Round;
+        o.fillTolerance = 55;
+        o.symmetry.horizontal = true;
+        o.symmetry.axisX2 = 9;
+        o.symmetry.axisY2 = 10;
+        p.setOptions(o);
+        QCOMPARE(spy.count(), 0);
+        QCOMPARE(child<QSpinBox>(p, "sizeSpin")->value(), 7);
+        QCOMPARE(child<QComboBox>(p, "tipCombo")->currentIndex(), 1);
+        QCOMPARE(child<QSpinBox>(p, "toleranceSpin")->value(), 55);
+        QVERIFY(child<QCheckBox>(p, "symmetryHCheck")->isChecked());
+        QCOMPARE(child<QDoubleSpinBox>(p, "axisXSpin")->value(), 4.5);
+        QVERIFY(p.options() == o);
+        o.symmetry.axisY2 = -1; // -1 = centro
+        p.setOptions(o);
+        QCOMPARE(p.options().symmetry.axisY2, 16);
+        QCOMPARE(spy.count(), 0);
+    }
+
+    void pixelPerfectOnlyForSizeOne()
+    {
+        ToolOptionsPanel p;
+        auto* check = child<QCheckBox>(p, "pixelPerfectCheck");
+        QVERIFY(check->isEnabled());
+        child<QSpinBox>(p, "sizeSpin")->setValue(2);
+        QVERIFY(!check->isEnabled());
+    }
+};
+
+QTEST_MAIN(TstToolOptionsPanel)
+#include "tst_tooloptionspanel.moc"
