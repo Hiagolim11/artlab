@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Effects.h"
 #include "Onion.h"
 #include "ToolOptions.h"
 #include "ViewTransform.h"
@@ -60,7 +61,14 @@ public:
 
     ViewTransform& view() { return view_; }
 
+    // Fundo e efeitos do tema em volta do desenho (sem tema: fundo liso).
+    void setTheme(const Theme& theme);
+    void setEffectsLevel(EffectsLevel level);
+
 public slots:
+    // Instante dos efeitos (s): repinta só a região fora do sprite, e nada se o fundo não anima.
+    void advanceEffects(double seconds);
+
     void zoomToFit();
     void zoomTo100();
     void zoomIn();
@@ -120,6 +128,8 @@ private:
 
     Document* doc_ = nullptr;
     ViewTransform view_;
+    Backdrop backdrop_;
+    double effectsTime_ = 0;
     Tool tool_ = Tool::Pencil;
     ToolOptions options_;
     QRgb primary_ = qRgba(0, 0, 0, 255);
