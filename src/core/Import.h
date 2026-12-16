@@ -7,7 +7,7 @@
 
 #include <memory>
 
-class Sprite;
+#include "Sprite.h"
 
 // Ordem "natural": números comparados pelo valor ("f2" < "f10"), letras sem diferenciar maiúsculas.
 bool naturalLess(const QString& a, const QString& b);
@@ -19,7 +19,9 @@ QImage loadImportImage(const QString& path, QString* error);
 // transparente fica nula. Em falha devolvem nullptr e a mensagem (pt-BR).
 std::unique_ptr<Sprite> importPng(const QString& path, QString* error);
 // Cada imagem vira um quadro, na ordem natural do nome do arquivo. Todas do mesmo tamanho.
-std::unique_ptr<Sprite> importPngSequence(QStringList paths, QString* error);
+// Recusa antes de ler tudo se quadros × tamanho passa de pixelBudget (o mesmo limite de abrir .pxa).
+std::unique_ptr<Sprite> importPngSequence(QStringList paths, QString* error,
+                                          qint64 pixelBudget = Sprite::kMaxProjectPixels);
 
 struct SliceOptions
 {

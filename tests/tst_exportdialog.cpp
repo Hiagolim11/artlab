@@ -156,6 +156,23 @@ private slots:
         QCOMPARE(label->text(), QStringLiteral("Resultado: 16×16 px"));
     }
 
+    void tooLargeDisablesExport()
+    {
+        auto big = Sprite::create(1024, 1024);
+        ExportRequest initial;
+        initial.path = QStringLiteral("a/x.png");
+        initial.kind = ExportKind::PngSequence;
+        ExportDialog d(*big, initial);
+        auto* scale = child<QSpinBox>(&d, "scaleSpin");
+        auto* label = child<QLabel>(&d, "sizeLabel");
+        scale->setValue(9);
+        QVERIFY(!okButton(&d)->isEnabled());
+        QCOMPARE(label->text(), QStringLiteral("Resultado: 9216×9216 px — grande demais para exportar"));
+        scale->setValue(8);
+        QVERIFY(okButton(&d)->isEnabled());
+        QCOMPARE(label->text(), QStringLiteral("Resultado: 8192×8192 px"));
+    }
+
     void rangeStaysOrdered()
     {
         auto sprite = makeSprite();

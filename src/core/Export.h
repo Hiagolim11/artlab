@@ -11,6 +11,12 @@ class Sprite;
 
 constexpr int kMinExportScale = 1;
 constexpr int kMaxExportScale = 10;
+// Limites de memória: cada imagem gerada (≈ 8192×8192) e, no GIF, a soma dos quadros (todos ficam
+// na memória até codificar).
+constexpr qint64 kMaxExportPixels = qint64(1) << 26;
+constexpr qint64 kMaxGifExportPixels = qint64(1) << 28;
+
+enum class ExportKind { Spritesheet, Gif, PngSequence };
 
 struct ExportOptions
 {
@@ -46,10 +52,16 @@ QImage buildSpritesheet(const Sprite& sprite, const ExportOptions& options, cons
 QByteArray spritesheetJson(const Sprite& sprite, const ExportOptions& options, const QList<QRect>& rects,
                            const QString& imageFileName, QSize sheetSize);
 
+// Tamanho da imagem gerada: a folha inteira (Spritesheet) ou um quadro (GIF e PNGs soltos).
+QSize exportResultSize(const Sprite& sprite, ExportKind kind, const ExportOptions& options, const SheetOptions& sheet);
+// Vazio se a exportação cabe nos limites de memória; senão a mensagem (pt-BR).
+QString exportSizeError(const Sprite& sprite, ExportKind kind, const ExportOptions& options, const SheetOptions& sheet);
+
 // "d/nome.png" → d/nome_000.png, d/nome_001.png… (pelo menos 3 dígitos).
 QStringList pngSequencePaths(const QString& basePath, int count);
 
 // Gravam com QSaveFile. Em falha devolvem false e a mensagem (pt-BR) com o nome do arquivo.
+// Resultado grande demais (exportSizeError) falha antes de gerar qualquer imagem.
 // A spritesheet grava também <nome>.json ao lado do PNG.
 bool exportSpritesheet(const Sprite& sprite, const QString& pngPath, const ExportOptions& options,
                        const SheetOptions& sheet, QString* error);

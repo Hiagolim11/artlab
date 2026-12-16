@@ -37,6 +37,55 @@ class TstExport : public QObject
     }
 
 private slots:
+    void resultSizeAndLimits()
+    {
+        auto s = Sprite::create(8, 8);
+        while (s->frameCount() < 5)
+            s->addFrame();
+        ExportOptions o;
+        o.scale = 2;
+        QCOMPARE(exportResultSize(*s, ExportKind::Spritesheet, o, SheetOptions{}), QSize(80, 16));
+        QCOMPARE(exportResultSize(*s, ExportKind::Gif, o, SheetOptions{}), QSize(16, 16));
+        QCOMPARE(exportResultSize(*s, ExportKind::PngSequence, o, SheetOptions{}), QSize(16, 16));
+        QVERIFY(exportSizeError(*s, ExportKind::Spritesheet, o, SheetOptions{}).isEmpty());
+
+        auto big = Sprite::create(1024, 1024);
+        o.scale = 8; // 8192×8192: exatamente o limite de uma imagem
+        QVERIFY(exportSizeError(*big, ExportKind::PngSequence, o, SheetOptions{}).isEmpty());
+        o.scale = 9;
+        QCOMPARE(exportSizeError(*big, ExportKind::PngSequence, o, SheetOptions{}),
+                 QStringLiteral("O resultado (9216×9216 px) é grande demais para exportar. "
+                                "Use uma escala menor ou menos quadros."));
+        // O GIF guarda todos os quadros: conta a soma.
+        o.scale = 8;
+        while (big->frameCount() < 5)
+            big->addFrame();
+        QVERIFY(exportSizeError(*big, ExportKind::PngSequence, o, SheetOptions{}).isEmpty());
+        QVERIFY(!exportSizeError(*big, ExportKind::Gif, o, SheetOptions{}).isEmpty());
+        o.lastFrame = 3; // 4 quadros de 2^26 = 2^28: cabe
+        QVERIFY(exportSizeError(*big, ExportKind::Gif, o, SheetOptions{}).isEmpty());
+    }
+
+    void hugeExportRefusedWithoutWriting()
+    {
+        auto big = Sprite::create(1024, 1024);
+        ExportOptions o;
+        o.scale = 10;
+        QString error;
+        QVERIFY(!exportPngSequence(*big, dir.filePath(QStringLiteral("enorme.png")), o, &error));
+        QVERIFY(error.contains(QStringLiteral("grande demais")));
+        QVERIFY(!QFile::exists(dir.filePath(QStringLiteral("enorme_000.png"))));
+        error.clear();
+        QVERIFY(!exportSpritesheet(*big, dir.filePath(QStringLiteral("enorme.png")), o, SheetOptions{}, &error));
+        QVERIFY(error.contains(QStringLiteral("grande demais")));
+        QVERIFY(!QFile::exists(dir.filePath(QStringLiteral("enorme.png"))));
+        QVERIFY(!QFile::exists(dir.filePath(QStringLiteral("enorme.json"))));
+        error.clear();
+        QVERIFY(!exportGif(*big, dir.filePath(QStringLiteral("enorme.gif")), o, &error));
+        QVERIFY(error.contains(QStringLiteral("grande demais")));
+        QVERIFY(!QFile::exists(dir.filePath(QStringLiteral("enorme.gif"))));
+    }
+
     void init()
     {
         s = Sprite::create(4, 2);

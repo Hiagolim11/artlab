@@ -9,6 +9,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QImageReader>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSpinBox>
@@ -17,6 +18,8 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolBar>
+
+#include <miniz.h>
 
 #include "AnimationPlayer.h"
 #include "CanvasView.h"
@@ -133,6 +136,31 @@ void writeOrphan(const QString& id, const QByteArray& pxa, const QString& origin
     json.write(QJsonDocument(info).toJson());
 }
 
+// .pxa que declara 65 cels de 2048×2048 (acima do limite de pixels), sem os PNGs.
+QByteArray hugeProjectZip()
+{
+    QJsonArray frames, cels;
+    for (int i = 0; i < 65; ++i) {
+        frames.append(QJsonObject{{"duration", 100}});
+        cels.append(QJsonObject{{"layer", 0}, {"frame", i}, {"file", QStringLiteral("cels/0_%1.png").arg(i)}});
+    }
+    const QJsonObject root{{"format", "artlab-pxa"}, {"version", 1}, {"width", 2048}, {"height", 2048},
+                           {"palette", QJsonArray{}},
+                           {"layers", QJsonArray{QJsonObject{{"name", "C"}, {"visible", true}, {"locked", false}, {"opacity", 100}}}},
+                           {"frames", frames}, {"cels", cels}};
+    const QByteArray json = QJsonDocument(root).toJson();
+    mz_zip_archive zip{};
+    if (!mz_zip_writer_init_heap(&zip, 0, 0))
+        return {};
+    mz_zip_writer_add_mem(&zip, "project.json", json.constData(), size_t(json.size()), MZ_DEFAULT_COMPRESSION);
+    void* buf = nullptr;
+    size_t size = 0;
+    mz_zip_writer_finalize_heap_archive(&zip, &buf, &size);
+    QByteArray out(static_cast<const char*>(buf), qsizetype(size));
+    mz_zip_writer_end(&zip);
+    return out;
+}
+
 // Bytes de um .pxa 4×4 com a cel (0,0) toda na cor dada.
 QByteArray pxaBytes(const QString& dir, QRgb color)
 {
@@ -174,6 +202,7 @@ class TstMainWindow : public QObject
         w.askExport = [](const ExportRequest&) { return std::optional<ExportRequest>(); };
         w.askSlice = [](const QImage&) { return std::optional<SliceOptions>(); };
         w.askRestore = [](const RecoveryEntry&) { return QMessageBox::Cancel; };
+        w.askOpenLarge = [](const QString&) { return false; };
     }
 
     // Exporta pelo menu com o pedido dado (o resto vem do pedido inicial da janela).
@@ -244,10 +273,10 @@ private slots:
             file << (a->isSeparator() ? QStringLiteral("—") : a->text());
         QCOMPARE(file, (QStringList{"Novo…", "Abrir…", "Abrir recente", "Salvar", "Salvar como…", "—", "Importar",
                                     "Exportar…", "—", "Importar paleta…", "Exportar paleta…", "—", "Sair"}));
-        QStringList import;
+        QStringList importItems;
         for (QAction* a : findAction(&w, QStringLiteral("Importar"))->menu()->actions())
-            import << a->text();
-        QCOMPARE(import, (QStringList{"PNG…", "Sequência de PNGs…", "Spritesheet…"}));
+            importItems << a->text();
+        QCOMPARE(importItems, (QStringList{"PNG…", "Sequência de PNGs…", "Spritesheet…"}));
     }
 
     void titleShowsModified()
@@ -717,6 +746,38 @@ private slots:
         findAction(&w, QStringLiteral("Importar paleta…"))->trigger();
         QCOMPARE(errors.size(), 1);
         QCOMPARE(w.document()->undoStack().count(), 0);
+    }
+
+    void openLargeProjectAsks()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("grande.pxa"));
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(hugeProjectZip());
+        }
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        Document* before = w.document();
+        QStringList askedFor;
+        bool answer = false;
+        w.askOpenLarge = [&](const QString& name) {
+            askedFor << name;
+            return answer;
+        };
+        QVERIFY(!w.openFile(path));
+        QCOMPARE(askedFor, QStringList{QStringLiteral("grande.pxa")});
+        QVERIFY(errors.isEmpty()); // recusou: sem mensagem de erro
+        QCOMPARE(w.document(), before);
+
+        // Aceitando, abre sem o limite (aqui os PNGs não existem: erro de arquivo corrompido).
+        answer = true;
+        QVERIFY(!w.openFile(path));
+        QCOMPARE(askedFor.size(), 2);
+        QCOMPARE(errors.size(), 1);
+        QVERIFY(!errors.first().contains(QStringLiteral("grande demais")));
+        QCOMPARE(w.document(), before);
     }
 
     void recentFilesTrackOpenAndSave()

@@ -132,7 +132,7 @@ std::unique_ptr<Sprite> importPng(const QString& path, QString* error)
     return spriteFromFrames({*image}, error);
 }
 
-std::unique_ptr<Sprite> importPngSequence(QStringList paths, QString* error)
+std::unique_ptr<Sprite> importPngSequence(QStringList paths, QString* error, qint64 pixelBudget)
 {
     if (paths.isEmpty()) {
         setError(error, tr("Nenhuma imagem escolhida."));
@@ -144,6 +144,15 @@ std::unique_ptr<Sprite> importPngSequence(QStringList paths, QString* error)
     }
     std::sort(paths.begin(), paths.end(),
               [](const QString& a, const QString& b) { return naturalLess(fileName(a), fileName(b)); });
+    // Todas têm o tamanho da primeira (conferido abaixo): estima o total antes de ler as outras.
+    const QSize first = QImageReader(paths.first()).size();
+    if (first.isValid() && qint64(paths.size()) * first.width() * first.height() > pixelBudget) {
+        setError(error, tr("A sequência é grande demais para importar (%1 quadros de %2×%3 px).")
+                            .arg(paths.size())
+                            .arg(first.width())
+                            .arg(first.height()));
+        return nullptr;
+    }
     QList<QImage> frames;
     for (const QString& path : std::as_const(paths)) {
         const std::optional<QImage> image = loadImage(path, error);

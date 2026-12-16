@@ -38,6 +38,8 @@
 #include <QToolBar>
 #include <QUndoStack>
 
+#include <limits>
+
 namespace {
 QString fileFilter()
 {
@@ -94,6 +96,15 @@ MainWindow::MainWindow(QWidget* parent)
         if (dialog.exec() != QDialog::Accepted)
             return std::nullopt;
         return dialog.options();
+    };
+    askOpenLarge = [this](const QString& fileName) {
+        QMessageBox box(QMessageBox::Warning, tr("ArtLab"),
+                        tr("O projeto \"%1\" é muito grande e pode usar muita memória. Abrir mesmo assim?").arg(fileName),
+                        QMessageBox::Open | QMessageBox::Cancel, this);
+        box.button(QMessageBox::Open)->setText(tr("Abrir"));
+        box.button(QMessageBox::Cancel)->setText(tr("Cancelar"));
+        box.setDefaultButton(QMessageBox::Cancel);
+        return box.exec() == QMessageBox::Open;
     };
     askRestore = [this](const RecoveryEntry& entry) {
         QMessageBox box(QMessageBox::Question, tr("ArtLab"),
@@ -171,10 +182,10 @@ void MainWindow::createActions()
     a = file->addAction(tr("Salvar como…"), this, [this] { saveAs(); });
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
     file->addSeparator();
-    QMenu* import = file->addMenu(tr("Importar"));
-    import->addAction(tr("PNG…"), this, &MainWindow::onImportPng);
-    import->addAction(tr("Sequência de PNGs…"), this, &MainWindow::onImportSequence);
-    import->addAction(tr("Spritesheet…"), this, &MainWindow::onImportSpritesheet);
+    QMenu* importMenu = file->addMenu(tr("Importar"));
+    importMenu->addAction(tr("PNG…"), this, &MainWindow::onImportPng);
+    importMenu->addAction(tr("Sequência de PNGs…"), this, &MainWindow::onImportSequence);
+    importMenu->addAction(tr("Spritesheet…"), this, &MainWindow::onImportSpritesheet);
     a = file->addAction(tr("Exportar…"), this, &MainWindow::onExport);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
     file->addSeparator();
@@ -643,9 +654,11 @@ bool MainWindow::openFile(const QString& path)
     if (!maybeSave())
         return false;
     QString error;
-    std::unique_ptr<Sprite> sprite = loadPxa(path, &error);
+    bool declined = false;
+    std::unique_ptr<Sprite> sprite = loadProject(path, QFileInfo(path).fileName(), &error, &declined);
     if (!sprite) {
-        showError(error);
+        if (!declined)
+            showError(error);
         return false;
     }
     auto doc = std::make_unique<Document>(std::move(sprite));
@@ -653,6 +666,21 @@ bool MainWindow::openFile(const QString& path)
     setDocument(std::move(doc));
     addRecentFile(path);
     return true;
+}
+
+// Abre um .pxa; acima do limite de pixels pergunta antes de abrir sem limite. Recusar não é erro.
+std::unique_ptr<Sprite> MainWindow::loadProject(const QString& path, const QString& name, QString* error, bool* declined)
+{
+    *declined = false;
+    bool tooLarge = false;
+    std::unique_ptr<Sprite> sprite = loadPxa(path, error, Sprite::kMaxProjectPixels, &tooLarge);
+    if (sprite || !tooLarge)
+        return sprite;
+    if (!askOpenLarge(name)) {
+        *declined = true;
+        return nullptr;
+    }
+    return loadPxa(path, error, std::numeric_limits<qint64>::max());
 }
 
 bool MainWindow::newSprite(const NewSpriteOptions& o)
@@ -928,7 +956,10 @@ void MainWindow::offerRecovery()
         if (!maybeSave())
             return;
         QString error;
-        std::unique_ptr<Sprite> sprite = loadPxa(entry.projectFile, &error);
+        bool declined = false;
+        std::unique_ptr<Sprite> sprite = loadProject(entry.projectFile, entry.name, &error, &declined);
+        if (declined)
+            return; // fica para a próxima vez
         if (!sprite) {
             showError(tr("Não foi possível restaurar \"%1\".\n%2").arg(entry.name, error));
             RecoverySession::discard(dir, entry.id);

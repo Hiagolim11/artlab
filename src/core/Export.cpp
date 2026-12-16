@@ -165,6 +165,41 @@ QByteArray spritesheetJson(const Sprite& sprite, const ExportOptions& options, c
     return QJsonDocument(QJsonObject{{"frames", list}, {"meta", meta}}).toJson(QJsonDocument::Indented);
 }
 
+QSize exportResultSize(const Sprite& sprite, ExportKind kind, const ExportOptions& options, const SheetOptions& sheet)
+{
+    const QSize cell = sprite.size() * clampScale(options.scale);
+    if (kind != ExportKind::Spritesheet)
+        return cell;
+    QSize size;
+    layoutSheet(int(exportFrameList(sprite, options).size()), cell, sheet, &size);
+    return size;
+}
+
+QString exportSizeError(const Sprite& sprite, ExportKind kind, const ExportOptions& options, const SheetOptions& sheet)
+{
+    const QSize size = exportResultSize(sprite, kind, options, sheet);
+    const qint64 pixels = qint64(size.width()) * size.height();
+    const qint64 frames = exportFrameList(sprite, options).size();
+    if (pixels > kMaxExportPixels || (kind == ExportKind::Gif && pixels * frames > kMaxGifExportPixels))
+        return tr("O resultado (%1×%2 px) é grande demais para exportar. Use uma escala menor ou menos quadros.")
+            .arg(size.width())
+            .arg(size.height());
+    return {};
+}
+
+namespace {
+
+bool checkSize(const Sprite& sprite, ExportKind kind, const ExportOptions& options, const SheetOptions& sheet,
+               QString* error)
+{
+    const QString message = exportSizeError(sprite, kind, options, sheet);
+    if (!message.isEmpty() && error)
+        *error = message;
+    return message.isEmpty();
+}
+
+} // namespace
+
 QStringList pngSequencePaths(const QString& basePath, int count)
 {
     const auto [prefix, base] = splitBase(basePath);
@@ -178,6 +213,8 @@ QStringList pngSequencePaths(const QString& basePath, int count)
 bool exportSpritesheet(const Sprite& sprite, const QString& pngPath, const ExportOptions& options,
                        const SheetOptions& sheet, QString* error)
 {
+    if (!checkSize(sprite, ExportKind::Spritesheet, options, sheet, error))
+        return false;
     QList<QRect> rects;
     const QImage image = buildSpritesheet(sprite, options, sheet, &rects);
     if (!writePng(image, pngPath, error))
@@ -190,6 +227,8 @@ bool exportSpritesheet(const Sprite& sprite, const QString& pngPath, const Expor
 bool exportPngSequence(const Sprite& sprite, const QString& basePath, const ExportOptions& options,
                        QString* error)
 {
+    if (!checkSize(sprite, ExportKind::PngSequence, options, SheetOptions{}, error))
+        return false;
     const QList<int> frames = exportFrameList(sprite, options);
     const QStringList paths = pngSequencePaths(basePath, int(frames.size()));
     for (qsizetype i = 0; i < frames.size(); ++i)
@@ -200,6 +239,8 @@ bool exportPngSequence(const Sprite& sprite, const QString& basePath, const Expo
 
 bool exportGif(const Sprite& sprite, const QString& path, const ExportOptions& options, QString* error)
 {
+    if (!checkSize(sprite, ExportKind::Gif, options, SheetOptions{}, error))
+        return false;
     QList<GifFrame> frames;
     for (int f : exportFrameList(sprite, options))
         frames.append(GifFrame{renderExportFrame(sprite, f, options), sprite.frame(f).durationMs});

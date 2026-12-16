@@ -266,8 +266,37 @@ private slots:
         // 65 cels de 2048×2048 passam de 2^28 pixels: recusado antes de procurar os PNGs.
         writeBytes(path, makeZip({{"project.json", bigJson(2048, 2048, 1, 65, 65)}}));
         QString error;
-        QVERIFY(!loadPxa(path, &error));
+        bool tooLarge = false;
+        QVERIFY(!loadPxa(path, &error, Sprite::kMaxProjectPixels, &tooLarge));
         QCOMPARE(error, QStringLiteral("O projeto é grande demais para abrir."));
+        QVERIFY(tooLarge);
+    }
+
+    void overBudgetReportsTooLarge()
+    {
+        // Projeto de verdade acima do limite pedido: quem chama pode abrir com um limite maior.
+        auto s = Sprite::create(16, 16);
+        s->addFrame();
+        QImage cel(16, 16, QImage::Format_ARGB32);
+        cel.fill(qRgb(1, 2, 3));
+        QVERIFY(s->setCel(0, 0, cel));
+        QVERIFY(s->setCel(0, 1, cel));
+        QString error;
+        QVERIFY2(savePxa(*s, path, &error), qPrintable(error));
+        bool tooLarge = false;
+        QVERIFY(!loadPxa(path, &error, 511, &tooLarge));
+        QVERIFY(tooLarge);
+        QCOMPARE(error, QStringLiteral("O projeto é grande demais para abrir."));
+        tooLarge = true;
+        auto loaded = loadPxa(path, &error, 512, &tooLarge);
+        QVERIFY2(loaded, qPrintable(error));
+        QVERIFY(!tooLarge);
+        QCOMPARE(loaded->cel(0, 1).pixel(3, 3), qRgb(1, 2, 3));
+        // Outros erros não contam como "grande demais".
+        writeBytes(path, QByteArray("lixo"));
+        tooLarge = true;
+        QVERIFY(!loadPxa(path, &error, 512, &tooLarge));
+        QVERIFY(!tooLarge);
     }
 
     void valuesClampedOnLoad()

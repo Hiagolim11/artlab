@@ -206,9 +206,11 @@ void ExportDialog::updateState()
     columns_->setEnabled(layout_->currentIndex() == int(SheetLayout::Grid));
 
     const ExportRequest r = request();
-    QSize result = sprite_.size() * r.options.scale;
-    if (sheet)
-        layoutSheet(r.options.lastFrame - r.options.firstFrame + 1, result, r.sheet, &result);
-    size_->setText(tr("Resultado: %1×%2 px").arg(result.width()).arg(result.height()));
-    ok_->setEnabled(!r.path.isEmpty());
+    const QSize result = exportResultSize(sprite_, r.kind, r.options, r.sheet);
+    const bool tooLarge = !exportSizeError(sprite_, r.kind, r.options, r.sheet).isEmpty();
+    QString text = tr("Resultado: %1×%2 px").arg(result.width()).arg(result.height());
+    if (tooLarge)
+        text += tr(" — grande demais para exportar");
+    size_->setText(text);
+    ok_->setEnabled(!r.path.isEmpty() && !tooLarge);
 }

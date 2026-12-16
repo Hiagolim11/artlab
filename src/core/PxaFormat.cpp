@@ -204,8 +204,10 @@ bool savePxa(const Sprite& sprite, const QString& path, QString* error)
     return true;
 }
 
-std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error)
+std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixelBudget, bool* tooLarge)
 {
+    if (tooLarge)
+        *tooLarge = false;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         setError(error, openError());
@@ -260,7 +262,9 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error)
     }
     // Checado antes de decodificar qualquer PNG: um arquivo pequeno não pode pedir memória demais.
     const QJsonArray celList = root.value("cels").toArray();
-    if (qint64(celList.size()) * sprite->width() * sprite->height() > Sprite::kMaxProjectPixels) {
+    if (qint64(celList.size()) * sprite->width() * sprite->height() > pixelBudget) {
+        if (tooLarge)
+            *tooLarge = true;
         setError(error, tr("O projeto é grande demais para abrir."));
         return nullptr;
     }

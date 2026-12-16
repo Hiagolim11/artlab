@@ -15,8 +15,6 @@ class QPushButton;
 class QSpinBox;
 class Sprite;
 
-enum class ExportKind { Spritesheet, Gif, PngSequence };
-
 struct ExportRequest
 {
     ExportKind kind = ExportKind::Spritesheet;

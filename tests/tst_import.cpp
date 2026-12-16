@@ -31,6 +31,19 @@ class TstImport : public QObject
     }
 
 private slots:
+    void sequenceOverBudgetRefused()
+    {
+        const QStringList paths{writePng(QStringLiteral("b1.png"), solid(QSize(4, 4), red)),
+                                writePng(QStringLiteral("b2.png"), solid(QSize(4, 4), red)),
+                                writePng(QStringLiteral("b3.png"), solid(QSize(4, 4), red))};
+        QString error;
+        QVERIFY(!importPngSequence(paths, &error, 47));
+        QCOMPARE(error, QStringLiteral("A sequência é grande demais para importar (3 quadros de 4×4 px)."));
+        auto s = importPngSequence(paths, &error, 48);
+        QVERIFY2(s, qPrintable(error));
+        QCOMPARE(s->frameCount(), 3);
+    }
+
     void slicedFrameCountDropsTrailingEmpty()
     {
         QImage sheet(64, 16, QImage::Format_ARGB32);
