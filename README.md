@@ -38,9 +38,14 @@ Pacotes na própria máquina:
 ## Gerar uma versão
 
 1. Suba a versão em `CMakeLists.txt` (`project(ArtLab VERSION x.y.z …)`) e faça o commit no `main`.
-2. Crie e envie a tag: `git tag vx.y.z && git push origin vx.y.z`.
-3. O workflow **Pacotes** compila, testa, monta os três pacotes, confere que cada um abre e publica a
-   release `ArtLab x.y.z` com eles. Se a tag não bater com a versão do `CMakeLists.txt`, nada é publicado.
+2. Crie a tag de um destes jeitos:
+   - pelo git: `git tag vx.y.z && git push origin vx.y.z`;
+   - pelo site (dá no navegador do celular): **Releases › Draft a new release**, em "Choose a tag"
+     digite `vx.y.z` e escolha "Create new tag on publish" (alvo `main`), título `ArtLab x.y.z`,
+     e **Publish release**.
+3. O workflow **Pacotes** compila, testa, monta os três pacotes, confere que cada um abre e publica-os
+   na release `vx.y.z` (cria a release se ela ainda não existir). Leva uns 20 minutos. Se a tag não
+   bater com a versão do `CMakeLists.txt`, nenhum pacote é publicado.
 
 ## Mac depois
 

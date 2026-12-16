@@ -2,7 +2,8 @@ name: Pacotes
 
 # Monta o zip e o instalador do Windows e o AppImage do Linux, testa se eles abrem (teste de fumaça)
 # e, numa tag v<versão>, publica tudo no GitHub Releases.
-# Roda em toda tag v*, em pushes que mexem no empacotamento e à mão (Actions › Pacotes › Run workflow).
+# Roda em toda tag v*, numa release publicada pelo site (que cria a tag; dá para fazer pelo celular),
+# em pushes que mexem no empacotamento e à mão (Actions › Pacotes › Run workflow).
 on:
   push:
     branches: ['**']
@@ -14,10 +15,17 @@ on:
       - 'CMakePresets.json'
       - 'src/app/**'
       - 'resources/app/**'
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# Release criada pelo site dispara dois eventos (a tag nova e a release): fica só a rodada mais recente.
+concurrency:
+  group: pacotes-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   package:
@@ -166,10 +174,16 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Criar a release com os pacotes
+      - name: Publicar os pacotes na release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
         run: |
           ls -la dist
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --title "ArtLab ${GITHUB_REF_NAME#v}" --generate-notes
+          # Release já criada pelo site: só anexa os pacotes. Tag enviada pelo git: cria a release.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
+              --title "ArtLab ${TAG#v}" --generate-notes
+          fi
