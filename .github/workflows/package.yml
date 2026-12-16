@@ -112,9 +112,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Expand-Archive (Get-ChildItem dist/*-windows-x64.zip).FullName -DestinationPath smoke-zip
-          $app = Resolve-Path smoke-zip/ArtLab
-          foreach ($dll in 'artlab.exe', 'vcruntime140.dll', 'msvcp140.dll', 'Qt6Core.dll', 'Qt6Widgets.dll') {
+          # Pastas com espaço e acento, como C:\Users\João\... (a instalação por usuário vai para o perfil).
+          $zipDir = Join-Path $env:RUNNER_TEMP 'Área de trabalho de João'
+          Expand-Archive (Get-ChildItem dist/*-windows-x64.zip).FullName -DestinationPath $zipDir
+          $app = Join-Path $zipDir 'ArtLab'
+          # O runner já tem o runtime do Visual C++ no System32: a fumaça só prova que ele vem junto se conferir cada DLL.
+          foreach ($dll in 'artlab.exe', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'Qt6Core.dll', 'Qt6Widgets.dll') {
             if (-not (Test-Path (Join-Path $app $dll))) { throw "Falta $dll no zip." }
           }
           if (-not (Get-ChildItem $app -Recurse -Filter qwindows.dll)) { throw 'Falta o plugin qwindows.dll no zip.' }
@@ -130,9 +133,9 @@ jobs:
           }
           Invoke-Smoke (Join-Path $app 'artlab.exe')
 
-          # Instalador: instala em silêncio numa pasta com espaço e abre o programa instalado.
+          # Instalador: instala em silêncio numa pasta com espaço e acento e abre o programa instalado.
           $setup = (Get-ChildItem dist/*-setup-x64.exe).FullName
-          $dir = Join-Path $env:RUNNER_TEMP 'ArtLab instalado'
+          $dir = Join-Path $env:RUNNER_TEMP 'Programas de João\ArtLab'
           $p = Start-Process -FilePath $setup -Wait -PassThru `
             -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=`"$dir`""
           if ($p.ExitCode -ne 0) { throw "O instalador saiu com $($p.ExitCode)." }
