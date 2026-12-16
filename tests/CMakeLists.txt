@@ -79,3 +79,5 @@ set_tests_properties(android_version_code_big PROPERTIES PASS_REGULAR_EXPRESSION
 artlab_add_test(uimode UI)
 artlab_add_test(touchgestures UI)
 artlab_add_test(touchshell UI)
+artlab_add_test(touchcolordialog UI)
+artlab_add_test(dialogpresentation UI)

@@ -5,6 +5,7 @@
 #include "ThemeWidgets.h"
 
 #include "CanvasView.h"
+#include "DialogPresentation.h"
 #include "ColorSwatches.h"
 #include "Document.h"
 #include "FrameOps.h"
@@ -118,9 +119,12 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
         box.button(QMessageBox::Discard)->setText(tr("Não salvar"));
         box.button(QMessageBox::Cancel)->setText(tr("Cancelar"));
         box.setDefaultButton(QMessageBox::Save);
-        return static_cast<QMessageBox::StandardButton>(box.exec());
+        return static_cast<QMessageBox::StandardButton>(execDialog(box));
     };
-    showError = [this](const QString& message) { QMessageBox::warning(this, tr("ArtLab"), message); };
+    showError = [this](const QString& message) {
+        QMessageBox box(QMessageBox::Warning, tr("ArtLab"), message, QMessageBox::Ok, this);
+        execDialog(box);
+    };
     askSavePath = [this](const QString& suggested) {
         return QFileDialog::getSaveFileName(this, tr("Salvar como"), suggested, fileFilter());
     };
@@ -135,13 +139,13 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     };
     askExport = [this](const ExportRequest& initial) -> std::optional<ExportRequest> {
         ExportDialog dialog(doc_->sprite(), initial, this);
-        if (dialog.exec() != QDialog::Accepted)
+        if (execDialog(dialog) != QDialog::Accepted)
             return std::nullopt;
         return dialog.request();
     };
     askSlice = [this](const QImage& image) -> std::optional<SliceOptions> {
         SliceDialog dialog(image, this);
-        if (dialog.exec() != QDialog::Accepted)
+        if (execDialog(dialog) != QDialog::Accepted)
             return std::nullopt;
         return dialog.options();
     };
@@ -152,7 +156,7 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
         box.button(QMessageBox::Open)->setText(tr("Abrir"));
         box.button(QMessageBox::Cancel)->setText(tr("Cancelar"));
         box.setDefaultButton(QMessageBox::Cancel);
-        return box.exec() == QMessageBox::Open;
+        return execDialog(box) == QMessageBox::Open;
     };
     askRestore = [this](const RecoveryEntry& entry) {
         QMessageBox box(QMessageBox::Question, tr("ArtLab"),
@@ -166,11 +170,16 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
         box.button(QMessageBox::Discard)->setText(tr("Descartar"));
         box.button(QMessageBox::Cancel)->setText(tr("Depois"));
         box.setDefaultButton(QMessageBox::Yes);
-        return static_cast<QMessageBox::StandardButton>(box.exec());
+        return static_cast<QMessageBox::StandardButton>(execDialog(box));
     };
 
-    execPreferences = [](PreferencesDialog& dialog) { return dialog.exec(); };
-    showAbout = [this](const QString& title, const QString& text) { QMessageBox::about(this, title, text); };
+    execPreferences = [](PreferencesDialog& dialog) { return execDialog(dialog); };
+    showAbout = [this](const QString& title, const QString& text) {
+        QMessageBox box(QMessageBox::Information, title, text, QMessageBox::Ok, this);
+        if (!windowIcon().isNull()) // como QMessageBox::about: o ícone do programa
+            box.setIconPixmap(windowIcon().pixmap(64, 64));
+        execDialog(box);
+    };
     // Tema salvo aplicado antes de criar os widgets; o relógio dos efeitos só anda com a janela à vista.
     themes_ = new ThemeManager(this, ThemeManager::defaultUserDir(),
                                options_.android ? EffectsLevel::Reduced : EffectsLevel::Full);
@@ -956,7 +965,7 @@ bool MainWindow::newSprite(const NewSpriteOptions& o)
 void MainWindow::onNew()
 {
     NewSpriteDialog dialog(this);
-    if (dialog.exec() == QDialog::Accepted)
+    if (execDialog(dialog) == QDialog::Accepted)
         newSprite(dialog.options());
 }
 

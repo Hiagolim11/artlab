@@ -1,5 +1,6 @@
 #include "SliceDialog.h"
 
+#include "DialogPresentation.h"
 #include "Sprite.h"
 
 #include <QCheckBox>
@@ -66,10 +67,10 @@ SliceDialog::SliceDialog(const QImage& image, QWidget* parent)
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
-    auto* layout = new QVBoxLayout(this);
+    auto* layout = new QVBoxLayout(touchDialogBody(this));
     layout->addWidget(preview_);
     layout->addLayout(form);
-    layout->addWidget(buttons);
+    addDialogButtons(this, buttons);
 
     for (QSpinBox* s : {cellWidth_, cellHeight_, margin_, spacing_})
         connect(s, &QSpinBox::valueChanged, this, &SliceDialog::updateState);

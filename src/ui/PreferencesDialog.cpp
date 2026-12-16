@@ -1,5 +1,6 @@
 #include "PreferencesDialog.h"
 
+#include "DialogPresentation.h"
 #include "ThemeManager.h"
 #include "UiMode.h"
 
@@ -136,7 +137,7 @@ PreferencesDialog::PreferencesDialog(ThemeManager* themes, QWidget* parent)
     , cards_(new QButtonGroup(this))
 {
     setWindowTitle(tr("Preferências"));
-    auto* layout = new QVBoxLayout(this);
+    auto* layout = new QVBoxLayout(touchDialogBody(this));
     layout->setSpacing(10);
     layout->addWidget(heading(tr("Aparência"), "heading", this));
 
@@ -232,7 +233,7 @@ PreferencesDialog::PreferencesDialog(ThemeManager* themes, QWidget* parent)
     buttons->button(QDialogButtonBox::Cancel)->setText(tr("Cancelar"));
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    layout->addWidget(buttons);
+    addDialogButtons(this, buttons);
 }
 
 QString PreferencesDialog::selectedTheme() const

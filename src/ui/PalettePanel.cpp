@@ -3,10 +3,10 @@
 #include "Document.h"
 #include "PaletteOps.h"
 #include "Sprite.h"
+#include "TouchColorDialog.h"
 #include "TouchLayout.h"
 #include "UiMode.h"
 
-#include <QColorDialog>
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QPainter>
@@ -108,13 +108,7 @@ PalettePanel::PalettePanel(QWidget* parent)
 {
     if (touchUi())
         cell_ = kTouchTarget;
-    askColor = [this](QRgb c) -> std::optional<QRgb> {
-        const QColor chosen = QColorDialog::getColor(QColor::fromRgba(c), this, tr("Editar cor"),
-                                                     QColorDialog::ShowAlphaChannel);
-        if (!chosen.isValid())
-            return std::nullopt;
-        return chosen.rgba();
-    };
+    askColor = [this](QRgb c) { return pickColor(c, this, tr("Editar cor")); };
 
     grid_ = new PaletteGrid(this);
     auto* scroll = new QScrollArea(this);

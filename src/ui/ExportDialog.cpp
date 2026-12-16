@@ -1,5 +1,6 @@
 #include "ExportDialog.h"
 
+#include "DialogPresentation.h"
 #include "Sprite.h"
 
 #include <QCheckBox>
@@ -123,11 +124,11 @@ ExportDialog::ExportDialog(const Sprite& sprite, const ExportRequest& initial, Q
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
-    auto* layout = new QVBoxLayout(this);
+    auto* layout = new QVBoxLayout(touchDialogBody(this));
     layout->addLayout(form);
     layout->addWidget(sheetGroup_);
     layout->addWidget(size_);
-    layout->addWidget(buttons);
+    addDialogButtons(this, buttons);
 
     // Valores iniciais (o tipo antes do caminho, para não trocar a extensão pedida).
     kind_->setCurrentIndex(int(initial.kind));
