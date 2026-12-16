@@ -7,11 +7,14 @@
 #include "LayersPanel.h"
 #include "NewSprite.h"
 #include "NewSpriteDialog.h"
+#include "PaletteFiles.h"
+#include "PaletteOps.h"
 #include "PalettePanel.h"
 #include "Playback.h"
 #include "PreviewPanel.h"
 #include "PxaFormat.h"
 #include "RegionOps.h"
+#include "SliceDialog.h"
 #include "Sprite.h"
 #include "TimelinePanel.h"
 #include "ToolOptionsPanel.h"
@@ -25,13 +28,17 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QLabel>
+#include <QLocale>
 #include <QMenuBar>
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QStatusBar>
+#include <QTimer>
 #include <QToolBar>
 #include <QUndoStack>
+
+#include <limits>
 
 namespace {
 QString fileFilter()
@@ -39,8 +46,17 @@ QString fileFilter()
     return MainWindow::tr("Projeto ArtLab (*.pxa)");
 }
 
+QString pngFilter()
+{
+    return MainWindow::tr("Imagens PNG (*.png)");
+}
+
 const QString kGeometryKey = QStringLiteral("janela/geometria");
 const QString kStateKey = QStringLiteral("janela/estado");
+const QString kRecentKey = QStringLiteral("arquivos/recentes");
+constexpr int kMaxRecentFiles = 10;
+constexpr int kAutosaveMs = 2 * 60 * 1000;
+constexpr int kStatusMs = 5000;
 } // namespace
 
 MainWindow::MainWindow(QWidget* parent)
@@ -60,6 +76,50 @@ MainWindow::MainWindow(QWidget* parent)
     askSavePath = [this](const QString& suggested) {
         return QFileDialog::getSaveFileName(this, tr("Salvar como"), suggested, fileFilter());
     };
+    askOpenPaths = [this](const QString& title, const QString& filter, bool multiple) {
+        if (multiple)
+            return QFileDialog::getOpenFileNames(this, title, documentFolder(), filter);
+        const QString path = QFileDialog::getOpenFileName(this, title, documentFolder(), filter);
+        return path.isEmpty() ? QStringList() : QStringList{path};
+    };
+    askSaveFile = [this](const QString& title, const QString& suggested, const QString& filter) {
+        return QFileDialog::getSaveFileName(this, title, suggested, filter);
+    };
+    askExport = [this](const ExportRequest& initial) -> std::optional<ExportRequest> {
+        ExportDialog dialog(doc_->sprite(), initial, this);
+        if (dialog.exec() != QDialog::Accepted)
+            return std::nullopt;
+        return dialog.request();
+    };
+    askSlice = [this](const QImage& image) -> std::optional<SliceOptions> {
+        SliceDialog dialog(image, this);
+        if (dialog.exec() != QDialog::Accepted)
+            return std::nullopt;
+        return dialog.options();
+    };
+    askOpenLarge = [this](const QString& fileName) {
+        QMessageBox box(QMessageBox::Warning, tr("ArtLab"),
+                        tr("O projeto \"%1\" é muito grande e pode usar muita memória. Abrir mesmo assim?").arg(fileName),
+                        QMessageBox::Open | QMessageBox::Cancel, this);
+        box.button(QMessageBox::Open)->setText(tr("Abrir"));
+        box.button(QMessageBox::Cancel)->setText(tr("Cancelar"));
+        box.setDefaultButton(QMessageBox::Cancel);
+        return box.exec() == QMessageBox::Open;
+    };
+    askRestore = [this](const RecoveryEntry& entry) {
+        QMessageBox box(QMessageBox::Question, tr("ArtLab"),
+                        tr("O ArtLab não foi fechado corretamente. Restaurar a cópia de \"%1\"?").arg(entry.name),
+                        QMessageBox::Yes | QMessageBox::Discard | QMessageBox::Cancel, this);
+        box.setInformativeText(entry.savedAt.isValid()
+                                   ? tr("Cópia gravada em %1.")
+                                         .arg(QLocale().toString(entry.savedAt.toLocalTime(), QLocale::ShortFormat))
+                                   : tr("Não foi possível ler a data da cópia."));
+        box.button(QMessageBox::Yes)->setText(tr("Restaurar"));
+        box.button(QMessageBox::Discard)->setText(tr("Descartar"));
+        box.button(QMessageBox::Cancel)->setText(tr("Depois"));
+        box.setDefaultButton(QMessageBox::Yes);
+        return static_cast<QMessageBox::StandardButton>(box.exec());
+    };
 
     canvas_ = new CanvasView(this);
     setCentralWidget(canvas_);
@@ -77,7 +137,15 @@ MainWindow::MainWindow(QWidget* parent)
     resize(1280, 800);
     setDockNestingEnabled(true);
 
+    recovery_ = std::make_unique<RecoverySession>(RecoverySession::defaultDir());
+    autosaveTimer_ = new QTimer(this);
+    autosaveTimer_->setObjectName(QStringLiteral("autosaveTimer"));
+    autosaveTimer_->setInterval(kAutosaveMs);
+    connect(autosaveTimer_, &QTimer::timeout, this, &MainWindow::autosaveNow);
+    autosaveTimer_->start();
+
     setDocument(std::make_unique<Document>(createSprite(NewSpriteOptions{})));
+    rebuildRecentMenu();
 
     // Layout da sessão anterior (docks, barra de ferramentas e janela).
     QSettings settings;
@@ -95,6 +163,18 @@ MainWindow::~MainWindow()
     layersPanel_->setDocument(nullptr);
     timelinePanel_->setDocument(nullptr);
     previewPanel_->setDocument(nullptr);
+    // Ao ser destruída, a pilha de desfazer avisa "voltou ao salvo": a janela, já pela metade,
+    // não pode receber esse aviso.
+    releaseDocument(doc_.get());
+    doc_.reset();
+}
+
+void MainWindow::releaseDocument(Document* doc)
+{
+    if (!doc)
+        return;
+    doc->disconnect(this);
+    doc->undoStack().disconnect(this);
 }
 
 void MainWindow::createActions()
@@ -106,10 +186,23 @@ void MainWindow::createActions()
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
     a = file->addAction(tr("Abrir…"), this, &MainWindow::onOpen);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_O));
+    recentMenu_ = file->addMenu(tr("Abrir recente"));
+    recentMenu_->setToolTipsVisible(true);
+    connect(recentMenu_, &QMenu::aboutToShow, this, &MainWindow::rebuildRecentMenu); // outra janela pode ter mudado
     a = file->addAction(tr("Salvar"), this, [this] { save(); });
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_S));
     a = file->addAction(tr("Salvar como…"), this, [this] { saveAs(); });
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
+    file->addSeparator();
+    QMenu* importMenu = file->addMenu(tr("Importar"));
+    importMenu->addAction(tr("PNG…"), this, &MainWindow::onImportPng);
+    importMenu->addAction(tr("Sequência de PNGs…"), this, &MainWindow::onImportSequence);
+    importMenu->addAction(tr("Spritesheet…"), this, &MainWindow::onImportSpritesheet);
+    a = file->addAction(tr("Exportar…"), this, &MainWindow::onExport);
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
+    file->addSeparator();
+    file->addAction(tr("Importar paleta…"), this, &MainWindow::onImportPalette);
+    file->addAction(tr("Exportar paleta…"), this, &MainWindow::onExportPalette);
     file->addSeparator();
     a = file->addAction(tr("Sair"), this, &QWidget::close);
     a->setShortcut(QKeySequence::Quit);
@@ -330,7 +423,11 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
         return;
     canvas_->finishInteraction();
     player_.pause();
+    if (recovery_)
+        recovery_->clear(); // a cópia era do documento que sai
+    ++changeSerial_;
     std::unique_ptr<Document> old = std::move(doc_);
+    releaseDocument(old.get()); // o que sai não mexe mais no título nem na recuperação
     doc_ = std::move(doc);
     canvas_->setDocument(doc_.get());
     palettePanel_->setDocument(doc_.get());
@@ -353,8 +450,13 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
     connect(stack, &QUndoStack::canRedoChanged, this, &MainWindow::updateUndoActions);
     connect(stack, &QUndoStack::undoTextChanged, this, &MainWindow::updateUndoActions);
     connect(stack, &QUndoStack::redoTextChanged, this, &MainWindow::updateUndoActions);
+    connect(stack, &QUndoStack::indexChanged, this, [this] { ++changeSerial_; });
     updateUndoActions();
     connect(doc_.get(), &Document::modifiedChanged, this, &QWidget::setWindowModified);
+    connect(doc_.get(), &Document::modifiedChanged, this, [this](bool modified) {
+        if (!modified && recovery_)
+            recovery_->clear(); // de volta ao estado salvo: nada a recuperar
+    });
     connect(doc_.get(), &Document::filePathChanged, this, &MainWindow::updateTitle);
     updateTitle();
     updateSizeLabel();
@@ -553,7 +655,9 @@ bool MainWindow::saveTo(const QString& path)
     }
     doc_->setFilePath(path);
     doc_->markSaved();
+    recovery_->clear();
     updateTitle();
+    addRecentFile(path);
     return true;
 }
 
@@ -563,15 +667,33 @@ bool MainWindow::openFile(const QString& path)
     if (!maybeSave())
         return false;
     QString error;
-    std::unique_ptr<Sprite> sprite = loadPxa(path, &error);
+    bool declined = false;
+    std::unique_ptr<Sprite> sprite = loadProject(path, QFileInfo(path).fileName(), &error, &declined);
     if (!sprite) {
-        showError(error);
+        if (!declined)
+            showError(error);
         return false;
     }
     auto doc = std::make_unique<Document>(std::move(sprite));
     doc->setFilePath(path);
     setDocument(std::move(doc));
+    addRecentFile(path);
     return true;
+}
+
+// Abre um .pxa; acima do limite de pixels pergunta antes de abrir sem limite. Recusar não é erro.
+std::unique_ptr<Sprite> MainWindow::loadProject(const QString& path, const QString& name, QString* error, bool* declined)
+{
+    *declined = false;
+    bool tooLarge = false;
+    std::unique_ptr<Sprite> sprite = loadPxa(path, error, Sprite::kMaxProjectPixels, &tooLarge);
+    if (sprite || !tooLarge)
+        return sprite;
+    if (!askOpenLarge(name)) {
+        *declined = true;
+        return nullptr;
+    }
+    return loadPxa(path, error, std::numeric_limits<qint64>::max());
 }
 
 bool MainWindow::newSprite(const NewSpriteOptions& o)
@@ -597,8 +719,7 @@ void MainWindow::onNew()
 
 void MainWindow::onOpen()
 {
-    const QString dir = doc_->filePath().isEmpty() ? QDir::homePath() : QFileInfo(doc_->filePath()).absolutePath();
-    const QString path = QFileDialog::getOpenFileName(this, tr("Abrir"), dir, fileFilter());
+    const QString path = QFileDialog::getOpenFileName(this, tr("Abrir"), documentFolder(), fileFilter());
     if (!path.isEmpty())
         openFile(path);
 }
@@ -613,5 +734,261 @@ void MainWindow::closeEvent(QCloseEvent* ev)
     QSettings settings;
     settings.setValue(kGeometryKey, saveGeometry());
     settings.setValue(kStateKey, saveState());
+    recovery_->clear();
     ev->accept();
+}
+
+QString MainWindow::documentFolder() const
+{
+    return doc_ && !doc_->filePath().isEmpty() ? QFileInfo(doc_->filePath()).absolutePath() : QDir::homePath();
+}
+
+QString MainWindow::documentBaseName() const
+{
+    return doc_ && !doc_->filePath().isEmpty() ? QFileInfo(doc_->filePath()).completeBaseName() : tr("Sem título");
+}
+
+// ---- Importar ----
+
+void MainWindow::onImportPng()
+{
+    canvas_->finishInteraction();
+    const QStringList paths = askOpenPaths(tr("Importar PNG"), pngFilter(), false);
+    if (paths.isEmpty())
+        return;
+    QString error;
+    adoptImported(::importPng(paths.first(), &error), error);
+}
+
+void MainWindow::onImportSequence()
+{
+    canvas_->finishInteraction();
+    const QStringList paths = askOpenPaths(tr("Importar sequência de PNGs"), pngFilter(), true);
+    if (paths.isEmpty())
+        return;
+    QString error;
+    adoptImported(::importPngSequence(paths, &error), error);
+}
+
+void MainWindow::onImportSpritesheet()
+{
+    canvas_->finishInteraction();
+    const QStringList paths = askOpenPaths(tr("Importar spritesheet"), pngFilter(), false);
+    if (paths.isEmpty())
+        return;
+    QString error;
+    const QImage image = loadImportImage(paths.first(), &error);
+    if (image.isNull()) {
+        showError(error);
+        return;
+    }
+    const std::optional<SliceOptions> options = askSlice(image);
+    if (!options)
+        return;
+    adoptImported(::importSpritesheet(paths.first(), *options, &error), error);
+}
+
+// O importado vira um documento novo sem arquivo, marcado como não salvo. Em erro, o atual fica.
+void MainWindow::adoptImported(std::unique_ptr<Sprite> sprite, const QString& error)
+{
+    if (!sprite) {
+        showError(error);
+        return;
+    }
+    if (!maybeSave())
+        return;
+    auto doc = std::make_unique<Document>(std::move(sprite));
+    doc->markUnsaved();
+    setDocument(std::move(doc));
+}
+
+// ---- Exportar ----
+
+void MainWindow::onExport()
+{
+    canvas_->finishInteraction();
+    // Parte do último pedido da sessão (tipo, escala, camadas, folha); o intervalo volta a ser
+    // o sprite todo e o nome segue o documento, na pasta da última exportação.
+    ExportRequest initial = lastExport_.value_or(ExportRequest{});
+    initial.options.firstFrame = 0;
+    initial.options.lastFrame = -1;
+    const QString folder = lastExport_ ? QFileInfo(lastExport_->path).absolutePath() : documentFolder();
+    const QString ext = initial.kind == ExportKind::Gif ? QStringLiteral(".gif") : QStringLiteral(".png");
+    initial.path = QDir(folder).filePath(documentBaseName() + ext);
+
+    const std::optional<ExportRequest> request = askExport(initial);
+    if (!request)
+        return;
+    lastExport_ = *request;
+
+    const Sprite& sprite = doc_->sprite();
+    QString error;
+    bool ok = false;
+    QString shown = QFileInfo(request->path).fileName();
+    switch (request->kind) {
+    case ExportKind::Spritesheet:
+        ok = exportSpritesheet(sprite, request->path, request->options, request->sheet, &error);
+        break;
+    case ExportKind::Gif:
+        ok = exportGif(sprite, request->path, request->options, &error);
+        break;
+    case ExportKind::PngSequence: {
+        ok = exportPngSequence(sprite, request->path, request->options, &error);
+        const QStringList paths = pngSequencePaths(request->path, int(exportFrameList(sprite, request->options).size()));
+        shown = QFileInfo(paths.first()).fileName();
+        if (paths.size() > 1)
+            shown = tr("%1 … %2").arg(shown, QFileInfo(paths.last()).fileName());
+        break;
+    }
+    }
+    if (!ok) {
+        showError(error);
+        return;
+    }
+    statusBar()->showMessage(tr("Exportado: %1").arg(shown), kStatusMs);
+}
+
+// ---- Paletas ----
+
+void MainWindow::onImportPalette()
+{
+    const QStringList paths =
+        askOpenPaths(tr("Importar paleta"), tr("Paletas (*.gpl *.hex);;Paleta do GIMP (*.gpl);;Lista de cores (*.hex)"),
+                     false);
+    if (paths.isEmpty())
+        return;
+    QString error;
+    const QList<QRgb> colors = loadPaletteFile(paths.first(), &error);
+    if (colors.isEmpty()) {
+        showError(error);
+        return;
+    }
+    canvas_->finishInteraction();
+    setPaletteColors(*doc_, colors, tr("Importar paleta"));
+}
+
+void MainWindow::onExportPalette()
+{
+    QString path = askSaveFile(tr("Exportar paleta"), QDir(documentFolder()).filePath(documentBaseName() + QStringLiteral(".gpl")),
+                               tr("Paleta do GIMP (*.gpl);;Lista de cores (*.hex)"));
+    if (path.isEmpty())
+        return;
+    if (QFileInfo(path).suffix().isEmpty())
+        path += QStringLiteral(".gpl");
+    QString error;
+    if (!savePaletteFile(doc_->sprite().palette().colors(), path, &error)) {
+        showError(error);
+        return;
+    }
+    statusBar()->showMessage(tr("Paleta exportada: %1").arg(QFileInfo(path).fileName()), kStatusMs);
+}
+
+// ---- Arquivos recentes ----
+
+QStringList MainWindow::recentFiles() const
+{
+    return QSettings().value(kRecentKey).toStringList();
+}
+
+void MainWindow::setRecentFiles(const QStringList& files)
+{
+    QSettings().setValue(kRecentKey, files);
+    rebuildRecentMenu();
+}
+
+void MainWindow::addRecentFile(const QString& path)
+{
+    const QString absolute = QFileInfo(path).absoluteFilePath();
+    QStringList files = recentFiles();
+    files.removeAll(absolute);
+    files.prepend(absolute);
+    while (files.size() > kMaxRecentFiles)
+        files.removeLast();
+    setRecentFiles(files);
+}
+
+void MainWindow::rebuildRecentMenu()
+{
+    // As ações antigas saem do menu já e são apagadas depois: uma delas pode ser quem chamou.
+    for (QAction* old : recentMenu_->actions()) {
+        recentMenu_->removeAction(old);
+        old->setParent(nullptr);
+        old->deleteLater();
+    }
+    const QStringList files = recentFiles();
+    if (files.isEmpty())
+        recentMenu_->addAction(tr("Nenhum arquivo recente"))->setEnabled(false);
+    for (int i = 0; i < files.size(); ++i) {
+        const QString path = files.at(i);
+        QString name = QFileInfo(path).fileName();
+        name.replace(QLatin1Char('&'), QStringLiteral("&&"));
+        QAction* a = recentMenu_->addAction(QStringLiteral("&%1 %2").arg(i + 1).arg(name));
+        a->setToolTip(QDir::toNativeSeparators(path));
+        connect(a, &QAction::triggered, this, [this, path] { openRecent(path); });
+    }
+    recentMenu_->addSeparator();
+    QAction* clear = recentMenu_->addAction(tr("Limpar lista"), this, [this] { setRecentFiles({}); });
+    clear->setEnabled(!files.isEmpty());
+}
+
+void MainWindow::openRecent(const QString& path)
+{
+    if (!QFileInfo::exists(path)) {
+        showError(tr("O arquivo \"%1\" não existe mais.").arg(QFileInfo(path).fileName()));
+        QStringList files = recentFiles();
+        files.removeAll(path);
+        setRecentFiles(files);
+        return;
+    }
+    openFile(path);
+}
+
+// ---- Recuperação ----
+
+void MainWindow::autosaveNow()
+{
+    if (!recovery_ || !recovery_->isActive() || !doc_ || !doc_->isModified() || autosavedSerial_ == changeSerial_)
+        return;
+    QString error;
+    if (recovery_->save(doc_->sprite(), doc_->filePath(), doc_->displayName(), &error))
+        autosavedSerial_ = changeSerial_;
+    else
+        statusBar()->showMessage(tr("Não foi possível gravar a cópia de recuperação: %1").arg(error), kStatusMs);
+}
+
+void MainWindow::offerRecovery()
+{
+    const QString dir = RecoverySession::defaultDir();
+    const QList<RecoveryEntry> orphans = RecoverySession::orphans(dir);
+    if (orphans.isEmpty())
+        return;
+    const RecoveryEntry entry = orphans.first();
+    switch (askRestore(entry)) {
+    case QMessageBox::Yes: {
+        canvas_->finishInteraction();
+        if (!maybeSave())
+            return;
+        QString error;
+        bool declined = false;
+        std::unique_ptr<Sprite> sprite = loadProject(entry.projectFile, entry.name, &error, &declined);
+        if (declined)
+            return; // fica para a próxima vez
+        if (!sprite) {
+            showError(tr("Não foi possível restaurar \"%1\".\n%2").arg(entry.name, error));
+            RecoverySession::discard(dir, entry.id);
+            return;
+        }
+        auto doc = std::make_unique<Document>(std::move(sprite));
+        doc->setFilePath(entry.originalPath);
+        doc->markUnsaved();
+        setDocument(std::move(doc));
+        RecoverySession::discard(dir, entry.id);
+        return;
+    }
+    case QMessageBox::Discard:
+        RecoverySession::discard(dir, entry.id);
+        return;
+    default:
+        return; // fica para a próxima vez
+    }
 }

@@ -7,7 +7,7 @@
 
 namespace {
 // Composição de um retângulo do sprite (já recortado), em ARGB32 do tamanho de r.
-QImage compositeArea(const Sprite& sprite, int frame, const QRect& r)
+QImage compositeArea(const Sprite& sprite, int frame, const QRect& r, bool includeHidden = false)
 {
     QImage out(r.size(), QImage::Format_ARGB32_Premultiplied);
     out.fill(Qt::transparent);
@@ -17,7 +17,7 @@ QImage compositeArea(const Sprite& sprite, int frame, const QRect& r)
         for (int l = 0; l < sprite.layerCount(); ++l) {
             const LayerInfo& info = sprite.layer(l);
             const QImage& cel = sprite.cel(l, frame);
-            if (!info.visible || cel.isNull() || info.opacityPercent <= 0)
+            if ((!info.visible && !includeHidden) || cel.isNull() || info.opacityPercent <= 0)
                 continue;
             p.setOpacity(info.opacityPercent / 100.0);
             p.drawImage(QPoint(0, 0), cel, r);
@@ -27,9 +27,9 @@ QImage compositeArea(const Sprite& sprite, int frame, const QRect& r)
 }
 } // namespace
 
-QImage compositeFrame(const Sprite& sprite, int frame)
+QImage compositeFrame(const Sprite& sprite, int frame, bool includeHidden)
 {
-    return compositeArea(sprite, frame, QRect(QPoint(0, 0), sprite.size()));
+    return compositeArea(sprite, frame, QRect(QPoint(0, 0), sprite.size()), includeHidden);
 }
 
 void compositeRegion(QImage& target, const Sprite& sprite, int frame, const QRect& region)

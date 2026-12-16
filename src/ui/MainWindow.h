@@ -1,12 +1,16 @@
 #pragma once
 
 #include "AnimationPlayer.h"
+#include "ExportDialog.h"
+#include "Import.h"
+#include "Recovery.h"
 
 #include <QMainWindow>
 #include <QMessageBox>
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 class CanvasView;
 class ColorSwatches;
@@ -19,8 +23,10 @@ class QActionGroup;
 class QDockWidget;
 class QLabel;
 class QMenu;
+class QTimer;
 class TimelinePanel;
 class ToolOptionsPanel;
+class Sprite;
 struct NewSpriteOptions;
 enum class Tool;
 
@@ -47,10 +53,26 @@ public:
     bool saveTo(const QString& path);          // em erro mostra a mensagem
     bool newSprite(const NewSpriteOptions& o); // pergunta sobre alterações antes
 
+    // Cópia de recuperação (o timer de 2 min chama): só grava se o documento está modificado
+    // e mudou desde a última cópia.
+    void autosaveNow();
+    // Depois de mostrar a janela: oferece restaurar a cópia mais nova deixada por um travamento.
+    void offerRecovery();
+    // Arquivos recentes (mais recente primeiro, até 10), compartilhados entre as janelas.
+    QStringList recentFiles() const;
+
     // Ganchos para teste (padrão = diálogos reais).
     std::function<QMessageBox::StandardButton(const QString& docName)> askSaveChanges; // Save | Discard | Cancel
     std::function<void(const QString& message)> showError;
     std::function<QString(const QString& suggestedPath)> askSavePath; // "" = cancelou
+    std::function<QStringList(const QString& title, const QString& filter, bool multiple)> askOpenPaths; // vazio = cancelou
+    std::function<QString(const QString& title, const QString& suggested, const QString& filter)> askSaveFile;
+    std::function<std::optional<ExportRequest>(const ExportRequest& initial)> askExport;
+    std::function<std::optional<SliceOptions>(const QImage& image)> askSlice;
+    // Yes = restaurar, Discard = descartar, outro = perguntar de novo da próxima vez.
+    std::function<QMessageBox::StandardButton(const RecoveryEntry& entry)> askRestore;
+    // Projeto acima do limite de pixels ao abrir: true = abrir mesmo assim.
+    std::function<bool(const QString& fileName)> askOpenLarge;
 
 protected:
     void closeEvent(QCloseEvent* ev) override;
@@ -62,6 +84,7 @@ private:
     void createStatusBar();
     QDockWidget* addPanel(QWidget* panel, const QString& title, const char* objectName,
                           Qt::DockWidgetArea area = Qt::RightDockWidgetArea);
+    void releaseDocument(Document* doc);
     void updateUndoActions();
     void undo();
     void redo();
@@ -87,6 +110,20 @@ private:
     bool saveAs();
     void onNew();
     void onOpen();
+    std::unique_ptr<Sprite> loadProject(const QString& path, const QString& name, QString* error, bool* declined);
+    void onImportPng();
+    void onImportSequence();
+    void onImportSpritesheet();
+    void adoptImported(std::unique_ptr<Sprite> sprite, const QString& error);
+    void onExport();
+    void onImportPalette();
+    void onExportPalette();
+    void addRecentFile(const QString& path);
+    void setRecentFiles(const QStringList& files);
+    void rebuildRecentMenu();
+    void openRecent(const QString& path);
+    QString documentFolder() const;
+    QString documentBaseName() const;
 
     std::unique_ptr<Document> doc_;
     CanvasView* canvas_ = nullptr;
@@ -100,6 +137,12 @@ private:
     QAction* playAction_ = nullptr;
     QAction* onionAction_ = nullptr;
     QMenu* viewMenu_ = nullptr;
+    QMenu* recentMenu_ = nullptr;
+    std::unique_ptr<RecoverySession> recovery_;
+    QTimer* autosaveTimer_ = nullptr;
+    quint64 changeSerial_ = 0;    // sobe a cada mudança da pilha de desfazer ou troca de documento
+    quint64 autosavedSerial_ = 0; // valor na última cópia de recuperação
+    std::optional<ExportRequest> lastExport_;
     QActionGroup* toolGroup_ = nullptr;
     QList<std::pair<Tool, QAction*>> toolActions_;
     QAction* undoAction_ = nullptr;

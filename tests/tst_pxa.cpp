@@ -1,4 +1,9 @@
 #include <QtTest>
+#include <QElapsedTimer>
+#include <QLibraryInfo>
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QJsonArray>
 
 #include <miniz.h>
 
@@ -221,6 +226,127 @@ private slots:
         auto r = loadPxa(path, &err);
         QVERIFY(r);
         QCOMPARE(r->cel(0, 0).pixel(1, 1), qRgba(5, 6, 7, 255));
+    }
+
+    // project.json com `layers` camadas e `frames` quadros (cels opcionais, sem PNG).
+    static QByteArray bigJson(int width, int height, int layers, int frames, int cels = 0, int duration = 100,
+                              int onionBefore = 1)
+    {
+        QJsonArray l, f, c;
+        for (int i = 0; i < layers; ++i)
+            l.append(QJsonObject{{"name", QStringLiteral("C%1").arg(i)}, {"visible", true}, {"locked", false}, {"opacity", 100}});
+        for (int i = 0; i < frames; ++i)
+            f.append(QJsonObject{{"duration", duration}});
+        for (int i = 0; i < cels; ++i)
+            c.append(QJsonObject{{"layer", 0}, {"frame", i}, {"file", QStringLiteral("cels/0_%1.png").arg(i)}});
+        const QJsonObject root{{"format", "artlab-pxa"}, {"version", 1}, {"width", width}, {"height", height},
+                               {"palette", QJsonArray{}}, {"layers", l}, {"frames", f},
+                               {"onion", QJsonObject{{"enabled", true}, {"before", onionBefore}, {"after", 1}, {"opacity", 30}}},
+                               {"cels", c}};
+        return QJsonDocument(root).toJson();
+    }
+
+    void tooManyLayersRejected()
+    {
+        writeBytes(path, makeZip({{"project.json", bigJson(4, 4, 257, 1)}}));
+        QString error;
+        QVERIFY(!loadPxa(path, &error));
+        QCOMPARE(error, QStringLiteral("O projeto passa do limite de 256 camadas e 9999 quadros."));
+    }
+
+    void tooManyFramesRejected()
+    {
+        writeBytes(path, makeZip({{"project.json", bigJson(4, 4, 1, 10000)}}));
+        QString error;
+        QVERIFY(!loadPxa(path, &error));
+        QCOMPARE(error, QStringLiteral("O projeto passa do limite de 256 camadas e 9999 quadros."));
+    }
+
+    void hugeCelCountRejected()
+    {
+        // 65 cels de 2048×2048 passam de 2^28 pixels: recusado antes de procurar os PNGs.
+        writeBytes(path, makeZip({{"project.json", bigJson(2048, 2048, 1, 65, 65)}}));
+        QString error;
+        bool tooLarge = false;
+        QVERIFY(!loadPxa(path, &error, Sprite::kMaxProjectPixels, &tooLarge));
+        QCOMPARE(error, QStringLiteral("O projeto é grande demais para abrir."));
+        QVERIFY(tooLarge);
+    }
+
+    void overBudgetReportsTooLarge()
+    {
+        // Projeto de verdade acima do limite pedido: quem chama pode abrir com um limite maior.
+        auto s = Sprite::create(16, 16);
+        s->addFrame();
+        QImage cel(16, 16, QImage::Format_ARGB32);
+        cel.fill(qRgb(1, 2, 3));
+        QVERIFY(s->setCel(0, 0, cel));
+        QVERIFY(s->setCel(0, 1, cel));
+        QString error;
+        QVERIFY2(savePxa(*s, path, &error), qPrintable(error));
+        bool tooLarge = false;
+        QVERIFY(!loadPxa(path, &error, 511, &tooLarge));
+        QVERIFY(tooLarge);
+        QCOMPARE(error, QStringLiteral("O projeto é grande demais para abrir."));
+        tooLarge = true;
+        auto loaded = loadPxa(path, &error, 512, &tooLarge);
+        QVERIFY2(loaded, qPrintable(error));
+        QVERIFY(!tooLarge);
+        QCOMPARE(loaded->cel(0, 1).pixel(3, 3), qRgb(1, 2, 3));
+        // Outros erros não contam como "grande demais".
+        writeBytes(path, QByteArray("lixo"));
+        tooLarge = true;
+        QVERIFY(!loadPxa(path, &error, 512, &tooLarge));
+        QVERIFY(!tooLarge);
+    }
+
+    void valuesClampedOnLoad()
+    {
+        QString error;
+        writeBytes(path, makeZip({{"project.json", bigJson(4, 4, 1, 2, 0, 0, 50)}}));
+        auto s = loadPxa(path, &error);
+        QVERIFY2(s, qPrintable(error));
+        QCOMPARE(s->frame(0).durationMs, 1);
+        QCOMPARE(s->onion().before, 10);
+        writeBytes(path, makeZip({{"project.json", bigJson(4, 4, 1, 1, 0, 999999)}}));
+        s = loadPxa(path, &error);
+        QVERIFY2(s, qPrintable(error));
+        QCOMPARE(s->frame(0).durationMs, 60000);
+    }
+
+    void largeProjectIsFast()
+    {
+        auto s = Sprite::create(256, 256);
+        for (int l = 1; l < 20; ++l)
+            s->addLayer(QStringLiteral("C%1").arg(l));
+        for (int f = 1; f < 100; ++f)
+            s->addFrame(100);
+        for (int l = 0; l < 20; ++l)
+            for (int f = 0; f < 100; ++f) {
+                QImage& cel = s->ensureCel(l, f);
+                const QRgb c = qRgba((l * 13) % 256, (f * 7) % 256, 128, 255);
+                for (int y = 40 + l; y < 90 + l; ++y)
+                    for (int x = 30 + f % 50; x < 100 + f % 50; ++x)
+                        cel.setPixel(x, y, c);
+                for (int i = 0; i < 256; ++i)
+                    cel.setPixel(i, (i + f) % 256, qRgba(255, 255, 255, 255));
+            }
+        QElapsedTimer timer;
+        timer.start();
+        QString error;
+        QVERIFY2(savePxa(*s, path, &error), qPrintable(error));
+        const qint64 saveMs = timer.restart();
+        auto back = loadPxa(path, &error);
+        const qint64 loadMs = timer.elapsed();
+        QVERIFY2(back, qPrintable(error));
+        qInfo("256x256, 20 camadas, 100 quadros: salvar %lld ms, abrir %lld ms, %lld KiB", saveMs, loadMs,
+              QFileInfo(path).size() / 1024);
+        QCOMPARE(back->cel(7, 42), s->cel(7, 42));
+        // O tempo só vale com o Qt de release: o do Windows no CI é Debug (libpng e zlib sem otimização).
+        if (QLibraryInfo::isDebugBuild())
+            QSKIP("Qt compilado em Debug: tempo medido acima só como informação");
+        QVERIFY(saveMs < 3000);
+        QVERIFY(loadMs < 3000);
     }
 };
 

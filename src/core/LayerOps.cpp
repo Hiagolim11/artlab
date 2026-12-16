@@ -106,7 +106,7 @@ QString nextLayerName(const Sprite& sprite)
 int addLayer(Document& doc, int above)
 {
     Sprite& s = doc.sprite();
-    if (above < -1 || above >= s.layerCount())
+    if (above < -1 || above >= s.layerCount() || s.layerCount() >= Sprite::kMaxLayers)
         return -1;
     Layers before = beginEdit(doc);
     Layers after = before;
@@ -121,7 +121,7 @@ int addLayer(Document& doc, int above)
 
 int duplicateLayer(Document& doc, int layer)
 {
-    if (!validLayer(doc, layer))
+    if (!validLayer(doc, layer) || doc.sprite().layerCount() >= Sprite::kMaxLayers)
         return -1;
     Layers before = beginEdit(doc);
     Layers after = before;

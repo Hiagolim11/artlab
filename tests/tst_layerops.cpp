@@ -198,6 +198,16 @@ private slots:
         QCOMPARE(s().layerCount(), 1);
         QCOMPARE(s().cel(0, 1).pixel(0, 0), R);
     }
+
+    void addLayerStopsAtLimit()
+    {
+        while (s().layerCount() < Sprite::kMaxLayers)
+            s().addLayer(QStringLiteral("x"));
+        QCOMPARE(addLayer(*doc, 0), -1);
+        QCOMPARE(duplicateLayer(*doc, 0), -1);
+        QCOMPARE(steps(), 0);
+        QCOMPARE(s().layerCount(), Sprite::kMaxLayers);
+    }
 };
 
 QTEST_MAIN(TstLayerOps)
