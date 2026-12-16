@@ -23,6 +23,8 @@ add_library(artlab_ui STATIC
     TouchShell.cpp
     TouchColorDialog.cpp
     DialogPresentation.cpp
+    AndroidShare.cpp
+    LicensesDialog.cpp
 )
 target_include_directories(artlab_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(artlab_ui PUBLIC artlab_core Qt6::Widgets)
@@ -39,3 +41,26 @@ qt_add_resources(artlab_ui "artlab_resources"
     PREFIX "/"
     BASE "${CMAKE_SOURCE_DIR}/resources"
     FILES ${ARTLAB_RESOURCE_FILES})
+
+# Licenças embutidas (":/licenses/<arquivo>") para Ajuda › Licenças…, inclusive no Android, que não
+# instala a pasta licenses. Mesma lista que src/app instala nos pacotes do desktop.
+set(ARTLAB_LICENSE_SOURCES
+    "${CMAKE_SOURCE_DIR}/packaging/licenses/TERCEIROS.txt"
+    "${CMAKE_SOURCE_DIR}/packaging/licenses/LGPL-3.0.txt"
+    "${CMAKE_SOURCE_DIR}/packaging/licenses/GPL-3.0.txt"
+    "${CMAKE_SOURCE_DIR}/resources/fonts/OFL-PixelifySans.txt"
+    "${CMAKE_SOURCE_DIR}/resources/fonts/OFL-Jacquard24.txt"
+    "${CMAKE_SOURCE_DIR}/resources/fonts/OFL-JacquardaBastarda9.txt")
+set(ARTLAB_LICENSE_COPIES)
+foreach(license IN LISTS ARTLAB_LICENSE_SOURCES)
+    get_filename_component(name "${license}" NAME)
+    configure_file("${license}" "${CMAKE_CURRENT_BINARY_DIR}/licenses/${name}" COPYONLY)
+    list(APPEND ARTLAB_LICENSE_COPIES "${CMAKE_CURRENT_BINARY_DIR}/licenses/${name}")
+endforeach()
+configure_file("${CMAKE_SOURCE_DIR}/third_party/miniz/LICENSE"
+    "${CMAKE_CURRENT_BINARY_DIR}/licenses/miniz-LICENSE.txt" COPYONLY)
+list(APPEND ARTLAB_LICENSE_COPIES "${CMAKE_CURRENT_BINARY_DIR}/licenses/miniz-LICENSE.txt")
+qt_add_resources(artlab_ui "artlab_licenses"
+    PREFIX "/"
+    BASE "${CMAKE_CURRENT_BINARY_DIR}"
+    FILES ${ARTLAB_LICENSE_COPIES})

@@ -95,6 +95,8 @@ public:
     std::function<void(const QString& title, const QString& text)> showAbout;
     // Mostra as Preferências (padrão: dialog.exec()).
     std::function<int(PreferencesDialog& dialog)> execPreferences;
+    // Entrega um arquivo pronto ao "Compartilhar" do sistema (padrão: shareFileWithAndroid). false = falhou.
+    std::function<bool(const QString& path, const QString& mime)> shareFile;
 
 protected:
     void closeEvent(QCloseEvent* ev) override;
@@ -152,6 +154,9 @@ private:
     void onImportSpritesheet();
     void adoptImported(std::unique_ptr<Sprite> sprite, const QString& error);
     void onExport();
+    void onShare();
+    ExportRequest initialExportRequest() const;
+    void exportToChosenFile(const ExportRequest& request);
     void onImportPalette();
     void onExportPalette();
     void addRecentFile(const QString& path);
@@ -188,6 +193,10 @@ private:
     quint64 changeSerial_ = 0;    // sobe a cada mudança da pilha de desfazer ou troca de documento
     quint64 autosavedSerial_ = 0; // valor na última cópia de recuperação
     std::optional<ExportRequest> lastExport_;
+    // Como o diálogo Exportar padrão se apresenta: com campo de arquivo (desktop), arquivo escolhido
+    // depois pelo seletor (Exportar no Android) ou Compartilhar.
+    enum class ExportMode { Path, FileAfter, Share };
+    ExportMode exportMode_ = ExportMode::Path;
     QActionGroup* toolGroup_ = nullptr;
     QList<std::pair<Tool, QAction*>> toolActions_;
     QAction* undoAction_ = nullptr;

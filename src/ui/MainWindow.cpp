@@ -4,12 +4,15 @@
 #include "ThemeManager.h"
 #include "ThemeWidgets.h"
 
+#include "AndroidShare.h"
 #include "CanvasView.h"
 #include "DialogPresentation.h"
 #include "ColorSwatches.h"
 #include "Document.h"
+#include "FileIO.h"
 #include "FrameOps.h"
 #include "LayersPanel.h"
+#include "LicensesDialog.h"
 #include "NewSprite.h"
 #include "NewSpriteDialog.h"
 #include "PaletteFiles.h"
@@ -43,6 +46,7 @@
 #include <QScrollArea>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QTimer>
 #include <QToolBar>
@@ -139,6 +143,10 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     };
     askExport = [this](const ExportRequest& initial) -> std::optional<ExportRequest> {
         ExportDialog dialog(doc_->sprite(), initial, this);
+        if (exportMode_ == ExportMode::Share)
+            dialog.setShareMode(true);
+        else if (exportMode_ == ExportMode::FileAfter)
+            dialog.setFileChosenLater(true);
         if (execDialog(dialog) != QDialog::Accepted)
             return std::nullopt;
         return dialog.request();
@@ -174,6 +182,7 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     };
 
     execPreferences = [](PreferencesDialog& dialog) { return execDialog(dialog); };
+    shareFile = [](const QString& path, const QString& mime) { return shareFileWithAndroid(path, mime); };
     showAbout = [this](const QString& title, const QString& text) {
         QMessageBox box(QMessageBox::Information, title, text, QMessageBox::Ok, this);
         if (!windowIcon().isNull()) // como QMessageBox::about: o ícone do programa
@@ -276,6 +285,10 @@ void MainWindow::createActions()
     importMenu->addAction(tr("Spritesheet…"), this, &MainWindow::onImportSpritesheet);
     a = file->addAction(tr("Exportar…"), this, &MainWindow::onExport);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
+    if (options_.android) {
+        a = file->addAction(tr("Compartilhar…"), this, &MainWindow::onShare);
+        a->setObjectName(QStringLiteral("share"));
+    }
     file->addSeparator();
     file->addAction(tr("Importar paleta…"), this, &MainWindow::onImportPalette);
     file->addAction(tr("Exportar paleta…"), this, &MainWindow::onExportPalette);
@@ -565,10 +578,16 @@ void MainWindow::createHelpMenu()
             tr("Feito com Qt %1 (LGPLv3).").arg(QLatin1String(qVersion())),
             tr("Fontes Pixelify Sans, Jacquard 24 e Jacquarda Bastarda 9 (SIL Open Font License 1.1)."),
             tr("Compressão: miniz (MIT)."),
-            tr("As licenças completas acompanham o programa, na pasta licenses."),
+            options_.android ? tr("As licenças completas estão em Ajuda › Licenças…")
+                             : tr("As licenças completas acompanham o programa, na pasta licenses."),
         };
         showAbout(tr("Sobre o ArtLab"), lines.join(QLatin1Char('\n')));
     });
+    QAction* licenses = help->addAction(tr("Licenças…"), this, [this] {
+        LicensesDialog dialog(this);
+        execDialog(dialog);
+    });
+    licenses->setObjectName(QStringLiteral("licenses"));
 }
 
 void MainWindow::applyTheme(const Theme& theme)
@@ -1058,22 +1077,33 @@ void MainWindow::adoptImported(std::unique_ptr<Sprite> sprite, const QString& er
 
 // ---- Exportar ----
 
-void MainWindow::onExport()
+// Parte do último pedido da sessão (tipo, escala, camadas, folha); o intervalo volta a ser
+// o sprite todo e o nome segue o documento, na pasta da última exportação.
+ExportRequest MainWindow::initialExportRequest() const
 {
-    canvas_->finishInteraction();
-    // Parte do último pedido da sessão (tipo, escala, camadas, folha); o intervalo volta a ser
-    // o sprite todo e o nome segue o documento, na pasta da última exportação.
     ExportRequest initial = lastExport_.value_or(ExportRequest{});
     initial.options.firstFrame = 0;
     initial.options.lastFrame = -1;
-    const QString folder = lastExport_ ? QFileInfo(lastExport_->path).absolutePath() : documentFolder();
+    const QString folder = lastExport_ && !lastExport_->path.isEmpty() ? QFileInfo(lastExport_->path).absolutePath()
+                                                                        : documentFolder();
     const QString ext = initial.kind == ExportKind::Gif ? QStringLiteral(".gif") : QStringLiteral(".png");
     initial.path = QDir(folder).filePath(documentBaseName() + ext);
+    return initial;
+}
 
-    const std::optional<ExportRequest> request = askExport(initial);
+void MainWindow::onExport()
+{
+    canvas_->finishInteraction();
+    exportMode_ = options_.android ? ExportMode::FileAfter : ExportMode::Path;
+    const std::optional<ExportRequest> request = askExport(initialExportRequest());
+    exportMode_ = ExportMode::Path;
     if (!request)
         return;
     lastExport_ = *request;
+    if (options_.android) {
+        exportToChosenFile(*request);
+        return;
+    }
 
     const Sprite& sprite = doc_->sprite();
     QString error;
@@ -1103,6 +1133,75 @@ void MainWindow::onExport()
 }
 
 // ---- Paletas ----
+
+// Android: tudo em memória. Um arquivo vai direto para o arquivo escolhido no seletor; vários
+// (folha + .json, PNGs soltos) vão juntos num .zip.
+void MainWindow::exportToChosenFile(const ExportRequest& request)
+{
+    const QString base = documentBaseName();
+    QString error;
+    QList<ExportFile> files =
+        renderExportFiles(doc_->sprite(), request.kind, request.options, request.sheet, base, &error);
+    if (files.isEmpty()) {
+        showError(error);
+        return;
+    }
+    const bool zip = files.size() > 1;
+    const QString filter = zip                                 ? tr("Arquivo zip (*.zip)")
+                           : request.kind == ExportKind::Gif ? tr("GIF animado (*.gif)")
+                                                             : pngFilter();
+    const QString path = askSaveFile(tr("Exportar"),
+                                     QDir(documentFolder()).filePath(zip ? base + QStringLiteral(".zip")
+                                                                         : files.first().name),
+                                     filter);
+    if (path.isEmpty())
+        return;
+    // Dentro do .zip os nomes seguem o nome escolhido (o .json da folha cita o .png pelo nome).
+    const QString chosenBase = QFileInfo(displayFileName(path)).completeBaseName();
+    if (zip && !chosenBase.isEmpty() && chosenBase != base)
+        files = renderExportFiles(doc_->sprite(), request.kind, request.options, request.sheet, chosenBase, &error);
+    const QByteArray bytes = zip ? zipExportFiles(files) : files.first().bytes;
+    if (bytes.isEmpty() || !writeFileSafely(path, bytes, &error)) {
+        showError(error.isEmpty() ? tr("Não foi possível gravar \"%1\".").arg(displayFileName(path)) : error);
+        return;
+    }
+    lastExport_->path = path;
+    statusBar()->showMessage(tr("Exportado: %1").arg(displayFileName(path)), kStatusMs);
+}
+
+// Compartilhar (Android): gera o arquivo (vários → .zip) na pasta de cache share/ e entrega ao sistema.
+void MainWindow::onShare()
+{
+    canvas_->finishInteraction();
+    exportMode_ = ExportMode::Share;
+    const std::optional<ExportRequest> request = askExport(initialExportRequest());
+    exportMode_ = ExportMode::Path;
+    if (!request)
+        return;
+    const QString lastPath = lastExport_ ? lastExport_->path : QString();
+    lastExport_ = *request;
+    lastExport_->path = lastPath; // compartilhar não muda a pasta de exportação
+
+    const QString base = documentBaseName();
+    QString error;
+    const QList<ExportFile> files =
+        renderExportFiles(doc_->sprite(), request->kind, request->options, request->sheet, base, &error);
+    if (files.isEmpty()) {
+        showError(error);
+        return;
+    }
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/share");
+    QDir(dir).removeRecursively(); // só o último compartilhado fica no cache
+    const bool zip = files.size() > 1;
+    const QString path = QDir(dir).filePath(zip ? base + QStringLiteral(".zip") : files.first().name);
+    const QByteArray bytes = zip ? zipExportFiles(files) : files.first().bytes;
+    if (!QDir().mkpath(dir) || bytes.isEmpty() || !writeFileSafely(path, bytes, &error)) {
+        showError(error.isEmpty() ? tr("Não foi possível gravar \"%1\".").arg(QFileInfo(path).fileName()) : error);
+        return;
+    }
+    if (!shareFile(path, shareMimeType(path)))
+        showError(tr("Não foi possível abrir o Compartilhar do sistema."));
+}
 
 void MainWindow::onImportPalette()
 {
@@ -1174,7 +1273,7 @@ void MainWindow::rebuildRecentMenu()
         recentMenu_->addAction(tr("Nenhum arquivo recente"))->setEnabled(false);
     for (int i = 0; i < files.size(); ++i) {
         const QString path = files.at(i);
-        QString name = QFileInfo(path).fileName();
+        QString name = displayFileName(path);
         name.replace(QLatin1Char('&'), QStringLiteral("&&"));
         QAction* a = recentMenu_->addAction(QStringLiteral("&%1 %2").arg(i + 1).arg(name));
         a->setToolTip(QDir::toNativeSeparators(path));
@@ -1187,8 +1286,14 @@ void MainWindow::rebuildRecentMenu()
 
 void MainWindow::openRecent(const QString& path)
 {
-    if (!QFileInfo::exists(path)) {
-        showError(tr("O arquivo \"%1\" não existe mais.").arg(QFileInfo(path).fileName()));
+    // Uma URI content: (Android) pode ter perdido a permissão de leitura: só abrindo de novo pelo seletor.
+    const bool content = isContentUri(path);
+    QFile probe(path);
+    const bool readable = content ? probe.open(QIODevice::ReadOnly) : QFileInfo::exists(path);
+    probe.close();
+    if (!readable) {
+        showError(content ? tr("Não consegui abrir. Abra de novo por Abrir…")
+                          : tr("O arquivo \"%1\" não existe mais.").arg(QFileInfo(path).fileName()));
         QStringList files = recentFiles();
         files.removeAll(path);
         setRecentFiles(files);

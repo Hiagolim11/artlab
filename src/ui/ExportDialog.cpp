@@ -110,6 +110,8 @@ ExportDialog::ExportDialog(const Sprite& sprite, const ExportRequest& initial, Q
     size_->setObjectName(QStringLiteral("sizeLabel"));
 
     auto* form = new QFormLayout;
+    form_ = form;
+    pathRow_ = pathRow;
     form->addRow(tr("Tipo:"), kind_);
     form->addRow(tr("Arquivo:"), pathRow);
     form->addRow(tr("Escala:"), scale_);
@@ -171,7 +173,7 @@ ExportRequest ExportDialog::request() const
 {
     ExportRequest r;
     r.kind = kind();
-    r.path = path_->text().trimmed();
+    r.path = pathHidden_ ? QString() : path_->text().trimmed();
     r.options.scale = scale_->value();
     r.options.visibleOnly = visibleOnly_->isChecked();
     r.options.firstFrame = from_->value() - 1;
@@ -213,5 +215,23 @@ void ExportDialog::updateState()
     if (tooLarge)
         text += tr(" — grande demais para exportar");
     size_->setText(text);
-    ok_->setEnabled(!r.path.isEmpty() && !tooLarge);
+    ok_->setEnabled((pathHidden_ || !r.path.isEmpty()) && !tooLarge);
+}
+
+void ExportDialog::setShareMode(bool on)
+{
+    setPathHidden(on, on ? tr("Compartilhar") : tr("Exportar"));
+}
+
+void ExportDialog::setFileChosenLater(bool on)
+{
+    setPathHidden(on, tr("Exportar"));
+}
+
+void ExportDialog::setPathHidden(bool hidden, const QString& okText)
+{
+    pathHidden_ = hidden;
+    form_->setRowVisible(pathRow_, !hidden);
+    ok_->setText(okText);
+    updateState();
 }

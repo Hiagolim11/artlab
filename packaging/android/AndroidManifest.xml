@@ -55,7 +55,7 @@
 
         <!-- Do ArtLab: entrega a outros apps o arquivo de "Compartilhar…" (pasta de cache share/). -->
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name="io.github.hiagolim11.artlab.ShareFileProvider"
             android:authorities="io.github.hiagolim11.artlab.share"
             android:exported="false"
             android:grantUriPermissions="true">
