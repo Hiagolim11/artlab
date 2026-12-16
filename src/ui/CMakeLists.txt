@@ -1,5 +1,6 @@
 add_library(artlab_ui STATIC
     CanvasView.cpp
+    Fonts.cpp
     ExportDialog.cpp
     SliceDialog.cpp
     ColorSwatches.cpp
@@ -14,3 +15,12 @@ add_library(artlab_ui STATIC
 target_include_directories(artlab_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(artlab_ui PUBLIC artlab_core Qt6::Widgets)
 artlab_warnings(artlab_ui)
+
+# Fontes e pacotes de tema embutidos (":/fonts/...", ":/themes/<id>/...").
+file(GLOB_RECURSE ARTLAB_RESOURCE_FILES CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/resources/fonts/*"
+    "${CMAKE_SOURCE_DIR}/resources/themes/*")
+qt_add_resources(artlab_ui "artlab_resources"
+    PREFIX "/"
+    BASE "${CMAKE_SOURCE_DIR}/resources"
+    FILES ${ARTLAB_RESOURCE_FILES})
