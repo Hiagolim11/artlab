@@ -27,6 +27,8 @@ public:
 
     bool isModified() const { return !undoStack_.isClean(); }
     void markSaved() { undoStack_.setClean(); }
+    // Fica "modificado" até salvar (ex.: projeto restaurado da recuperação).
+    void markUnsaved() { undoStack_.resetClean(); }
 
     void notifyPixelsChanged(int layer, int frame, const QRect& rect);
     // Camadas adicionadas, removidas, reordenadas ou com propriedades alteradas.
