@@ -1,0 +1,34 @@
+#pragma once
+
+#include <QSize>
+#include <QString>
+#include <QStringList>
+
+#include <memory>
+
+class Sprite;
+
+// Ordem "natural": números comparados pelo valor ("f2" < "f10"), letras sem diferenciar maiúsculas.
+bool naturalLess(const QString& a, const QString& b);
+
+// Os sprites importados têm 1 camada, a paleta padrão e quadros de 100 ms; cel toda
+// transparente fica nula. Em falha devolvem nullptr e a mensagem (pt-BR).
+std::unique_ptr<Sprite> importPng(const QString& path, QString* error);
+// Cada imagem vira um quadro, na ordem natural do nome do arquivo. Todas do mesmo tamanho.
+std::unique_ptr<Sprite> importPngSequence(QStringList paths, QString* error);
+
+struct SliceOptions
+{
+    int cellWidth = 16;
+    int cellHeight = 16;
+    int margin = 0;  // borda em volta da grade
+    int spacing = 0; // entre as células
+    bool dropEmptyAtEnd = true; // tira as células totalmente transparentes do fim
+
+    bool operator==(const SliceOptions&) const = default;
+};
+
+// Quantas células inteiras cabem (colunas × linhas); 0 se nenhuma.
+int sliceCount(QSize image, const SliceOptions& options);
+// Fatia a imagem em células lidas linha a linha; cada célula vira um quadro.
+std::unique_ptr<Sprite> importSpritesheet(const QString& path, const SliceOptions& options, QString* error);
