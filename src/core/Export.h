@@ -55,6 +55,8 @@ bool exportSpritesheet(const Sprite& sprite, const QString& pngPath, const Expor
                        const SheetOptions& sheet, QString* error);
 bool exportPngSequence(const Sprite& sprite, const QString& basePath, const ExportOptions& options,
                        QString* error);
+// GIF animado com as durações dos quadros, loop infinito e transparência.
+bool exportGif(const Sprite& sprite, const QString& path, const ExportOptions& options, QString* error);
 
 // Uso interno das exportações (e do GIF): grava bytes ou um PNG com segurança.
 bool writeFileSafely(const QString& path, const QByteArray& bytes, QString* error);

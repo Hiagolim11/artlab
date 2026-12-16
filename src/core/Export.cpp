@@ -1,6 +1,7 @@
 #include "Export.h"
 
 #include "Composite.h"
+#include "GifEncoder.h"
 #include "PaintCommand.h"
 #include "Sprite.h"
 
@@ -195,4 +196,18 @@ bool exportPngSequence(const Sprite& sprite, const QString& basePath, const Expo
         if (!writePng(renderExportFrame(sprite, frames.at(i), options), paths.at(i), error))
             return false;
     return true;
+}
+
+bool exportGif(const Sprite& sprite, const QString& path, const ExportOptions& options, QString* error)
+{
+    QList<GifFrame> frames;
+    for (int f : exportFrameList(sprite, options))
+        frames.append(GifFrame{renderExportFrame(sprite, f, options), sprite.frame(f).durationMs});
+    const QByteArray bytes = encodeGif(frames);
+    if (bytes.isEmpty()) {
+        if (error)
+            *error = tr("Não foi possível gravar \"%1\".").arg(QFileInfo(path).fileName());
+        return false;
+    }
+    return writeFileSafely(path, bytes, error);
 }
