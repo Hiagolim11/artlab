@@ -29,6 +29,8 @@ public:
     // Em coordenadas do filho "timelineGrid"; vazio fora da faixa.
     QRect cellRect(int layer, int frame) const;
     QRect headerRect(int frame) const;
+    // Brilho do quadro atual (cabeçalho e contorno), 0–1. Cores vêm da paleta do app.
+    void setPulse(qreal intensity);
     void setPlaying(bool playing); // só atualiza o botão, sem emitir
 
 signals:
@@ -58,6 +60,7 @@ private:
     Document* doc_ = nullptr;
     int frame_ = 0;
     int layer_ = 0;
+    qreal pulse_ = 1.0;
     int anchor_ = 0; // de onde o Shift+clique estende
     QList<int> selected_{0};
     int dragFrom_ = -1;

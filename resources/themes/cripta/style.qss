@@ -96,3 +96,7 @@ QSlider::groove:horizontal { height: 6px; background: @{panel2}; border: 2px sol
 QSlider::handle:horizontal { width: 10px; margin: -6px 0; background: @{accent}; border: 2px solid @{line}; }
 
 QToolTip { background: @{menu}; color: @{text}; border: 2px solid @{accent}; padding: 4px; }
+
+/* Botões da barra de título dos painéis (DockTitleBar). */
+DockTitleBar QToolButton { background: transparent; border: none; padding: 0; margin: 0; }
+DockTitleBar QToolButton:hover { background: @{hi}; }

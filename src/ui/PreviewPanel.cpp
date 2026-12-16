@@ -18,7 +18,6 @@
 
 namespace {
 
-const QColor kBackground(0x20, 0x20, 0x20);
 const QColor kCheckerLight(0x46, 0x42, 0x4c);
 const QColor kCheckerDark(0x3c, 0x38, 0x42);
 constexpr int kCheckerCell = 4;
@@ -146,7 +145,7 @@ const QImage& PreviewPanel::frameImage(int frame)
 
 void PreviewPanel::paintView(QPainter& p, const QRect& area)
 {
-    p.fillRect(area, kBackground);
+    p.fillRect(area, palette().color(QPalette::Base));
     const int frame = player_.frame();
     if (!doc_ || frame < 0 || frame >= cache_.size())
         return;
