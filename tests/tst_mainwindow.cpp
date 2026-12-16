@@ -38,6 +38,7 @@
 #include "PaletteFiles.h"
 #include "PalettePanel.h"
 #include "PreferencesDialog.h"
+#include "StartupOptions.h"
 #include "PreviewPanel.h"
 #include "PxaFormat.h"
 #include "Recovery.h"
@@ -414,13 +415,48 @@ private slots:
         QCOMPARE(w.canvas()->document(), w.document());
     }
 
+    void aboutShowsVersionAndLicenses()
+    {
+        MainWindow w;
+        QString title, text;
+        w.showAbout = [&](const QString& t, const QString& body) {
+            title = t;
+            text = body;
+        };
+        findAction(&w, QStringLiteral("Sobre o ArtLab…"))->trigger();
+        QCOMPARE(title, QStringLiteral("Sobre o ArtLab"));
+        QVERIFY2(text.startsWith(QStringLiteral("ArtLab " ARTLAB_VERSION "\n")), qPrintable(text));
+        for (const QString& part : {QStringLiteral("Editor de pixel art e animação."),
+                                    QStringLiteral("Feito com Qt %1 (LGPLv3).").arg(QLatin1String(qVersion())),
+                                    QStringLiteral("Fontes Pixelify Sans, Jacquard 24 e Jacquarda Bastarda 9 (SIL Open "
+                                                   "Font License 1.1)."),
+                                    QStringLiteral("Compressão: miniz (MIT)."),
+                                    QStringLiteral("As licenças completas acompanham o programa, na pasta licenses.")})
+            QVERIFY2(text.contains(part), qPrintable(part));
+    }
+
+    void openFileWithAccentsFromCommandLine()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(QDir(tmp.path()).mkpath(QStringLiteral("João Silva")));
+        const QString path = tmp.filePath(QStringLiteral("João Silva/herói.pxa"));
+        {
+            MainWindow w;
+            QVERIFY(w.saveTo(path));
+        }
+        const StartupOptions o = parseStartupOptions({QStringLiteral("artlab"), path});
+        MainWindow w;
+        QVERIFY(w.openFile(o.file));
+        QCOMPARE(w.windowTitle(), QStringLiteral("herói.pxa[*] — ArtLab"));
+    }
+
     void menusHaveExactTexts()
     {
         MainWindow w;
         QStringList titles;
         for (QAction* a : w.menuBar()->actions())
             titles << a->text();
-        QCOMPARE(titles, (QStringList{"Arquivo", "Editar", "Imagem", "Quadro", "Ver"}));
+        QCOMPARE(titles, (QStringList{"Arquivo", "Editar", "Imagem", "Quadro", "Ver", "Ajuda"}));
         for (const char* t : {"Novo…", "Abrir…", "Salvar", "Salvar como…", "Sair", "Ajustar à janela", "100%",
                               "Grade de pixel", "Lápis", "Borracha", "Balde", "Linha", "Retângulo", "Elipse",
                               "Seleção", "Mover", "Conta-gotas", "Desfazer", "Refazer", "Recortar", "Copiar",
@@ -431,10 +467,10 @@ private slots:
                               "Prévia", "Abrir recente", "Importar", "PNG…", "Sequência de PNGs…", "Spritesheet…",
                               "Exportar…", "Importar paleta…", "Exportar paleta…", "Limpar lista",
                               "Nenhum arquivo recente", "Preferências…", "Cripta de Pedra", "Grimório Sangrento",
-                              "Completos", "Reduzidos", "Desligados"})
+                              "Completos", "Reduzidos", "Desligados", "Sobre o ArtLab…"})
             QVERIFY2(findAction(&w, QString::fromUtf8(t)), t);
         QStringList view;
-        for (QAction* a : w.menuBar()->actions().last()->menu()->actions())
+        for (QAction* a : findAction(&w, QStringLiteral("Ver"))->menu()->actions())
             if (!a->isSeparator())
                 view << a->text();
         QCOMPARE(view, (QStringList{"Ajustar à janela", "100%", "Grade de pixel", "Grade personalizada", "Painéis",

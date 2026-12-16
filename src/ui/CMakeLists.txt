@@ -6,6 +6,7 @@ add_library(artlab_ui STATIC
     ThemeManager.cpp
     ThemeWidgets.cpp
     PreferencesDialog.cpp
+    StartupOptions.cpp
     ExportDialog.cpp
     SliceDialog.cpp
     ColorSwatches.cpp
@@ -19,6 +20,8 @@ add_library(artlab_ui STATIC
 )
 target_include_directories(artlab_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(artlab_ui PUBLIC artlab_core Qt6::Widgets)
+# Versão única do programa: vem do project() do CMake.
+target_compile_definitions(artlab_ui PUBLIC ARTLAB_VERSION="${PROJECT_VERSION}")
 artlab_warnings(artlab_ui)
 
 # Fontes e pacotes de tema embutidos (":/fonts/...", ":/themes/<id>/...").

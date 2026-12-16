@@ -127,6 +127,7 @@ MainWindow::MainWindow(QWidget* parent)
     };
 
     execPreferences = [](PreferencesDialog& dialog) { return dialog.exec(); };
+    showAbout = [this](const QString& title, const QString& text) { QMessageBox::about(this, title, text); };
     // Tema salvo aplicado antes de criar os widgets; o relógio dos efeitos só anda com a janela à vista.
     themes_ = new ThemeManager(this);
     themes_->setPaused(true);
@@ -145,6 +146,7 @@ MainWindow::MainWindow(QWidget* parent)
     createDocks();
     createStatusBar();
     createThemeControls();
+    createHelpMenu();
     resize(1280, 800);
     setDockNestingEnabled(true);
 
@@ -472,6 +474,23 @@ void MainWindow::createThemeControls()
     });
     applyTheme(themes_->current());
     applyEffectsLevel(themes_->effectsLevel());
+}
+
+void MainWindow::createHelpMenu()
+{
+    QMenu* help = menuBar()->addMenu(tr("Ajuda"));
+    help->addAction(tr("Sobre o ArtLab…"), this, [this] {
+        const QStringList lines{
+            tr("ArtLab %1").arg(QStringLiteral(ARTLAB_VERSION)),
+            tr("Editor de pixel art e animação."),
+            QString(),
+            tr("Feito com Qt %1 (LGPLv3).").arg(QLatin1String(qVersion())),
+            tr("Fontes Pixelify Sans, Jacquard 24 e Jacquarda Bastarda 9 (SIL Open Font License 1.1)."),
+            tr("Compressão: miniz (MIT)."),
+            tr("As licenças completas acompanham o programa, na pasta licenses."),
+        };
+        showAbout(tr("Sobre o ArtLab"), lines.join(QLatin1Char('\n')));
+    });
 }
 
 void MainWindow::applyTheme(const Theme& theme)
