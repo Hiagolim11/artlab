@@ -64,6 +64,23 @@ Pacotes na própria máquina:
 4. Se essa rodada falhar, dá para refazer sem mexer na tag: **Actions › Pacotes › Run workflow**,
    branch `main`, campo **tag** = `vx.y.z`. Ela monta os pacotes do código da tag e anexa na release.
 
+### Chave de assinatura do Android
+
+Sem chave própria, o workflow assina o APK com uma chave de depuração nova a cada rodada: o APK
+instala, mas uma versão nova não atualiza por cima da antiga (é preciso desinstalar antes). Para ter
+atualizações por cima, crie a chave uma vez, num computador com JDK:
+
+```bash
+keytool -genkeypair -keystore artlab.keystore -alias artlab -keyalg RSA -keysize 4096 \
+        -validity 36500 -dname "CN=ArtLab"
+base64 -w0 artlab.keystore > artlab.keystore.base64     # no macOS: base64 -i artlab.keystore
+```
+
+Depois, no GitHub: **Settings › Secrets and variables › Actions › New repository secret**, crie
+`ANDROID_KEYSTORE_BASE64` (o conteúdo de `artlab.keystore.base64`) e `ANDROID_KEYSTORE_PASSWORD`
+(a senha que você escolheu no `keytool`). Guarde o `artlab.keystore` e a senha fora do GitHub: sem
+eles, as próximas versões não atualizam por cima das que já foram instaladas.
+
 ## Mac depois
 
 O código e o CMake já estão prontos para o Mac (`MACOSX_BUNDLE` e o deploy do Qt pelo `cmake --install`).
