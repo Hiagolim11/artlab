@@ -44,7 +44,9 @@ jobs:
 
       - name: Tag confere com a versão do projeto
         if: startsWith(github.ref, 'refs/tags/v')
-        run: cmake -DTAG=${{ github.ref_name }} -P packaging/check_version.cmake
+        env:
+          TAG: ${{ github.ref_name }}
+        run: cmake "-DTAG=$TAG" -P packaging/check_version.cmake
 
       - name: Instalar Qt 6.8.3
         uses: jurplel/install-qt-action@v4
