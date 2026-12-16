@@ -1,5 +1,7 @@
 #pragma once
 
+#include "AnimationPlayer.h"
+
 #include <QMainWindow>
 #include <QMessageBox>
 
@@ -11,11 +13,13 @@ class ColorSwatches;
 class Document;
 class LayersPanel;
 class PalettePanel;
+class PreviewPanel;
 class QAction;
 class QActionGroup;
 class QDockWidget;
 class QLabel;
 class QMenu;
+class TimelinePanel;
 class ToolOptionsPanel;
 struct NewSpriteOptions;
 enum class Tool;
@@ -33,6 +37,10 @@ public:
     PalettePanel* palettePanel() const { return palettePanel_; }
     LayersPanel* layersPanel() const { return layersPanel_; }
     ToolOptionsPanel* toolOptionsPanel() const { return toolOptionsPanel_; }
+    TimelinePanel* timelinePanel() const { return timelinePanel_; }
+    PreviewPanel* previewPanel() const { return previewPanel_; }
+    // Reprodução no editor: move o quadro atual da timeline e do canvas.
+    AnimationPlayer& player() { return player_; }
 
     void setDocument(std::unique_ptr<Document> doc);
     bool openFile(const QString& path);        // pergunta sobre alterações antes; em erro mantém o documento atual
@@ -52,7 +60,8 @@ private:
     void createToolBar();
     void createDocks();
     void createStatusBar();
-    QDockWidget* addPanel(QWidget* panel, const QString& title, const char* objectName);
+    QDockWidget* addPanel(QWidget* panel, const QString& title, const char* objectName,
+                          Qt::DockWidgetArea area = Qt::RightDockWidgetArea);
     void updateUndoActions();
     void undo();
     void redo();
@@ -67,6 +76,12 @@ private:
     void updateTitle();
     void updateSizeLabel();
     void updateZoomLabel(int zoom);
+    void updateFrameLabel();
+    void syncOnionAction();
+    void setPlaying(bool play);
+    void stepFrame(int delta);
+    void newFrame(bool duplicate);
+    void deleteCurrentFrame();
     bool maybeSave();
     bool save();
     bool saveAs();
@@ -79,6 +94,11 @@ private:
     PalettePanel* palettePanel_ = nullptr;
     LayersPanel* layersPanel_ = nullptr;
     ToolOptionsPanel* toolOptionsPanel_ = nullptr;
+    TimelinePanel* timelinePanel_ = nullptr;
+    PreviewPanel* previewPanel_ = nullptr;
+    AnimationPlayer player_;
+    QAction* playAction_ = nullptr;
+    QAction* onionAction_ = nullptr;
     QMenu* viewMenu_ = nullptr;
     QActionGroup* toolGroup_ = nullptr;
     QList<std::pair<Tool, QAction*>> toolActions_;
@@ -87,4 +107,5 @@ private:
     QLabel* sizeLabel_ = nullptr;
     QLabel* zoomLabel_ = nullptr;
     QLabel* positionLabel_ = nullptr;
+    QLabel* frameLabel_ = nullptr;
 };

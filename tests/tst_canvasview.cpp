@@ -1,13 +1,16 @@
 #include <QtTest>
 
 #include <QPointingDevice>
+#include <QShortcut>
 
 #include <cmath>
 
 #include "CanvasView.h"
 #include "Document.h"
+#include "FrameOps.h"
 #include "LayerOps.h"
 #include "Sprite.h"
+#include "StrokeSession.h"
 #include "ToolOptions.h"
 
 class TstCanvasView : public QObject
@@ -60,6 +63,14 @@ class TstCanvasView : public QObject
         QTest::mouseMove(view.get(), at(to));
         QTest::mouseRelease(view.get(), button, {}, at(to));
     }
+    // Documento com `n` quadros, reaplicado na vista.
+    void useFrames(int n)
+    {
+        while (doc->sprite().frameCount() < n)
+            doc->sprite().addFrame();
+        view->setDocument(doc.get());
+    }
+    QRgb screen(QPoint pixel) const { return view->grab().toImage().pixel(at(pixel)); }
 
 private slots:
     void init()
@@ -557,6 +568,117 @@ private slots:
         QCOMPARE(px(2, 2), primary);
         QCOMPARE(px(5, 5), 0u);
         QVERIFY(doc->sprite().layer(0).visible);
+    }
+    void onionShowsNeighbourTinted()
+    {
+        useFrames(3);
+        doc->sprite().ensureCel(0, 0).setPixel(2, 2, primary);
+        view->setCurrentFrame(1);
+        const QRgb c = screen({2, 2});
+        // 30% de #e0434f sobre o xadrez: o vermelho sobe bem acima do azul.
+        QVERIFY2(qRed(c) > qBlue(c) + 25, qPrintable(QColor(c).name()));
+        QVERIFY(doc->sprite().cel(0, 1).isNull());
+    }
+
+    void onionAfterIsBlue()
+    {
+        useFrames(3);
+        doc->sprite().ensureCel(0, 2).setPixel(3, 3, primary);
+        view->setCurrentFrame(1);
+        const QRgb c = screen({3, 3});
+        QVERIFY2(qBlue(c) > qRed(c) + 25, qPrintable(QColor(c).name()));
+    }
+
+    void onionOffDrawsNothing()
+    {
+        useFrames(3);
+        doc->sprite().ensureCel(0, 0).setPixel(2, 2, primary);
+        view->setCurrentFrame(1);
+        OnionSettings o = doc->sprite().onion();
+        o.enabled = false;
+        doc->setOnion(o);
+        const QRgb c = screen({2, 2});
+        QVERIFY2(qRed(c) < 0x50, qPrintable(QColor(c).name()));
+    }
+
+    void onionAtEdgesDoesNotCrash()
+    {
+        useFrames(3);
+        for (int f = 0; f < 3; ++f)
+            doc->sprite().ensureCel(0, f).setPixel(f, f, primary);
+        OnionSettings o = doc->sprite().onion();
+        o.before = 3;
+        o.after = 3;
+        doc->setOnion(o);
+        view->setCurrentFrame(0);
+        const QRgb first = screen({1, 1}); // quadro 1 depois: azul
+        QVERIFY2(qBlue(first) > qRed(first), qPrintable(QColor(first).name()));
+        view->setCurrentFrame(2);
+        const QRgb last = screen({1, 1}); // quadro 1 antes: vermelho
+        QVERIFY2(qRed(last) > qBlue(last), qPrintable(QColor(last).name()));
+        QCOMPARE(doc->sprite().cel(0, 2).pixel(1, 1), 0u); // nada mudou no documento
+    }
+
+    void onionFollowsEditsInOtherFrame()
+    {
+        useFrames(2);
+        view->setCurrentFrame(1);
+        const QRgb before = screen({5, 5});
+        {
+            StrokeSession s(*doc, 0, 0, primary, StrokeSession::Mode::Paint);
+            s.addPoint({5, 5});
+            QVERIFY(s.finish());
+        }
+        const QRgb after = screen({5, 5});
+        QVERIFY2(after != before, qPrintable(QColor(after).name()));
+        QVERIFY(qRed(after) > qBlue(after));
+    }
+
+    void deletingCurrentFrameClamps()
+    {
+        useFrames(2);
+        view->setCurrentFrame(1);
+        QVERIFY(deleteFrame(*doc, 1));
+        QCOMPARE(view->currentFrame(), 0);
+        view->grab();
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({4, 4}));
+        QCOMPARE(px(4, 4), primary);
+    }
+
+    void frameOpCommitsFloating()
+    {
+        liftAndMoveTo55();
+        QVERIFY(view->hasFloating());
+        QCOMPARE(addFrame(*doc, 0, false), 1);
+        QVERIFY(!view->hasFloating());
+        QCOMPARE(px(5, 5), primary);
+        QCOMPARE(doc->undoStack().count(), 3); // Pintar, Mover, Novo quadro
+        QCOMPARE(doc->undoStack().text(2), QStringLiteral("Novo quadro"));
+    }
+
+    void enterWithFloatingIsCanvasOnly()
+    {
+        int fired = 0;
+        QShortcut shortcut(QKeySequence(Qt::Key_Return), view.get());
+        connect(&shortcut, &QShortcut::activated, this, [&] { ++fired; });
+        view->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(view.get()));
+        liftAndMoveTo55();
+        QVERIFY(view->hasFloating());
+        QTest::keyClick(view.get(), Qt::Key_Return);
+        QVERIFY(!view->hasFloating());
+        QCOMPARE(fired, 0);
+        QTest::keyClick(view.get(), Qt::Key_Return);
+        QCOMPARE(fired, 1);
+    }
+
+    void interactionStartedOnPress()
+    {
+        QSignalSpy spy(view.get(), &CanvasView::interactionStarted);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({1, 1}));
+        QCOMPARE(spy.count(), 1);
+        drag(Qt::MiddleButton, {3, 3}, {6, 6});
+        QCOMPARE(spy.count(), 1);
     }
 };
 

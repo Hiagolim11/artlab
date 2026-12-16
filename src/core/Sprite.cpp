@@ -121,3 +121,15 @@ void Sprite::restoreLayers(std::vector<LayerData> layers)
         cels_.push_back(std::move(l.cels));
     }
 }
+
+SpriteStructure Sprite::structureSnapshot() const
+{
+    return SpriteStructure{layersSnapshot(), frames_};
+}
+
+void Sprite::restoreStructure(SpriteStructure structure)
+{
+    Q_ASSERT(!structure.frames.empty());
+    frames_ = std::move(structure.frames);
+    restoreLayers(std::move(structure.layers));
+}

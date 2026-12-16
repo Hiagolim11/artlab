@@ -3,13 +3,17 @@
 #include "CanvasView.h"
 #include "ColorSwatches.h"
 #include "Document.h"
+#include "FrameOps.h"
 #include "LayersPanel.h"
 #include "NewSprite.h"
 #include "NewSpriteDialog.h"
 #include "PalettePanel.h"
+#include "Playback.h"
+#include "PreviewPanel.h"
 #include "PxaFormat.h"
 #include "RegionOps.h"
 #include "Sprite.h"
+#include "TimelinePanel.h"
 #include "ToolOptionsPanel.h"
 
 #include <QActionGroup>
@@ -24,6 +28,7 @@
 #include <QMenuBar>
 #include <QPushButton>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QUndoStack>
@@ -88,6 +93,8 @@ MainWindow::~MainWindow()
     canvas_->setDocument(nullptr);
     palettePanel_->setDocument(nullptr);
     layersPanel_->setDocument(nullptr);
+    timelinePanel_->setDocument(nullptr);
+    previewPanel_->setDocument(nullptr);
 }
 
 void MainWindow::createActions()
@@ -135,6 +142,29 @@ void MainWindow::createActions()
     image->addSeparator();
     image->addAction(tr("Girar 90° horário"), this, [this] { rotate(true); });
     image->addAction(tr("Girar 90° anti-horário"), this, [this] { rotate(false); });
+
+    QMenu* frame = menuBar()->addMenu(tr("Quadro"));
+    frame->addAction(tr("Novo quadro"), this, [this] { newFrame(false); });
+    frame->addAction(tr("Duplicar quadro"), this, [this] { newFrame(true); });
+    frame->addAction(tr("Apagar quadro"), this, &MainWindow::deleteCurrentFrame);
+    frame->addSeparator();
+    a = frame->addAction(tr("Quadro anterior"), this, [this] { stepFrame(-1); });
+    a->setShortcut(QKeySequence(Qt::Key_Comma));
+    a = frame->addAction(tr("Próximo quadro"), this, [this] { stepFrame(1); });
+    a->setShortcut(QKeySequence(Qt::Key_Period));
+    // Enter só toca com o foco no canvas, na timeline ou na prévia: num campo de texto, Enter é do campo.
+    playAction_ = frame->addAction(tr("Tocar/Pausar"), this, [this] { setPlaying(!player_.isPlaying()); });
+    playAction_->setShortcuts({QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)});
+    playAction_->setShortcutContext(Qt::WidgetShortcut);
+    canvas_->addAction(playAction_);
+    frame->addSeparator();
+    onionAction_ = frame->addAction(tr("Onion skin"));
+    onionAction_->setCheckable(true);
+    connect(onionAction_, &QAction::triggered, this, [this](bool on) {
+        OnionSettings o = doc_->sprite().onion();
+        o.enabled = on;
+        doc_->setOnion(o);
+    });
 
     viewMenu_ = menuBar()->addMenu(tr("Ver"));
     a = viewMenu_->addAction(tr("Ajustar à janela"), canvas_, &CanvasView::zoomToFit);
@@ -211,14 +241,15 @@ void MainWindow::createToolBar()
     tools->addWidget(swatches_);
 }
 
-QDockWidget* MainWindow::addPanel(QWidget* panel, const QString& title, const char* objectName)
+QDockWidget* MainWindow::addPanel(QWidget* panel, const QString& title, const char* objectName,
+                                  Qt::DockWidgetArea area)
 {
     auto* dock = new QDockWidget(title, this);
     dock->setObjectName(QLatin1String(objectName));
     dock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable
                       | QDockWidget::DockWidgetFloatable);
     dock->setWidget(panel);
-    addDockWidget(Qt::RightDockWidgetArea, dock);
+    addDockWidget(area, dock);
     return dock;
 }
 
@@ -230,11 +261,33 @@ void MainWindow::createDocks()
     QDockWidget* palette = addPanel(palettePanel_, tr("Paleta"), "paletteDock");
     QDockWidget* layers = addPanel(layersPanel_, tr("Camadas"), "layersDock");
     QDockWidget* options = addPanel(toolOptionsPanel_, tr("Pincel"), "toolOptionsDock");
+    timelinePanel_ = new TimelinePanel(this);
+    previewPanel_ = new PreviewPanel(this);
+    QDockWidget* timeline = addPanel(timelinePanel_, tr("Quadros"), "timelineDock", Qt::BottomDockWidgetArea);
+    QDockWidget* preview = addPanel(previewPanel_, tr("Prévia"), "previewDock", Qt::BottomDockWidgetArea);
+    splitDockWidget(timeline, preview, Qt::Horizontal);
 
     QMenu* panels = viewMenu_->addMenu(tr("Painéis"));
-    panels->addAction(palette->toggleViewAction());
-    panels->addAction(layers->toggleViewAction());
-    panels->addAction(options->toggleViewAction());
+    for (QDockWidget* d : {palette, layers, options, timeline, preview})
+        panels->addAction(d->toggleViewAction());
+
+    for (const char* name : {"timelineGrid", "previewView"}) {
+        QWidget* w = findChild<QWidget*>(QLatin1String(name));
+        Q_ASSERT(w);
+        w->addAction(playAction_);
+    }
+    connect(timelinePanel_, &TimelinePanel::currentFrameChanged, this, [this](int f) {
+        canvas_->setCurrentFrame(f);
+        if (f != player_.frame()) // o aviso do próprio player não recomeça a contagem
+            player_.setFrame(f);
+        updateFrameLabel();
+    });
+    connect(timelinePanel_, &TimelinePanel::currentLayerChanged, layersPanel_, &LayersPanel::setCurrentLayer);
+    connect(layersPanel_, &LayersPanel::currentLayerChanged, timelinePanel_, &TimelinePanel::setCurrentLayer);
+    connect(timelinePanel_, &TimelinePanel::playToggled, this, &MainWindow::setPlaying);
+    connect(&player_, &AnimationPlayer::playingChanged, timelinePanel_, &TimelinePanel::setPlaying);
+    connect(&player_, &AnimationPlayer::frameChanged, timelinePanel_, &TimelinePanel::setCurrentFrame);
+    connect(canvas_, &CanvasView::interactionStarted, &player_, &AnimationPlayer::pause);
 
     palettePanel_->setCurrentColor(swatches_->primary());
     connect(swatches_, &ColorSwatches::colorsChanged, palettePanel_,
@@ -258,6 +311,10 @@ void MainWindow::createStatusBar()
     positionLabel_->setObjectName(QStringLiteral("positionLabel"));
     positionLabel_->setMinimumWidth(110);
     statusBar()->addWidget(positionLabel_);
+    frameLabel_ = new QLabel(this);
+    frameLabel_->setObjectName(QStringLiteral("frameLabel"));
+    frameLabel_->setMinimumWidth(frameLabel_->fontMetrics().horizontalAdvance(tr("Quadro %1/%2").arg(9999).arg(9999)));
+    statusBar()->addPermanentWidget(frameLabel_);
     statusBar()->addPermanentWidget(sizeLabel_);
     statusBar()->addPermanentWidget(zoomLabel_);
 
@@ -272,11 +329,23 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
     if (!doc)
         return;
     canvas_->finishInteraction();
+    player_.pause();
     std::unique_ptr<Document> old = std::move(doc_);
     doc_ = std::move(doc);
     canvas_->setDocument(doc_.get());
     palettePanel_->setDocument(doc_.get());
     layersPanel_->setDocument(doc_.get());
+    timelinePanel_->setDocument(doc_.get());
+    previewPanel_->setDocument(doc_.get());
+    player_.setDurations(frameDurations(doc_->sprite()));
+    player_.setFrame(0);
+    connect(doc_.get(), &Document::framesChanged, this, [this] {
+        player_.setDurations(frameDurations(doc_->sprite()));
+        updateFrameLabel();
+    });
+    connect(doc_.get(), &Document::onionChanged, this, &MainWindow::syncOnionAction);
+    syncOnionAction();
+    updateFrameLabel();
     toolOptionsPanel_->setSpriteSize(doc_->sprite().size());
     QUndoStack* stack = &doc_->undoStack();
     connect(stack, &QUndoStack::indexChanged, this, &MainWindow::updateUndoActions);
@@ -292,6 +361,52 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
     updateZoomLabel(canvas_->view().zoom());
     positionLabel_->clear();
     // `old` é destruído aqui, depois que a vista e as ações já o soltaram.
+}
+
+void MainWindow::updateFrameLabel()
+{
+    if (doc_)
+        frameLabel_->setText(tr("Quadro %1/%2").arg(timelinePanel_->currentFrame() + 1).arg(doc_->sprite().frameCount()));
+}
+
+void MainWindow::syncOnionAction()
+{
+    const QSignalBlocker block(onionAction_);
+    onionAction_->setChecked(doc_ && doc_->sprite().onion().enabled);
+}
+
+void MainWindow::setPlaying(bool play)
+{
+    if (play == player_.isPlaying()) {
+        timelinePanel_->setPlaying(play);
+        return;
+    }
+    if (!play) {
+        player_.pause();
+        return;
+    }
+    canvas_->finishInteraction();
+    player_.setDurations(frameDurations(doc_->sprite()));
+    player_.setFrame(timelinePanel_->currentFrame());
+    player_.play();
+}
+
+void MainWindow::stepFrame(int delta)
+{
+    const int count = doc_->sprite().frameCount();
+    timelinePanel_->setCurrentFrame(((timelinePanel_->currentFrame() + delta) % count + count) % count);
+}
+
+void MainWindow::newFrame(bool duplicate)
+{
+    const int f = addFrame(*doc_, timelinePanel_->currentFrame(), duplicate);
+    if (f >= 0)
+        timelinePanel_->setCurrentFrame(f);
+}
+
+void MainWindow::deleteCurrentFrame()
+{
+    deleteFrame(*doc_, timelinePanel_->currentFrame()); // a timeline limita o quadro atual
 }
 
 void MainWindow::updateUndoActions()

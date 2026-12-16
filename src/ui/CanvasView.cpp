@@ -116,11 +116,17 @@ void CanvasView::setDocument(Document* doc)
     frame_ = 0;
     composite_ = QImage();
     compositeDirty_ = true;
+    invalidateOnion();
     clearHover();
     if (doc_) {
         connect(doc_, &Document::pixelsChanged, this, &CanvasView::onPixelsChanged);
         connect(doc_, &Document::layersChanged, this, &CanvasView::onLayersChanged);
-        connect(doc_, &Document::layersAboutToChange, this, &CanvasView::finishInteraction);
+        connect(doc_, &Document::framesChanged, this, &CanvasView::onFramesChanged);
+        connect(doc_, &Document::onionChanged, this, [this] {
+            invalidateOnion();
+            update();
+        });
+        connect(doc_, &Document::structureAboutToChange, this, &CanvasView::finishInteraction);
         connect(doc_, &Document::selectionChanged, this, [this] { update(); });
     }
 
@@ -172,6 +178,7 @@ void CanvasView::setCurrentFrame(int f)
     commitFloating();
     frame_ = f;
     compositeDirty_ = true;
+    invalidateOnion();
     update();
 }
 
@@ -306,21 +313,59 @@ const QImage& CanvasView::composite()
     return composite_;
 }
 
+const QList<QImage>& CanvasView::onionImages()
+{
+    if (onionDirty_) {
+        onionImages_.clear();
+        onionFrames_ = onionFrames(doc_->sprite().onion(), frame_, doc_->sprite().frameCount());
+        for (const OnionFrame& of : onionFrames_)
+            onionImages_.append(onionSilhouette(compositeFrame(doc_->sprite(), of.frame), of.tint));
+        onionDirty_ = false;
+    }
+    return onionImages_;
+}
+
+void CanvasView::invalidateOnion()
+{
+    onionDirty_ = true;
+    onionFrames_.clear();
+    onionImages_.clear();
+}
+
 void CanvasView::onPixelsChanged(int /*layer*/, int frame, const QRect& rect)
 {
-    if (frame != frame_)
+    if (frame != frame_) {
+        const bool inOnion = std::any_of(onionFrames_.cbegin(), onionFrames_.cend(),
+                                         [frame](const OnionFrame& of) { return of.frame == frame; });
+        if (inOnion) {
+            invalidateOnion();
+            update(view_.pixelRectToWidget(rect).toAlignedRect().adjusted(-1, -1, 1, 1));
+        }
         return;
+    }
     // Recompõe só a área alterada; o composto inteiro só quando ainda não existe.
     if (!compositeDirty_ && !composite_.isNull())
         compositeRegion(composite_, doc_->sprite(), frame_, rect);
     update(view_.pixelRectToWidget(rect).toAlignedRect().adjusted(-1, -1, 1, 1));
 }
 
+void CanvasView::clampIndices()
+{
+    layer_ = std::clamp(layer_, 0, doc_->sprite().layerCount() - 1);
+    frame_ = std::clamp(frame_, 0, doc_->sprite().frameCount() - 1);
+    compositeDirty_ = true;
+    invalidateOnion();
+    update();
+}
+
 void CanvasView::onLayersChanged()
 {
-    compositeDirty_ = true;
-    layer_ = std::clamp(layer_, 0, doc_->sprite().layerCount() - 1);
-    update();
+    clampIndices();
+}
+
+void CanvasView::onFramesChanged()
+{
+    clampIndices();
 }
 
 bool CanvasView::showsBrushFootprint() const
@@ -354,7 +399,14 @@ void CanvasView::paintEvent(QPaintEvent* ev)
         p.fillRect(visible, checkerBrush());
 
         p.setRenderHint(QPainter::SmoothPixmapTransform, false);
-        p.drawImage(spriteRect, composite(), QRectF(QPointF(0, 0), QSizeF(sprite)));
+        const QRectF source(QPointF(0, 0), QSizeF(sprite));
+        const QList<QImage>& onion = onionImages();
+        for (qsizetype i = 0; i < onion.size(); ++i) {
+            p.setOpacity(onionFrames_.at(i).opacityPercent / 100.0);
+            p.drawImage(spriteRect, onion.at(i), source);
+        }
+        p.setOpacity(1.0);
+        p.drawImage(spriteRect, composite(), source);
 
         const QPoint first = view_.widgetToPixel(visible.topLeft());
         const QPoint last = view_.widgetToPixel(visible.bottomRight());
@@ -502,6 +554,7 @@ void CanvasView::pressAt(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifi
     if (!doc_ || (button != Qt::LeftButton && button != Qt::RightButton))
         return;
 
+    emit interactionStarted();
     const QPoint pixel = view_.widgetToPixel(pos);
     const bool primary = button == Qt::LeftButton;
     const QRgb color = primary ? primary_ : secondary_;
@@ -739,6 +792,23 @@ void CanvasView::tabletEvent(QTabletEvent* ev)
         return;
     }
     ev->accept();
+}
+
+bool CanvasView::event(QEvent* ev)
+{
+    // Enter e Esc são do canvas enquanto há conteúdo solto ou um arrasto de forma ou de seleção:
+    // o atalho da janela (tocar a animação) não age.
+    if (ev->type() == QEvent::ShortcutOverride) {
+        const auto* ke = static_cast<QKeyEvent*>(ev);
+        const int key = ke->key();
+        const bool plain = (ke->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
+        const bool busy = floating_ || drag_ == Drag::Shape || drag_ == Drag::SelectRect;
+        if (plain && busy && (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape)) {
+            ev->accept();
+            return true;
+        }
+    }
+    return QWidget::event(ev);
 }
 
 void CanvasView::keyPressEvent(QKeyEvent* ev)

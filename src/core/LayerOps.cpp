@@ -69,7 +69,7 @@ bool validLayer(const Document& doc, int layer)
 // Avisa que a estrutura vai mudar (o canvas confirma o que estiver em andamento) e tira o retrato.
 Layers beginEdit(Document& doc)
 {
-    doc.notifyLayersAboutToChange();
+    doc.notifyStructureAboutToChange();
     return doc.sprite().layersSnapshot();
 }
 
