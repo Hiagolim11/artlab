@@ -1,0 +1,6 @@
+add_library(artlab_ui STATIC
+    Placeholder.cpp
+)
+target_include_directories(artlab_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(artlab_ui PUBLIC artlab_core Qt6::Widgets)
+artlab_warnings(artlab_ui)
