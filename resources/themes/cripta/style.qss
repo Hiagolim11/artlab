@@ -100,3 +100,7 @@ QToolTip { background: @{menu}; color: @{text}; border: 2px solid @{accent}; pad
 /* Botões da barra de título dos painéis (DockTitleBar). */
 DockTitleBar QToolButton { background: transparent; border: none; padding: 0; margin: 0; }
 DockTitleBar QToolButton:hover { background: @{hi}; }
+
+/* Títulos de diálogo. */
+QLabel#heading { color: @{accent2}; font-family: @{head}; font-size: @{headSize}px; }
+QLabel#subheading { color: @{accent2}; }

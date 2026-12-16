@@ -5,6 +5,7 @@ add_library(artlab_ui STATIC
     Effects.cpp
     ThemeManager.cpp
     ThemeWidgets.cpp
+    PreferencesDialog.cpp
     ExportDialog.cpp
     SliceDialog.cpp
     ColorSwatches.cpp
