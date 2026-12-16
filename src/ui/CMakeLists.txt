@@ -5,6 +5,7 @@ add_library(artlab_ui STATIC
     LayersPanel.cpp
     NewSpriteDialog.cpp
     PalettePanel.cpp
+    PreviewPanel.cpp
     TimelinePanel.cpp
     ToolOptionsPanel.cpp
 )
