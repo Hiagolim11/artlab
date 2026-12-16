@@ -52,6 +52,10 @@ class Sprite
 {
 public:
     static constexpr int kMaxSize = 2048;
+    // Limites de projeto: operações e a abertura de arquivos recusam passar deles.
+    static constexpr int kMaxLayers = 256;
+    static constexpr int kMaxFrames = 9999;
+    static constexpr qint64 kMaxProjectPixels = qint64(1) << 28; // soma dos pixels das cels não nulas
 
     // nullptr se largura ou altura estiver fora de [1, kMaxSize].
     static std::unique_ptr<Sprite> create(int width, int height);

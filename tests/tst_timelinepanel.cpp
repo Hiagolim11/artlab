@@ -233,6 +233,18 @@ private slots:
         QCOMPARE(play->text(), QStringLiteral("Tocar"));
         QCOMPARE(spy.count(), 1);
     }
+
+    void addAtLimitKeepsCurrent()
+    {
+        while (s().frameCount() < Sprite::kMaxFrames)
+            s().addFrame(100);
+        doc->notifyFramesChanged();
+        panel->setCurrentFrame(5);
+        button("addFrameButton")->click();
+        button("duplicateFrameButton")->click();
+        QCOMPARE(panel->currentFrame(), 5);
+        QCOMPARE(s().frameCount(), Sprite::kMaxFrames);
+    }
 };
 
 QTEST_MAIN(TstTimelinePanel)

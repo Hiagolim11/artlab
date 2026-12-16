@@ -143,14 +143,13 @@ TimelinePanel::TimelinePanel(QWidget* parent)
     scroll->setFrameShape(QFrame::NoFrame);
     layout->addWidget(scroll, 1);
 
-    connect(addButton_, &QPushButton::clicked, this, [this] {
-        if (doc_)
-            select(addFrame(*doc_, frame_, false), {});
-    });
-    connect(duplicateButton_, &QPushButton::clicked, this, [this] {
-        if (doc_)
-            select(addFrame(*doc_, frame_, true), {});
-    });
+    auto add = [this](bool duplicate) {
+        const int f = doc_ ? addFrame(*doc_, frame_, duplicate) : -1;
+        if (f >= 0) // −1: limite de quadros, nada mudou
+            select(f, {});
+    };
+    connect(addButton_, &QPushButton::clicked, this, [add] { add(false); });
+    connect(duplicateButton_, &QPushButton::clicked, this, [add] { add(true); });
     connect(deleteButton_, &QPushButton::clicked, this, [this] {
         if (doc_ && deleteFrame(*doc_, frame_))
             select(std::min(frame_, frameCount() - 1), {});

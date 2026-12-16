@@ -81,7 +81,7 @@ void push(Document& doc, SpriteStructure before, SpriteStructure after, const QS
 
 int addFrame(Document& doc, int after, bool duplicate)
 {
-    if (!validFrame(doc, after))
+    if (!validFrame(doc, after) || doc.sprite().frameCount() >= Sprite::kMaxFrames)
         return -1;
     SpriteStructure before = beginEdit(doc);
     SpriteStructure next = before;

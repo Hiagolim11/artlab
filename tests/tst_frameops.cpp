@@ -164,6 +164,16 @@ private slots:
         QCOMPARE(spy.count(), 1);
         QCOMPARE(steps(), 0);
     }
+
+    void addFrameStopsAtLimit()
+    {
+        while (doc->sprite().frameCount() < Sprite::kMaxFrames)
+            doc->sprite().addFrame(100);
+        QCOMPARE(addFrame(*doc, 0, false), -1);
+        QCOMPARE(addFrame(*doc, 5, true), -1);
+        QCOMPARE(doc->undoStack().count(), 0);
+        QCOMPARE(doc->sprite().frameCount(), Sprite::kMaxFrames);
+    }
 };
 
 QTEST_MAIN(TstFrameOps)

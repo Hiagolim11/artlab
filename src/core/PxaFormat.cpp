@@ -3,6 +3,7 @@
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QFile>
+#include <QImageWriter>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -10,6 +11,13 @@
 
 #include <miniz.h>
 
+#include <algorithm>
+#include <atomic>
+#include <thread>
+#include <vector>
+
+#include "FrameOps.h"
+#include "PaletteOps.h"
 #include "Sprite.h"
 
 namespace {
@@ -55,12 +63,37 @@ bool hexToColor(const QString& hex, QRgb* out)
     return true;
 }
 
+// Roda body(i) para i em [0, n) em várias threads (QImage e os codecs PNG do Qt são reentrantes).
+template <class F>
+void parallelFor(int n, F body)
+{
+    const int threads = std::clamp(int(std::thread::hardware_concurrency()), 1, 8);
+    if (n < 16 || threads == 1) {
+        for (int i = 0; i < n; ++i)
+            body(i);
+        return;
+    }
+    std::atomic<int> next{0};
+    auto worker = [&] {
+        for (int i = next++; i < n; i = next++)
+            body(i);
+    };
+    std::vector<std::thread> pool;
+    for (int t = 1; t < std::min(threads, n); ++t)
+        pool.emplace_back(worker);
+    worker();
+    for (std::thread& t : pool)
+        t.join();
+}
+
 QByteArray encodePng(const QImage& image)
 {
     QByteArray bytes;
     QBuffer buffer(&bytes);
     buffer.open(QIODevice::WriteOnly);
-    if (!image.save(&buffer, "PNG"))
+    QImageWriter writer(&buffer, "png");
+    writer.setCompression(23); // zlib rápido: pixel art comprime bem mesmo assim
+    if (!writer.write(image))
         return {};
     return bytes;
 }
@@ -136,16 +169,21 @@ bool savePxa(const Sprite& sprite, const QString& path, QString* error)
 
     const QByteArray json = QJsonDocument(projectJson(sprite)).toJson(QJsonDocument::Indented);
     bool ok = mz_zip_writer_add_mem(&zip, "project.json", json.constData(), size_t(json.size()), MZ_BEST_SPEED);
-    for (int l = 0; ok && l < sprite.layerCount(); ++l) {
-        for (int f = 0; ok && f < sprite.frameCount(); ++f) {
-            const QImage& cel = sprite.cel(l, f);
-            if (cel.isNull())
-                continue;
-            const QByteArray png = encodePng(cel);
-            ok = !png.isEmpty()
-                 && mz_zip_writer_add_mem(&zip, celPath(l, f).toUtf8().constData(), png.constData(),
-                                          size_t(png.size()), MZ_NO_COMPRESSION);
-        }
+    // As cels são codificadas em paralelo e entram no zip na ordem de sempre.
+    std::vector<std::pair<int, int>> cels;
+    for (int l = 0; l < sprite.layerCount(); ++l)
+        for (int f = 0; f < sprite.frameCount(); ++f)
+            if (!sprite.cel(l, f).isNull())
+                cels.emplace_back(l, f);
+    std::vector<QByteArray> pngs(cels.size());
+    parallelFor(int(cels.size()), [&](int i) {
+        pngs[size_t(i)] = encodePng(sprite.cel(cels[size_t(i)].first, cels[size_t(i)].second));
+    });
+    for (size_t i = 0; ok && i < cels.size(); ++i) {
+        const QByteArray& png = pngs[i];
+        ok = !png.isEmpty()
+             && mz_zip_writer_add_mem(&zip, celPath(cels[i].first, cels[i].second).toUtf8().constData(),
+                                      png.constData(), size_t(png.size()), MZ_NO_COMPRESSION);
     }
     void* buffer = nullptr;
     size_t size = 0;
@@ -214,6 +252,18 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error)
     const QJsonArray frames = root.value("frames").toArray();
     if (layers.isEmpty() || frames.isEmpty())
         return fail();
+    if (layers.size() > Sprite::kMaxLayers || frames.size() > Sprite::kMaxFrames) {
+        setError(error, tr("O projeto passa do limite de %1 camadas e %2 quadros.")
+                            .arg(Sprite::kMaxLayers)
+                            .arg(Sprite::kMaxFrames));
+        return nullptr;
+    }
+    // Checado antes de decodificar qualquer PNG: um arquivo pequeno não pode pedir memória demais.
+    const QJsonArray celList = root.value("cels").toArray();
+    if (qint64(celList.size()) * sprite->width() * sprite->height() > Sprite::kMaxProjectPixels) {
+        setError(error, tr("O projeto é grande demais para abrir."));
+        return nullptr;
+    }
     for (int i = 0; i < layers.size(); ++i) {
         const QJsonObject o = layers.at(i).toObject();
         const int index = i == 0 ? 0 : sprite->addLayer(QString());
@@ -224,7 +274,7 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error)
         info.opacityPercent = qBound(0, o.value("opacity").toInt(100), 100);
     }
     for (int i = 0; i < frames.size(); ++i) {
-        const int duration = qMax(1, frames.at(i).toObject().value("duration").toInt(100));
+        const int duration = qBound(kMinFrameMs, frames.at(i).toObject().value("duration").toInt(100), kMaxFrameMs);
         if (i == 0)
             sprite->frame(0).durationMs = duration;
         else
@@ -232,7 +282,10 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error)
     }
 
     QList<QRgb> colors;
-    for (const QJsonValue& v : root.value("palette").toArray()) {
+    const QJsonArray paletteList = root.value("palette").toArray();
+    if (paletteList.size() > kMaxPaletteColors)
+        return fail();
+    for (const QJsonValue& v : paletteList) {
         QRgb c = 0;
         if (!hexToColor(v.toString(), &c))
             return fail();
@@ -244,23 +297,37 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error)
         const QJsonObject o = root.value("onion").toObject();
         OnionSettings& onion = sprite->onion();
         onion.enabled = o.value("enabled").toBool(true);
-        onion.before = qMax(0, o.value("before").toInt(1));
-        onion.after = qMax(0, o.value("after").toInt(1));
+        onion.before = qBound(0, o.value("before").toInt(1), 10);
+        onion.after = qBound(0, o.value("after").toInt(1), 10);
         onion.opacityPercent = qBound(0, o.value("opacity").toInt(30), 100);
     }
 
-    for (const QJsonValue& v : root.value("cels").toArray()) {
-        const QJsonObject o = v.toObject();
-        const int layer = o.value("layer").toInt(-1);
-        const int frame = o.value("frame").toInt(-1);
-        if (layer < 0 || layer >= sprite->layerCount() || frame < 0 || frame >= sprite->frameCount())
-            return fail();
+    // Extrai os PNGs em ordem (o leitor do zip é de uma thread só) e decodifica em paralelo.
+    struct CelData
+    {
+        int layer;
+        int frame;
         QByteArray png;
-        if (!extract(&zip, o.value("file").toString(), &png))
+        QImage image;
+    };
+    std::vector<CelData> cels;
+    cels.reserve(size_t(celList.size()));
+    for (const QJsonValue& v : celList) {
+        const QJsonObject o = v.toObject();
+        CelData cel{o.value("layer").toInt(-1), o.value("frame").toInt(-1), {}, {}};
+        if (cel.layer < 0 || cel.layer >= sprite->layerCount() || cel.frame < 0 || cel.frame >= sprite->frameCount())
             return fail();
-        const QImage image = QImage::fromData(png, "PNG");
-        if (image.isNull() || !sprite->setCel(layer, frame, image))
+        if (!extract(&zip, o.value("file").toString(), &cel.png))
             return fail();
+        cels.push_back(std::move(cel));
     }
+    parallelFor(int(cels.size()), [&](int i) {
+        CelData& cel = cels[size_t(i)];
+        cel.image = QImage::fromData(cel.png, "PNG");
+        cel.png.clear();
+    });
+    for (CelData& cel : cels)
+        if (cel.image.isNull() || !sprite->setCel(cel.layer, cel.frame, std::move(cel.image)))
+            return fail();
     return sprite;
 }

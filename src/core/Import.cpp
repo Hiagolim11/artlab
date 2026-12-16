@@ -12,8 +12,6 @@
 
 namespace {
 
-constexpr int kMaxImportFrames = 9999;
-
 QString tr(const char* text)
 {
     return QCoreApplication::translate("Import", text);
@@ -64,8 +62,8 @@ bool fullyTransparent(const QImage& image)
 // Sprite de 1 camada com uma cel por imagem (todas do mesmo tamanho).
 std::unique_ptr<Sprite> spriteFromFrames(const QList<QImage>& frames, QString* error)
 {
-    if (frames.size() > kMaxImportFrames) {
-        setError(error, tr("Mais de %1 quadros.").arg(kMaxImportFrames));
+    if (frames.size() > Sprite::kMaxFrames) {
+        setError(error, tr("Mais de %1 quadros.").arg(Sprite::kMaxFrames));
         return nullptr;
     }
     auto sprite = Sprite::create(frames.first().width(), frames.first().height());
@@ -139,8 +137,8 @@ std::unique_ptr<Sprite> importPngSequence(QStringList paths, QString* error)
         setError(error, tr("Nenhuma imagem escolhida."));
         return nullptr;
     }
-    if (paths.size() > kMaxImportFrames) {
-        setError(error, tr("Mais de %1 quadros.").arg(kMaxImportFrames));
+    if (paths.size() > Sprite::kMaxFrames) {
+        setError(error, tr("Mais de %1 quadros.").arg(Sprite::kMaxFrames));
         return nullptr;
     }
     std::sort(paths.begin(), paths.end(),
