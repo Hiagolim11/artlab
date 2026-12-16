@@ -12,3 +12,5 @@ endfunction()
 
 artlab_add_test(smoke)
 artlab_add_test(sprite)
+artlab_add_test(line)
+artlab_add_test(composite)
