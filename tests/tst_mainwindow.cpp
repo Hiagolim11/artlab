@@ -1,16 +1,28 @@
 #include <QtTest>
 
+#include <QClipboard>
+#include <QDockWidget>
 #include <QLabel>
+#include <QListWidget>
 #include <QMenuBar>
+#include <QPushButton>
+#include <QSettings>
+#include <QSpinBox>
 #include <QTemporaryDir>
+#include <QToolBar>
 
 #include "CanvasView.h"
 #include "ColorSwatches.h"
 #include "Document.h"
+#include "LayerOps.h"
+#include "LayersPanel.h"
 #include "MainWindow.h"
 #include "NewSprite.h"
+#include "PalettePanel.h"
+#include "PxaFormat.h"
 #include "Sprite.h"
 #include "StrokeSession.h"
+#include "ToolOptionsPanel.h"
 
 namespace {
 void paint(Document& doc, QPoint from, QPoint to, QRgb color = qRgba(255, 0, 0, 255))
@@ -26,6 +38,41 @@ QAction* findAction(QWidget* w, const QString& text)
         if (a->text() == text)
             return a;
     return nullptr;
+}
+
+QAction* undoAction(QWidget* w)
+{
+    for (QAction* a : w->findChildren<QAction*>())
+        if (a->text() == QStringLiteral("Desfazer") || a->text().startsWith(QStringLiteral("Desfazer ")))
+            return a;
+    return nullptr;
+}
+
+QPoint at(MainWindow& w, QPoint pixel)
+{
+    return w.canvas()->view().pixelRectToWidget(QRect(pixel, QSize(1, 1))).center().toPoint();
+}
+
+// Mostra a janela com o canvas em foco.
+bool showActive(MainWindow& w)
+{
+    w.show();
+    w.activateWindow();
+    if (!QTest::qWaitForWindowActive(&w))
+        return false;
+    w.canvas()->setFocus();
+    return true;
+}
+
+// Pinta (1,1), seleciona só esse pixel e o arrasta com a ferramenta Mover até (4,4).
+void floatPixelTo44(MainWindow& w)
+{
+    paint(*w.document(), {1, 1}, {1, 1});
+    w.document()->setSelection(QRect(1, 1, 1, 1));
+    w.canvas()->setTool(Tool::Move);
+    QTest::mousePress(w.canvas(), Qt::LeftButton, {}, at(w, {1, 1}));
+    QTest::mouseMove(w.canvas(), at(w, {4, 4}));
+    QTest::mouseRelease(w.canvas(), Qt::LeftButton, {}, at(w, {4, 4}));
 }
 } // namespace
 
@@ -52,6 +99,17 @@ class TstMainWindow : public QObject
     }
 
 private slots:
+    void initTestCase()
+    {
+        QCoreApplication::setOrganizationName(QStringLiteral("ArtLab-teste"));
+        QCoreApplication::setApplicationName(QStringLiteral("ArtLab-teste"));
+    }
+    void init()
+    {
+        QSettings settings;
+        settings.remove(QStringLiteral("janela"));
+    }
+
     void startsWithBlank32()
     {
         MainWindow w;
@@ -69,10 +127,19 @@ private slots:
         QStringList titles;
         for (QAction* a : w.menuBar()->actions())
             titles << a->text();
-        QCOMPARE(titles, (QStringList{"Arquivo", "Editar", "Ver"}));
+        QCOMPARE(titles, (QStringList{"Arquivo", "Editar", "Imagem", "Ver"}));
         for (const char* t : {"Novo…", "Abrir…", "Salvar", "Salvar como…", "Sair", "Ajustar à janela", "100%",
-                              "Grade de pixel", "Lápis", "Borracha"})
+                              "Grade de pixel", "Lápis", "Borracha", "Balde", "Linha", "Retângulo", "Elipse",
+                              "Seleção", "Mover", "Conta-gotas", "Desfazer", "Refazer", "Recortar", "Copiar",
+                              "Colar", "Apagar", "Selecionar tudo", "Desmarcar", "Espelhar horizontal",
+                              "Espelhar vertical", "Girar 90° horário", "Girar 90° anti-horário", "Desligada", "8×8",
+                              "16×16", "32×32", "64×64"})
             QVERIFY2(findAction(&w, QString::fromUtf8(t)), t);
+        QStringList view;
+        for (QAction* a : w.menuBar()->actions().last()->menu()->actions())
+            if (!a->isSeparator())
+                view << a->text();
+        QCOMPARE(view, (QStringList{"Ajustar à janela", "100%", "Grade de pixel", "Grade personalizada", "Painéis"}));
     }
 
     void titleShowsModified()
@@ -248,6 +315,274 @@ private slots:
         QCOMPARE(shortcuts("Lápis"), KS{QKeySequence(Qt::Key_B)});
         QCOMPARE(shortcuts("Borracha"), KS{QKeySequence(Qt::Key_E)});
         QCOMPARE(shortcuts("Trocar cores"), KS{QKeySequence(Qt::Key_X)});
+        QCOMPARE(shortcuts("Balde"), KS{QKeySequence(Qt::Key_G)});
+        QCOMPARE(shortcuts("Linha"), KS{QKeySequence(Qt::Key_L)});
+        QCOMPARE(shortcuts("Retângulo"), KS{QKeySequence(Qt::Key_U)});
+        QCOMPARE(shortcuts("Elipse"), KS{QKeySequence(Qt::SHIFT | Qt::Key_U)});
+        QCOMPARE(shortcuts("Seleção"), KS{QKeySequence(Qt::Key_M)});
+        QCOMPARE(shortcuts("Mover"), KS{QKeySequence(Qt::Key_V)});
+        QCOMPARE(shortcuts("Conta-gotas"), KS{QKeySequence(Qt::Key_I)});
+        QCOMPARE(shortcuts("Recortar"), KS{QKeySequence(Qt::CTRL | Qt::Key_X)});
+        QCOMPARE(shortcuts("Copiar"), KS{QKeySequence(Qt::CTRL | Qt::Key_C)});
+        QCOMPARE(shortcuts("Colar"), KS{QKeySequence(Qt::CTRL | Qt::Key_V)});
+        QCOMPARE(shortcuts("Apagar"), KS{QKeySequence(Qt::Key_Delete)});
+        QCOMPARE(shortcuts("Selecionar tudo"), KS{QKeySequence(Qt::CTRL | Qt::Key_A)});
+        QCOMPARE(shortcuts("Desmarcar"), KS{QKeySequence(Qt::CTRL | Qt::Key_D)});
+        QCOMPARE(shortcuts("Espelhar horizontal"), KS{QKeySequence(Qt::SHIFT | Qt::Key_H)});
+        QCOMPARE(shortcuts("Espelhar vertical"), KS{QKeySequence(Qt::SHIFT | Qt::Key_V)});
+    }
+
+    void toolActionsDriveCanvasAndFollowIt()
+    {
+        MainWindow w;
+        QVERIFY(showActive(w));
+        QTest::keyClick(&w, Qt::Key_G);
+        QCOMPARE(w.canvas()->tool(), Tool::Bucket);
+        QTest::keyClick(&w, Qt::Key_U, Qt::ShiftModifier);
+        QCOMPARE(w.canvas()->tool(), Tool::Ellipse);
+        QTest::keyClick(&w, Qt::Key_I);
+        QCOMPARE(w.canvas()->tool(), Tool::Eyedropper);
+        QImage img(2, 2, QImage::Format_ARGB32);
+        img.fill(qRgba(255, 0, 0, 255));
+        w.canvas()->pasteImage(img);
+        QCOMPARE(w.canvas()->tool(), Tool::Move);
+        QVERIFY(findAction(&w, QStringLiteral("Mover"))->isChecked());
+    }
+
+    void docksAndToolbarExist()
+    {
+        MainWindow w;
+        const std::pair<const char*, const char*> docks[] = {
+            {"paletteDock", "Paleta"}, {"layersDock", "Camadas"}, {"toolOptionsDock", "Pincel"}};
+        for (const auto& [name, title] : docks) {
+            auto* dock = w.findChild<QDockWidget*>(QLatin1String(name));
+            QVERIFY2(dock, name);
+            QCOMPARE(dock->windowTitle(), QString::fromUtf8(title));
+            QCOMPARE(w.dockWidgetArea(dock), Qt::RightDockWidgetArea);
+            QVERIFY(dock->features().testFlags(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable
+                                               | QDockWidget::DockWidgetFloatable));
+            QVERIFY(findAction(&w, QString::fromUtf8(title)));
+        }
+        auto* tools = w.findChild<QToolBar*>(QStringLiteral("toolsToolBar"));
+        QVERIFY(tools);
+        QCOMPARE(w.toolBarArea(tools), Qt::LeftToolBarArea);
+        QCOMPARE(tools->windowTitle(), QStringLiteral("Ferramentas"));
+        QVERIFY(w.palettePanel() && w.layersPanel() && w.toolOptionsPanel());
+    }
+
+    void layoutPersistsBetweenSessions()
+    {
+        {
+            MainWindow w;
+            hook(w, QMessageBox::Discard);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            w.findChild<QDockWidget*>(QStringLiteral("layersDock"))->hide();
+            QVERIFY(w.close());
+        }
+        MainWindow w2;
+        w2.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w2));
+        QVERIFY(w2.findChild<QDockWidget*>(QStringLiteral("layersDock"))->isHidden());
+        QVERIFY(!w2.findChild<QDockWidget*>(QStringLiteral("paletteDock"))->isHidden());
+    }
+
+    void copyPasteRoundTrip()
+    {
+        MainWindow w;
+        QVERIFY(showActive(w));
+        paint(*w.document(), {1, 1}, {1, 1});
+        findAction(&w, QStringLiteral("Selecionar tudo"))->trigger();
+        QCOMPARE(w.document()->selection(), QRect(0, 0, 32, 32));
+        findAction(&w, QStringLiteral("Copiar"))->trigger();
+        QCOMPARE(QGuiApplication::clipboard()->image().size(), QSize(32, 32));
+        findAction(&w, QStringLiteral("Desmarcar"))->trigger();
+        QVERIFY(w.document()->selection().isEmpty());
+        findAction(&w, QStringLiteral("Apagar"))->trigger(); // sem seleção: a camada inteira
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(1, 1), 0u);
+        findAction(&w, QStringLiteral("Colar"))->trigger();
+        QVERIFY(w.canvas()->hasFloating());
+        QTest::keyClick(w.canvas(), Qt::Key_Return);
+        QVERIFY(!w.canvas()->hasFloating());
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(1, 1), qRgba(255, 0, 0, 255));
+        QCOMPARE(w.document()->undoStack().count(), 3);
+        QCOMPARE(w.document()->undoStack().text(2), QStringLiteral("Colar"));
+    }
+
+    void cutPutsImageOnClipboard()
+    {
+        MainWindow w;
+        paint(*w.document(), {2, 2}, {2, 2});
+        w.document()->setSelection(QRect(2, 2, 3, 3));
+        findAction(&w, QStringLiteral("Recortar"))->trigger();
+        QCOMPARE(QGuiApplication::clipboard()->image().size(), QSize(3, 3));
+        QCOMPARE(QGuiApplication::clipboard()->image().pixel(0, 0), qRgba(255, 0, 0, 255));
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(2, 2), 0u);
+        QCOMPARE(w.document()->undoStack().text(1), QStringLiteral("Recortar"));
+    }
+
+    void undoWhileFloatingCancelsIt()
+    {
+        MainWindow w;
+        QVERIFY(showActive(w));
+        floatPixelTo44(w);
+        QVERIFY(w.canvas()->hasFloating());
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(4, 4), qRgba(255, 0, 0, 255));
+        undoAction(&w)->trigger();
+        QVERIFY(!w.canvas()->hasFloating());
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(1, 1), qRgba(255, 0, 0, 255));
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(4, 4), 0u);
+        QCOMPARE(w.document()->undoStack().count(), 1);
+        QCOMPARE(w.document()->undoStack().index(), 1);
+    }
+
+    void undoEnabledWhileFloating()
+    {
+        MainWindow w;
+        QAction* undo = undoAction(&w);
+        QVERIFY(undo && !undo->isEnabled());
+        QImage img(2, 2, QImage::Format_ARGB32);
+        img.fill(qRgba(0, 255, 0, 255));
+        w.canvas()->pasteImage(img);
+        QVERIFY(undo->isEnabled());
+        undo->trigger();
+        QVERIFY(!w.canvas()->hasFloating());
+        QVERIFY(!undo->isEnabled());
+        QCOMPARE(w.document()->undoStack().count(), 0);
+    }
+
+    void undoMidStrokeFinishesThenUndoes()
+    {
+        // Ctrl+Z no meio de um traço: o traço termina (vira um passo) e é esse passo que se desfaz.
+        MainWindow w;
+        QVERIFY(showActive(w));
+        paint(*w.document(), {1, 1}, {1, 1});
+        QTest::mousePress(w.canvas(), Qt::LeftButton, {}, at(w, {6, 6}));
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(6, 6), qRgba(0xf2, 0xa4, 0x3c, 255));
+        undoAction(&w)->trigger();
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(6, 6), 0u);
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(1, 1), qRgba(255, 0, 0, 255));
+        QCOMPARE(w.document()->undoStack().count(), 2);
+        QCOMPARE(w.document()->undoStack().index(), 1);
+        QTest::mouseMove(w.canvas(), at(w, {8, 6}));
+        QTest::mouseRelease(w.canvas(), Qt::LeftButton, {}, at(w, {8, 6}));
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(8, 6), 0u);
+    }
+
+    void undoRedoTextsFollowStack()
+    {
+        MainWindow w;
+        paint(*w.document(), {1, 1}, {1, 1});
+        QCOMPARE(undoAction(&w)->text(), QStringLiteral("Desfazer Pintar"));
+        undoAction(&w)->trigger();
+        QAction* redo = findAction(&w, QStringLiteral("Refazer Pintar"));
+        QVERIFY(redo && redo->isEnabled());
+        redo->trigger();
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(1, 1), qRgba(255, 0, 0, 255));
+    }
+
+    void saveCommitsFloating()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Cancel);
+        QVERIFY(showActive(w));
+        floatPixelTo44(w);
+        const QString path = tmp.filePath(QStringLiteral("solto.pxa"));
+        QVERIFY(w.saveTo(path));
+        QVERIFY(!w.canvas()->hasFloating());
+        QVERIFY(!w.isWindowModified());
+        auto sprite = loadPxa(path, nullptr);
+        QVERIFY(sprite);
+        QCOMPARE(sprite->cel(0, 0).pixel(4, 4), qRgba(255, 0, 0, 255));
+        QCOMPARE(sprite->cel(0, 0).pixel(1, 1), 0u);
+    }
+
+    void closeCommitsFloatingAndAsks()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Cancel);
+        QVERIFY(showActive(w));
+        QImage img(1, 1, QImage::Format_ARGB32);
+        img.fill(qRgba(0, 255, 0, 255));
+        w.canvas()->pasteImage(img);
+        QVERIFY(!w.close());
+        QCOMPARE(asked, 1);
+        QVERIFY(!w.canvas()->hasFloating());
+    }
+
+    void eyedropperAndPaletteSetSwatches()
+    {
+        MainWindow w;
+        w.show(); // clicar em botões de painel precisa do layout montado
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const QRgb R = qRgba(255, 0, 0, 255), B = qRgba(0, 0, 255, 255);
+        emit w.canvas()->colorPicked(B, false);
+        QCOMPARE(w.swatches()->secondary(), B);
+        emit w.palettePanel()->colorClicked(R, true);
+        QCOMPARE(w.swatches()->primary(), R);
+        // A primária é a cor que "Adicionar" acrescenta à paleta.
+        QTest::mouseClick(w.palettePanel()->findChild<QPushButton*>(QStringLiteral("addColorButton")),
+                          Qt::LeftButton);
+        QCOMPARE(w.document()->sprite().palette().colors().last(), R);
+    }
+
+    void layerPanelDrivesCanvas()
+    {
+        MainWindow w;
+        w.show(); // clicar em botões de painel precisa do layout montado
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTest::mouseClick(w.layersPanel()->findChild<QPushButton*>(QStringLiteral("addLayerButton")),
+                          Qt::LeftButton);
+        QCOMPARE(w.document()->sprite().layerCount(), 2);
+        QCOMPARE(w.canvas()->currentLayer(), 1);
+        undoAction(&w)->trigger();
+        QCOMPARE(w.canvas()->currentLayer(), 0);
+    }
+
+    void flipActionMirrorsLayer()
+    {
+        MainWindow w;
+        paint(*w.document(), {0, 0}, {0, 0});
+        findAction(&w, QStringLiteral("Espelhar horizontal"))->trigger();
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(31, 0), qRgba(255, 0, 0, 255));
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(0, 0), 0u);
+        QCOMPARE(w.document()->undoStack().count(), 2);
+        findAction(&w, QStringLiteral("Girar 90° horário"))->trigger();
+        QCOMPARE(w.document()->undoStack().count(), 3);
+    }
+
+    void customGridMenu()
+    {
+        MainWindow w;
+        findAction(&w, QStringLiteral("16×16"))->trigger();
+        QCOMPARE(w.canvas()->customGrid(), 16);
+        QVERIFY(findAction(&w, QStringLiteral("16×16"))->isChecked());
+        findAction(&w, QStringLiteral("Desligada"))->trigger();
+        QCOMPARE(w.canvas()->customGrid(), 0);
+    }
+
+    void brushPanelDrivesCanvas()
+    {
+        MainWindow w;
+        w.toolOptionsPanel()->findChild<QSpinBox*>(QStringLiteral("sizeSpin"))->setValue(4);
+        QCOMPARE(w.canvas()->toolOptions().brush.size, 4);
+    }
+
+    void newDocumentReachesPanels()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTest::mouseClick(w.layersPanel()->findChild<QPushButton*>(QStringLiteral("addLayerButton")),
+                          Qt::LeftButton);
+        QVERIFY(w.newSprite(NewSpriteOptions{16, 8, std::nullopt}));
+        QCOMPARE(w.layersPanel()->currentLayer(), 0);
+        QCOMPARE(w.canvas()->currentLayer(), 0);
+        QCOMPARE(w.layersPanel()->findChild<QListWidget*>(QStringLiteral("layerList"))->count(), 1);
+        QVERIFY(w.palettePanel()->cellRect(0).isValid());
+        QCOMPARE(w.canvas()->toolOptions().symmetry.axisX2, 16);
+        QCOMPARE(w.canvas()->toolOptions().symmetry.axisY2, 8);
     }
 
     void canvasHasFocusOnStart()
@@ -314,7 +649,15 @@ private slots:
         Document& doc = *w.document();
         paint(doc, {2, 2}, {29, 29}, qRgba(0xf2, 0xa4, 0x3c, 255));
         paint(doc, {2, 29}, {29, 2}, qRgba(0x8b, 0x1e, 0x2d, 255));
-        paint(doc, {2, 16}, {29, 16}, qRgba(0x5c, 0xc8, 0xff, 200));
+        QTest::mouseClick(w.layersPanel()->findChild<QPushButton*>(QStringLiteral("addLayerButton")),
+                          Qt::LeftButton);
+        {
+            StrokeSession s(doc, 1, 0, qRgba(0x5c, 0xc8, 0xff, 200), StrokeSession::Mode::Paint);
+            s.addPoint({2, 16});
+            s.addPoint({29, 16});
+        }
+        doc.setSelection(QRect(8, 8, 16, 12));
+        w.canvas()->setCustomGrid(8);
         w.canvas()->zoomToFit();
         QVERIFY(w.grab().save(out));
     }

@@ -3,19 +3,27 @@
 #include "CanvasView.h"
 #include "ColorSwatches.h"
 #include "Document.h"
+#include "LayersPanel.h"
 #include "NewSprite.h"
 #include "NewSpriteDialog.h"
+#include "PalettePanel.h"
 #include "PxaFormat.h"
+#include "RegionOps.h"
 #include "Sprite.h"
+#include "ToolOptionsPanel.h"
 
 #include <QActionGroup>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QDir>
+#include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QLabel>
 #include <QMenuBar>
 #include <QPushButton>
+#include <QSettings>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QUndoStack>
@@ -25,6 +33,9 @@ QString fileFilter()
 {
     return MainWindow::tr("Projeto ArtLab (*.pxa)");
 }
+
+const QString kGeometryKey = QStringLiteral("janela/geometria");
+const QString kStateKey = QStringLiteral("janela/estado");
 } // namespace
 
 MainWindow::MainWindow(QWidget* parent)
@@ -50,18 +61,33 @@ MainWindow::MainWindow(QWidget* parent)
     swatches_ = new ColorSwatches(this);
     canvas_->setColors(swatches_->primary(), swatches_->secondary());
     connect(swatches_, &ColorSwatches::colorsChanged, canvas_, &CanvasView::setColors);
+    connect(canvas_, &CanvasView::colorPicked, swatches_, [this](QRgb c, bool primary) {
+        primary ? swatches_->setPrimary(c) : swatches_->setSecondary(c);
+    });
 
     createActions();
+    createToolBar();
+    createDocks();
     createStatusBar();
     resize(1280, 800);
+    setDockNestingEnabled(true);
 
     setDocument(std::make_unique<Document>(createSprite(NewSpriteOptions{})));
+
+    // Layout da sessão anterior (docks, barra de ferramentas e janela).
+    QSettings settings;
+    if (settings.contains(kGeometryKey))
+        restoreGeometry(settings.value(kGeometryKey).toByteArray());
+    if (settings.contains(kStateKey))
+        restoreState(settings.value(kStateKey).toByteArray());
 }
 
 MainWindow::~MainWindow()
 {
-    // A vista solta o documento antes de ele ser destruído.
+    // Vista e painéis soltam o documento antes de ele ser destruído.
     canvas_->setDocument(nullptr);
+    palettePanel_->setDocument(nullptr);
+    layersPanel_->setDocument(nullptr);
 }
 
 void MainWindow::createActions()
@@ -81,44 +107,145 @@ void MainWindow::createActions()
     a = file->addAction(tr("Sair"), this, &QWidget::close);
     a->setShortcut(QKeySequence::Quit);
 
-    editMenu_ = menuBar()->addMenu(tr("Editar"));
+    QMenu* edit = menuBar()->addMenu(tr("Editar"));
+    undoAction_ = edit->addAction(tr("Desfazer"), this, &MainWindow::undo);
+    undoAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Z));
+    redoAction_ = edit->addAction(tr("Refazer"), this, &MainWindow::redo);
+    redoAction_->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Y), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)});
+    edit->addSeparator();
+    a = edit->addAction(tr("Recortar"), this, &MainWindow::cut);
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_X));
+    a = edit->addAction(tr("Copiar"), this, &MainWindow::copy);
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_C));
+    a = edit->addAction(tr("Colar"), this, &MainWindow::paste);
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_V));
+    a = edit->addAction(tr("Apagar"), this, &MainWindow::deleteSelection);
+    a->setShortcut(QKeySequence(Qt::Key_Delete));
+    edit->addSeparator();
+    a = edit->addAction(tr("Selecionar tudo"), this, &MainWindow::selectAll);
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_A));
+    a = edit->addAction(tr("Desmarcar"), this, &MainWindow::deselect);
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
 
-    QMenu* view = menuBar()->addMenu(tr("Ver"));
-    a = view->addAction(tr("Ajustar à janela"), canvas_, &CanvasView::zoomToFit);
+    QMenu* image = menuBar()->addMenu(tr("Imagem"));
+    a = image->addAction(tr("Espelhar horizontal"), this, [this] { flip(Qt::Horizontal); });
+    a->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_H));
+    a = image->addAction(tr("Espelhar vertical"), this, [this] { flip(Qt::Vertical); });
+    a->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_V));
+    image->addSeparator();
+    image->addAction(tr("Girar 90° horário"), this, [this] { rotate(true); });
+    image->addAction(tr("Girar 90° anti-horário"), this, [this] { rotate(false); });
+
+    viewMenu_ = menuBar()->addMenu(tr("Ver"));
+    a = viewMenu_->addAction(tr("Ajustar à janela"), canvas_, &CanvasView::zoomToFit);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
-    a = view->addAction(tr("100%"), canvas_, &CanvasView::zoomTo100);
+    a = viewMenu_->addAction(tr("100%"), canvas_, &CanvasView::zoomTo100);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_1));
-    view->addSeparator();
-    QAction* grid = view->addAction(tr("Grade de pixel"));
+    viewMenu_->addSeparator();
+    QAction* grid = viewMenu_->addAction(tr("Grade de pixel"));
     grid->setCheckable(true);
     grid->setChecked(canvas_->gridVisible());
     connect(grid, &QAction::toggled, canvas_, &CanvasView::setGridVisible);
 
-    QToolBar* tools = addToolBar(tr("Ferramentas"));
-    tools->setObjectName(QStringLiteral("toolsToolBar"));
-    tools->setMovable(false);
-    auto* group = new QActionGroup(this);
-    group->setExclusive(true);
-    QAction* pencil = tools->addAction(tr("Lápis"));
-    pencil->setShortcut(QKeySequence(Qt::Key_B));
-    pencil->setToolTip(tr("Lápis (B)"));
-    pencil->setCheckable(true);
-    pencil->setChecked(true);
-    group->addAction(pencil);
-    QAction* eraser = tools->addAction(tr("Borracha"));
-    eraser->setShortcut(QKeySequence(Qt::Key_E));
-    eraser->setToolTip(tr("Borracha (E)"));
-    eraser->setCheckable(true);
-    group->addAction(eraser);
-    connect(pencil, &QAction::triggered, canvas_, [this] { canvas_->setTool(Tool::Pencil); });
-    connect(eraser, &QAction::triggered, canvas_, [this] { canvas_->setTool(Tool::Eraser); });
-    tools->addSeparator();
-    tools->addWidget(swatches_);
+    QMenu* custom = viewMenu_->addMenu(tr("Grade personalizada"));
+    auto* gridGroup = new QActionGroup(this);
+    gridGroup->setExclusive(true);
+    for (int cell : {0, 8, 16, 32, 64}) {
+        QAction* g = custom->addAction(cell == 0 ? tr("Desligada") : tr("%1×%1").arg(cell));
+        g->setCheckable(true);
+        g->setChecked(cell == canvas_->customGrid());
+        gridGroup->addAction(g);
+        connect(g, &QAction::triggered, canvas_, [this, cell] { canvas_->setCustomGrid(cell); });
+    }
 
     QAction* swap = new QAction(tr("Trocar cores"), this);
     swap->setShortcut(QKeySequence(Qt::Key_X));
     connect(swap, &QAction::triggered, swatches_, &ColorSwatches::swap);
     addAction(swap);
+}
+
+void MainWindow::createToolBar()
+{
+    QToolBar* tools = new QToolBar(tr("Ferramentas"), this);
+    tools->setObjectName(QStringLiteral("toolsToolBar"));
+    tools->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    addToolBar(Qt::LeftToolBarArea, tools);
+
+    toolGroup_ = new QActionGroup(this);
+    toolGroup_->setExclusive(true);
+    struct ToolDef
+    {
+        Tool tool;
+        QString name;
+        QKeySequence key;
+        QString tip;
+    };
+    const ToolDef defs[] = {
+        {Tool::Pencil, tr("Lápis"), QKeySequence(Qt::Key_B), tr("Lápis (B)")},
+        {Tool::Eraser, tr("Borracha"), QKeySequence(Qt::Key_E), tr("Borracha (E)")},
+        {Tool::Bucket, tr("Balde"), QKeySequence(Qt::Key_G), tr("Balde de tinta (G)")},
+        {Tool::Line, tr("Linha"), QKeySequence(Qt::Key_L), tr("Linha (L) — Shift trava o ângulo")},
+        {Tool::Rectangle, tr("Retângulo"), QKeySequence(Qt::Key_U), tr("Retângulo (U) — Shift = quadrado")},
+        {Tool::Ellipse, tr("Elipse"), QKeySequence(Qt::SHIFT | Qt::Key_U), tr("Elipse (Shift+U) — Shift = círculo")},
+        {Tool::Select, tr("Seleção"), QKeySequence(Qt::Key_M), tr("Seleção retangular (M)")},
+        {Tool::Move, tr("Mover"), QKeySequence(Qt::Key_V), tr("Mover (V) — Enter confirma, Esc cancela")},
+        {Tool::Eyedropper, tr("Conta-gotas"), QKeySequence(Qt::Key_I), tr("Conta-gotas (I) — ou Alt nas ferramentas de desenho")},
+    };
+    for (const ToolDef& d : defs) {
+        QAction* a = tools->addAction(d.name);
+        a->setShortcut(d.key);
+        a->setToolTip(d.tip);
+        a->setCheckable(true);
+        a->setChecked(d.tool == canvas_->tool());
+        toolGroup_->addAction(a);
+        const Tool t = d.tool;
+        connect(a, &QAction::triggered, canvas_, [this, t] { canvas_->setTool(t); });
+        toolActions_.append({d.tool, a});
+    }
+    connect(canvas_, &CanvasView::toolChanged, this, [this](Tool t) {
+        for (const auto& [tool, action] : std::as_const(toolActions_))
+            if (tool == t)
+                action->setChecked(true);
+    });
+    tools->addSeparator();
+    tools->addWidget(swatches_);
+}
+
+QDockWidget* MainWindow::addPanel(QWidget* panel, const QString& title, const char* objectName)
+{
+    auto* dock = new QDockWidget(title, this);
+    dock->setObjectName(QLatin1String(objectName));
+    dock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable
+                      | QDockWidget::DockWidgetFloatable);
+    dock->setWidget(panel);
+    addDockWidget(Qt::RightDockWidgetArea, dock);
+    return dock;
+}
+
+void MainWindow::createDocks()
+{
+    palettePanel_ = new PalettePanel(this);
+    layersPanel_ = new LayersPanel(this);
+    toolOptionsPanel_ = new ToolOptionsPanel(this);
+    QDockWidget* palette = addPanel(palettePanel_, tr("Paleta"), "paletteDock");
+    QDockWidget* layers = addPanel(layersPanel_, tr("Camadas"), "layersDock");
+    QDockWidget* options = addPanel(toolOptionsPanel_, tr("Pincel"), "toolOptionsDock");
+
+    QMenu* panels = viewMenu_->addMenu(tr("Painéis"));
+    panels->addAction(palette->toggleViewAction());
+    panels->addAction(layers->toggleViewAction());
+    panels->addAction(options->toggleViewAction());
+
+    palettePanel_->setCurrentColor(swatches_->primary());
+    connect(swatches_, &ColorSwatches::colorsChanged, palettePanel_,
+            [this](QRgb primary, QRgb) { palettePanel_->setCurrentColor(primary); });
+    connect(palettePanel_, &PalettePanel::colorClicked, swatches_, [this](QRgb c, bool primary) {
+        primary ? swatches_->setPrimary(c) : swatches_->setSecondary(c);
+    });
+    connect(layersPanel_, &LayersPanel::currentLayerChanged, canvas_, &CanvasView::setCurrentLayer);
+    connect(toolOptionsPanel_, &ToolOptionsPanel::optionsChanged, canvas_, &CanvasView::setToolOptions);
+    connect(canvas_, &CanvasView::floatingChanged, this, &MainWindow::updateUndoActions);
+    canvas_->setToolOptions(toolOptionsPanel_->options());
 }
 
 void MainWindow::createStatusBar()
@@ -144,10 +271,20 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
 {
     if (!doc)
         return;
+    canvas_->finishInteraction();
     std::unique_ptr<Document> old = std::move(doc_);
     doc_ = std::move(doc);
     canvas_->setDocument(doc_.get());
-    rebuildUndoActions();
+    palettePanel_->setDocument(doc_.get());
+    layersPanel_->setDocument(doc_.get());
+    toolOptionsPanel_->setSpriteSize(doc_->sprite().size());
+    QUndoStack* stack = &doc_->undoStack();
+    connect(stack, &QUndoStack::indexChanged, this, &MainWindow::updateUndoActions);
+    connect(stack, &QUndoStack::canUndoChanged, this, &MainWindow::updateUndoActions);
+    connect(stack, &QUndoStack::canRedoChanged, this, &MainWindow::updateUndoActions);
+    connect(stack, &QUndoStack::undoTextChanged, this, &MainWindow::updateUndoActions);
+    connect(stack, &QUndoStack::redoTextChanged, this, &MainWindow::updateUndoActions);
+    updateUndoActions();
     connect(doc_.get(), &Document::modifiedChanged, this, &QWidget::setWindowModified);
     connect(doc_.get(), &Document::filePathChanged, this, &MainWindow::updateTitle);
     updateTitle();
@@ -157,16 +294,88 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
     // `old` é destruído aqui, depois que a vista e as ações já o soltaram.
 }
 
-void MainWindow::rebuildUndoActions()
+void MainWindow::updateUndoActions()
 {
-    delete undoAction_;
-    delete redoAction_;
-    undoAction_ = doc_->undoStack().createUndoAction(this, tr("Desfazer"));
-    undoAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Z));
-    redoAction_ = doc_->undoStack().createRedoAction(this, tr("Refazer"));
-    redoAction_->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Y), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)});
-    editMenu_->addAction(undoAction_);
-    editMenu_->addAction(redoAction_);
+    if (!doc_)
+        return;
+    const QUndoStack& stack = doc_->undoStack();
+    const bool floating = canvas_->hasFloating();
+    auto label = [](const QString& verb, const QString& what) {
+        return what.isEmpty() ? verb : verb + QLatin1Char(' ') + what;
+    };
+    // Com conteúdo solto, Desfazer cancela o solto (não o último passo).
+    undoAction_->setText(floating ? tr("Desfazer") : label(tr("Desfazer"), stack.undoText()));
+    undoAction_->setEnabled(floating || stack.canUndo());
+    redoAction_->setText(label(tr("Refazer"), stack.redoText()));
+    redoAction_->setEnabled(stack.canRedo());
+}
+
+void MainWindow::undo()
+{
+    if (canvas_->hasFloating()) {
+        canvas_->cancelFloating();
+        return;
+    }
+    canvas_->finishInteraction();
+    doc_->undoStack().undo();
+}
+
+void MainWindow::redo()
+{
+    canvas_->finishInteraction();
+    doc_->undoStack().redo();
+}
+
+void MainWindow::cut()
+{
+    canvas_->finishInteraction();
+    QImage copied;
+    cutSelection(*doc_, canvas_->currentLayer(), canvas_->currentFrame(), &copied);
+    if (!copied.isNull())
+        QGuiApplication::clipboard()->setImage(copied);
+}
+
+void MainWindow::copy()
+{
+    canvas_->finishInteraction();
+    QGuiApplication::clipboard()->setImage(copySelection(*doc_, canvas_->currentLayer(), canvas_->currentFrame()));
+}
+
+void MainWindow::paste()
+{
+    const QImage image = QGuiApplication::clipboard()->image();
+    if (!image.isNull())
+        canvas_->pasteImage(image);
+}
+
+void MainWindow::deleteSelection()
+{
+    canvas_->finishInteraction();
+    ::deleteSelection(*doc_, canvas_->currentLayer(), canvas_->currentFrame());
+}
+
+void MainWindow::selectAll()
+{
+    canvas_->finishInteraction();
+    doc_->setSelection(QRect(QPoint(0, 0), doc_->sprite().size()));
+}
+
+void MainWindow::deselect()
+{
+    canvas_->finishInteraction();
+    doc_->setSelection(QRect());
+}
+
+void MainWindow::flip(Qt::Orientation orientation)
+{
+    canvas_->finishInteraction();
+    flipSelection(*doc_, canvas_->currentLayer(), canvas_->currentFrame(), orientation);
+}
+
+void MainWindow::rotate(bool clockwise)
+{
+    canvas_->finishInteraction();
+    rotateSelection(*doc_, canvas_->currentLayer(), canvas_->currentFrame(), clockwise);
 }
 
 void MainWindow::updateTitle()
@@ -221,6 +430,7 @@ bool MainWindow::saveAs()
 
 bool MainWindow::saveTo(const QString& path)
 {
+    canvas_->finishInteraction();
     QString error;
     if (!savePxa(doc_->sprite(), path, &error)) {
         showError(error);
@@ -234,6 +444,7 @@ bool MainWindow::saveTo(const QString& path)
 
 bool MainWindow::openFile(const QString& path)
 {
+    canvas_->finishInteraction();
     if (!maybeSave())
         return false;
     QString error;
@@ -250,6 +461,7 @@ bool MainWindow::openFile(const QString& path)
 
 bool MainWindow::newSprite(const NewSpriteOptions& o)
 {
+    canvas_->finishInteraction();
     if (!maybeSave())
         return false;
     std::unique_ptr<Sprite> sprite = createSprite(o);
@@ -278,8 +490,13 @@ void MainWindow::onOpen()
 
 void MainWindow::closeEvent(QCloseEvent* ev)
 {
-    if (maybeSave())
-        ev->accept();
-    else
+    canvas_->finishInteraction();
+    if (!maybeSave()) {
         ev->ignore();
+        return;
+    }
+    QSettings settings;
+    settings.setValue(kGeometryKey, saveGeometry());
+    settings.setValue(kStateKey, saveState());
+    ev->accept();
 }
