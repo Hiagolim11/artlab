@@ -245,6 +245,19 @@ private slots:
         QCOMPARE(panel->currentFrame(), 5);
         QCOMPARE(s().frameCount(), Sprite::kMaxFrames);
     }
+
+    void currentFrameUsesHighlight()
+    {
+        QPalette pal = panel->palette();
+        pal.setColor(QPalette::Highlight, QColor(QStringLiteral("#e0434f")));
+        panel->setPalette(pal);
+        panel->setPulse(1.0);
+        const QImage img = grid->grab().toImage();
+        const QRect h = panel->headerRect(0);
+        QCOMPARE(QColor(img.pixel(h.left() + 2, h.top() + 2)), QColor(QStringLiteral("#e0434f")));
+        const QRect other = panel->headerRect(1);
+        QVERIFY(QColor(img.pixel(other.left() + 2, other.top() + 2)) != QColor(QStringLiteral("#e0434f")));
+    }
 };
 
 QTEST_MAIN(TstTimelinePanel)

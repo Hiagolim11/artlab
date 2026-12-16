@@ -15,6 +15,15 @@
 class CanvasView;
 class ColorSwatches;
 class Document;
+class DockTitleBar;
+class LogoWidget;
+class PreferencesDialog;
+class PulseOverlay;
+class QToolBar;
+class QToolButton;
+struct Theme;
+class ThemeManager;
+enum class EffectsLevel;
 class LayersPanel;
 class PalettePanel;
 class PreviewPanel;
@@ -45,6 +54,8 @@ public:
     ToolOptionsPanel* toolOptionsPanel() const { return toolOptionsPanel_; }
     TimelinePanel* timelinePanel() const { return timelinePanel_; }
     PreviewPanel* previewPanel() const { return previewPanel_; }
+    // Tema e efeitos (Ver › Tema, Ver › Efeitos, Editar › Preferências…).
+    ThemeManager* themes() const { return themes_; }
     // Reprodução no editor: move o quadro atual da timeline e do canvas.
     AnimationPlayer& player() { return player_; }
 
@@ -73,15 +84,25 @@ public:
     std::function<QMessageBox::StandardButton(const RecoveryEntry& entry)> askRestore;
     // Projeto acima do limite de pixels ao abrir: true = abrir mesmo assim.
     std::function<bool(const QString& fileName)> askOpenLarge;
+    // Mostra as Preferências (padrão: dialog.exec()).
+    std::function<int(PreferencesDialog& dialog)> execPreferences;
 
 protected:
     void closeEvent(QCloseEvent* ev) override;
+    void changeEvent(QEvent* ev) override;
+    void showEvent(QShowEvent* ev) override;
+    void hideEvent(QHideEvent* ev) override;
 
 private:
     void createActions();
     void createToolBar();
     void createDocks();
     void createStatusBar();
+    void createThemeControls();
+    void applyTheme(const Theme& theme);
+    void applyEffectsLevel(EffectsLevel level);
+    void updateToolPulse();
+    void onPreferences();
     QDockWidget* addPanel(QWidget* panel, const QString& title, const char* objectName,
                           Qt::DockWidgetArea area = Qt::RightDockWidgetArea);
     void releaseDocument(Document* doc);
@@ -126,6 +147,14 @@ private:
     QString documentBaseName() const;
 
     std::unique_ptr<Document> doc_;
+    ThemeManager* themes_ = nullptr;
+    LogoWidget* logo_ = nullptr;
+    QToolButton* themeButton_ = nullptr;
+    QToolBar* toolsBar_ = nullptr;
+    PulseOverlay* toolPulse_ = nullptr;
+    QActionGroup* themeGroup_ = nullptr;
+    QActionGroup* effectsGroup_ = nullptr;
+    QList<DockTitleBar*> titleBars_;
     CanvasView* canvas_ = nullptr;
     ColorSwatches* swatches_ = nullptr;
     PalettePanel* palettePanel_ = nullptr;

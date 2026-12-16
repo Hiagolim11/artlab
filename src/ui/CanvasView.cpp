@@ -21,7 +21,6 @@
 #include <cmath>
 
 namespace {
-const QColor kBackground(0x20, 0x20, 0x20);
 const QColor kCheckerLight(0x46, 0x42, 0x4c);
 const QColor kCheckerDark(0x3c, 0x38, 0x42);
 const QColor kGrid(0, 0, 0, 70);
@@ -380,17 +379,45 @@ QRect CanvasView::hoverWidgetRect() const
     return view_.pixelRectToWidget(pixels).toAlignedRect().adjusted(-2, -2, 2, 2);
 }
 
+void CanvasView::setTheme(const Theme& theme)
+{
+    backdrop_.setTheme(theme);
+    update();
+}
+
+void CanvasView::setEffectsLevel(EffectsLevel level)
+{
+    backdrop_.setLevel(level);
+    update();
+}
+
+void CanvasView::advanceEffects(double seconds)
+{
+    effectsTime_ = seconds;
+    if (!backdrop_.animates())
+        return;
+    QRegion outside(rect());
+    if (doc_)
+        outside -= view_.pixelRectToWidget(QRect(QPoint(0, 0), spriteSize())).toAlignedRect();
+    if (!outside.isEmpty())
+        update(outside);
+}
+
 void CanvasView::paintEvent(QPaintEvent* ev)
 {
     QPainter p(this);
-    const QRect dirty = ev->rect();
-    p.fillRect(dirty, kBackground);
+    const QRegion region = ev->region();
+    const QSize sprite = spriteSize();
+    const QRectF spriteRect = doc_ ? view_.pixelRectToWidget(QRect(QPoint(0, 0), sprite)) : QRectF();
+    // Fundo e efeitos só fora do sprite; o recorte do sistema limita à região pedida.
+    backdrop_.paint(p, rect(), spriteRect, effectsTime_);
     if (!doc_)
         return;
 
-    const QSize sprite = spriteSize();
-    const QRectF spriteRect = view_.pixelRectToWidget(QRect(QPoint(0, 0), sprite));
-    const QRectF visible = spriteRect.intersected(QRectF(dirty));
+    // Um tick dos efeitos não toca o sprite: nada de recompor a imagem.
+    const QRectF visible = region.intersects(spriteRect.toAlignedRect())
+                               ? spriteRect.intersected(QRectF(region.boundingRect()))
+                               : QRectF();
     const int z = view_.zoom();
     const QPointF o = view_.offset();
     if (!visible.isEmpty()) {

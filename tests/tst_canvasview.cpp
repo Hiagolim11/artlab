@@ -7,6 +7,7 @@
 
 #include "CanvasView.h"
 #include "Document.h"
+#include "Theme.h"
 #include "FrameOps.h"
 #include "LayerOps.h"
 #include "Sprite.h"
@@ -71,6 +72,28 @@ class TstCanvasView : public QObject
         view->setDocument(doc.get());
     }
     QRgb screen(QPoint pixel) const { return view->grab().toImage().pixel(at(pixel)); }
+    QRect spriteOnScreen() const
+    {
+        return view->view().pixelRectToWidget(QRect(0, 0, 16, 16)).toAlignedRect();
+    }
+    static Theme cripta() { return *loadTheme(QStringLiteral(":/themes/cripta"), nullptr); }
+    // Guarda a região de cada pintura do canvas.
+    struct PaintRecorder : QObject
+    {
+        QList<QRegion> regions;
+        bool eventFilter(QObject*, QEvent* e) override
+        {
+            if (e->type() == QEvent::Paint)
+                regions << static_cast<QPaintEvent*>(e)->region();
+            return false;
+        }
+    };
+    // Processa as pinturas pendentes e começa a gravar as próximas.
+    void startRecording(PaintRecorder& rec)
+    {
+        QTest::qWait(30);
+        view->installEventFilter(&rec);
+    }
 
 private slots:
     void init()
@@ -87,6 +110,73 @@ private slots:
     {
         view.reset();
         doc.reset();
+    }
+
+    void effectsTickNeverRepaintsSprite()
+    {
+        view->setTheme(cripta());
+        view->setEffectsLevel(EffectsLevel::Full);
+        PaintRecorder rec;
+        startRecording(rec);
+        view->advanceEffects(0.5);
+        QTRY_VERIFY(!rec.regions.isEmpty());
+        for (const QRegion& r : std::as_const(rec.regions))
+            QVERIFY2(!r.intersects(spriteOnScreen()), "um tick repintou a área do sprite");
+    }
+
+    void tickWithSpriteCoveringViewIsNoop()
+    {
+        view->setTheme(cripta());
+        view->view().setZoom(64);
+        view->view().setOffset(QPointF(-100, -100));
+        view->update();
+        PaintRecorder rec;
+        startRecording(rec);
+        view->advanceEffects(0.5);
+        QTest::qWait(50);
+        QCOMPARE(rec.regions.size(), 0);
+    }
+
+    void offLevelIgnoresTicks()
+    {
+        view->setTheme(cripta());
+        view->setEffectsLevel(EffectsLevel::Off);
+        PaintRecorder rec;
+        startRecording(rec);
+        view->advanceEffects(0.5);
+        QTest::qWait(50);
+        QCOMPARE(rec.regions.size(), 0);
+    }
+
+    void themeOutsideSpriteOnly()
+    {
+        fillCel(qRgb(255, 0, 0));
+        view->setGridVisible(false);
+        view->setTheme(cripta());
+        view->advanceEffects(1.0);
+        const QImage img = view->grab().toImage();
+        QVERIFY(img.pixel(2, 2) != qRgb(0x20, 0x20, 0x20));
+        const QRect r = spriteOnScreen();
+        for (int y = r.top(); y <= r.bottom(); ++y)
+            for (int x = r.left(); x <= r.right(); ++x)
+                if (img.pixel(x, y) != qRgb(255, 0, 0))
+                    QFAIL(qPrintable(QStringLiteral("pixel (%1,%2) do desenho mudou de cor").arg(x).arg(y)));
+    }
+
+    void strokeWhileEffectsRun()
+    {
+        view->setTheme(cripta());
+        view->setEffectsLevel(EffectsLevel::Full);
+        QTimer ticks;
+        double t = 0;
+        connect(&ticks, &QTimer::timeout, view.get(), [&] { view->advanceEffects(t += 0.033); });
+        ticks.start(33);
+        QTest::qWait(100);
+        drag(Qt::LeftButton, {1, 1}, {10, 1});
+        QTest::qWait(100);
+        QCOMPARE(px(1, 1), primary);
+        QCOMPARE(px(5, 1), primary);
+        QCOMPARE(px(10, 1), primary);
     }
 
     void setDocumentFits()

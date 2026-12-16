@@ -18,6 +18,8 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
+#include <QRadioButton>
 
 #include <miniz.h>
 
@@ -35,11 +37,14 @@
 #include "NewSprite.h"
 #include "PaletteFiles.h"
 #include "PalettePanel.h"
+#include "PreferencesDialog.h"
 #include "PreviewPanel.h"
 #include "PxaFormat.h"
 #include "Recovery.h"
 #include "Sprite.h"
 #include "StrokeSession.h"
+#include "ThemeManager.h"
+#include "ThemeWidgets.h"
 #include "TimelinePanel.h"
 #include "ToolOptionsPanel.h"
 
@@ -57,6 +62,32 @@ QAction* findAction(QWidget* w, const QString& text)
         if (a->text() == text)
             return a;
     return nullptr;
+}
+
+// Sprite de demonstração das capturas: duas diagonais, camada extra, seleção, 3 quadros.
+void drawDemo(MainWindow& w)
+{
+    Document& doc = *w.document();
+    paint(doc, {2, 2}, {29, 29}, qRgba(0xf2, 0xa4, 0x3c, 255));
+    paint(doc, {2, 29}, {29, 2}, qRgba(0x8b, 0x1e, 0x2d, 255));
+    QTest::mouseClick(w.layersPanel()->findChild<QPushButton*>(QStringLiteral("addLayerButton")),
+                      Qt::LeftButton);
+    {
+        StrokeSession s(doc, 1, 0, qRgba(0x5c, 0xc8, 0xff, 200), StrokeSession::Mode::Paint);
+        s.addPoint({2, 16});
+        s.addPoint({29, 16});
+    }
+    doc.setSelection(QRect(8, 8, 16, 12));
+    w.canvas()->setCustomGrid(8);
+    findAction(&w, QStringLiteral("Duplicar quadro"))->trigger();
+    findAction(&w, QStringLiteral("Duplicar quadro"))->trigger();
+    for (int f = 1; f < 3; ++f) {
+        StrokeSession s(doc, 0, f, qRgba(0xe8, 0xe0, 0xd0, 255), StrokeSession::Mode::Paint);
+        s.addPoint({4 + 8 * f, 26});
+        s.addPoint({4 + 8 * f, 30});
+    }
+    w.timelinePanel()->setCurrentFrame(1);
+    w.canvas()->zoomToFit();
 }
 
 QAction* undoAction(QWidget* w)
@@ -231,7 +262,145 @@ private slots:
         QSettings settings;
         settings.remove(QStringLiteral("janela"));
         settings.remove(QStringLiteral("arquivos"));
+        settings.remove(QStringLiteral("aparencia"));
         QDir(RecoverySession::defaultDir()).removeRecursively();
+    }
+
+    void themeMenuSwitchesAndPersists()
+    {
+        MainWindow w;
+        QCOMPARE(w.themes()->current().id, QStringLiteral("cripta"));
+        auto* button = w.findChild<QToolButton*>(QStringLiteral("themeButton"));
+        QVERIFY(button);
+        QCOMPARE(button->text(), QStringLiteral("Tema: Cripta de Pedra"));
+        QAction* grimorio = w.findChild<QAction*>(QStringLiteral("theme-grimorio"));
+        QVERIFY(grimorio && grimorio->isCheckable());
+        QVERIFY(w.findChild<QAction*>(QStringLiteral("theme-cripta"))->isChecked());
+        grimorio->trigger();
+        QCOMPARE(w.themes()->current().id, QStringLiteral("grimorio"));
+        QCOMPARE(button->text(), QStringLiteral("Tema: Grimório Sangrento"));
+        QVERIFY(grimorio->isChecked());
+        QVERIFY(!w.findChild<QAction*>(QStringLiteral("theme-cripta"))->isChecked());
+        QCOMPARE(QSettings().value(QStringLiteral("aparencia/tema")).toString(), QStringLiteral("grimorio"));
+    }
+
+    void themeButtonListsThemes()
+    {
+        MainWindow w;
+        auto* button = w.findChild<QToolButton*>(QStringLiteral("themeButton"));
+        QVERIFY(button->menu());
+        QStringList texts;
+        for (QAction* a : button->menu()->actions())
+            texts << a->text();
+        QCOMPARE(texts, (QStringList{"Cripta de Pedra", "Grimório Sangrento"}));
+        QVERIFY(w.findChild<LogoWidget*>());
+    }
+
+    void themeButtonFitsLongerName()
+    {
+        MainWindow w;
+        w.resize(1280, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* button = w.findChild<QToolButton*>(QStringLiteral("themeButton"));
+        QVERIFY(w.themes()->setTheme(QStringLiteral("grimorio")));
+        QCoreApplication::processEvents();
+        QCOMPARE(button->text(), QStringLiteral("Tema: Grimório Sangrento"));
+        QVERIFY(button->isVisible());
+        QVERIFY2(button->width() >= button->sizeHint().width(),
+                 qPrintable(QStringLiteral("%1 < %2").arg(button->width()).arg(button->sizeHint().width())));
+    }
+
+    void effectsMenuSetsLevel()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.themes()->clockRunning());
+        QVERIFY(w.findChild<QAction*>(QStringLiteral("effects-completos"))->isChecked());
+        QAction* off = w.findChild<QAction*>(QStringLiteral("effects-desligados"));
+        QVERIFY(off);
+        QCOMPARE(off->text(), QStringLiteral("Desligados"));
+        off->trigger();
+        QCOMPARE(w.themes()->effectsLevel(), EffectsLevel::Off);
+        QVERIFY(!w.themes()->clockRunning());
+        QVERIFY(off->isChecked());
+        w.findChild<QAction*>(QStringLiteral("effects-reduzidos"))->trigger();
+        QCOMPARE(w.themes()->effectsLevel(), EffectsLevel::Reduced);
+    }
+
+    void preferencesApplies()
+    {
+        MainWindow w;
+        w.execPreferences = [](PreferencesDialog& d) {
+            d.findChild<ThemeCard*>(QStringLiteral("card-grimorio"))->click();
+            d.findChild<QRadioButton*>(QStringLiteral("effectsReduced"))->click();
+            d.accept();
+            return int(QDialog::Accepted);
+        };
+        QAction* prefs = findAction(&w, QStringLiteral("Preferências…"));
+        QVERIFY(prefs);
+        QCOMPARE(prefs->shortcut(), QKeySequence(Qt::CTRL | Qt::Key_Comma));
+        prefs->trigger();
+        QCOMPARE(w.themes()->current().id, QStringLiteral("grimorio"));
+        QCOMPARE(w.themes()->effectsLevel(), EffectsLevel::Reduced);
+        QVERIFY(w.findChild<QAction*>(QStringLiteral("effects-reduzidos"))->isChecked());
+    }
+
+    void toolActionsHaveThemeIcons()
+    {
+        MainWindow w;
+        QList<qint64> keys;
+        for (const char* name : {"Lápis", "Borracha", "Balde", "Linha", "Retângulo", "Elipse", "Seleção", "Mover",
+                                 "Conta-gotas"}) {
+            QAction* a = findAction(&w, QString::fromUtf8(name));
+            QVERIFY2(a && !a->icon().isNull(), name);
+            keys << a->icon().cacheKey();
+        }
+        w.themes()->setTheme(QStringLiteral("grimorio"));
+        QVERIFY(findAction(&w, QStringLiteral("Lápis"))->icon().cacheKey() != keys.first());
+        auto* tools = w.findChild<QToolBar*>(QStringLiteral("toolsToolBar"));
+        QCOMPARE(tools->toolButtonStyle(), Qt::ToolButtonIconOnly);
+        QCOMPARE(tools->iconSize(), QSize(32, 32));
+    }
+
+    void docksHaveThemedTitleBars()
+    {
+        MainWindow w;
+        const QList<QDockWidget*> docks = w.findChildren<QDockWidget*>();
+        QCOMPARE(docks.size(), 5);
+        for (QDockWidget* d : docks) {
+            QVERIFY2(qobject_cast<DockTitleBar*>(d->titleBarWidget()), qPrintable(d->objectName()));
+            QVERIFY(d->widget()->property("artlabPanel").toBool());
+        }
+    }
+
+    void pulseFollowsActiveTool()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* overlay = w.findChild<PulseOverlay*>(QStringLiteral("pulseOverlay"));
+        QVERIFY(overlay);
+        auto* tools = w.findChild<QToolBar*>(QStringLiteral("toolsToolBar"));
+        QCOMPARE(overlay->target(), tools->widgetForAction(findAction(&w, QStringLiteral("Lápis"))));
+        w.canvas()->setTool(Tool::Eraser);
+        QCOMPARE(overlay->target(), tools->widgetForAction(findAction(&w, QStringLiteral("Borracha"))));
+    }
+
+    void minimizePausesEffects()
+    {
+        MainWindow w;
+        QVERIFY(!w.themes()->clockRunning()); // antes de aparecer
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.themes()->clockRunning());
+        w.setWindowState(Qt::WindowMinimized);
+        QTRY_VERIFY(!w.themes()->clockRunning());
+        w.setWindowState(Qt::WindowNoState);
+        QTRY_VERIFY(w.themes()->clockRunning());
+        w.hide();
+        QVERIFY(!w.themes()->clockRunning());
     }
 
     void startsWithBlank32()
@@ -261,13 +430,15 @@ private slots:
                               "Quadro anterior", "Próximo quadro", "Tocar/Pausar", "Onion skin", "Quadros",
                               "Prévia", "Abrir recente", "Importar", "PNG…", "Sequência de PNGs…", "Spritesheet…",
                               "Exportar…", "Importar paleta…", "Exportar paleta…", "Limpar lista",
-                              "Nenhum arquivo recente"})
+                              "Nenhum arquivo recente", "Preferências…", "Cripta de Pedra", "Grimório Sangrento",
+                              "Completos", "Reduzidos", "Desligados"})
             QVERIFY2(findAction(&w, QString::fromUtf8(t)), t);
         QStringList view;
         for (QAction* a : w.menuBar()->actions().last()->menu()->actions())
             if (!a->isSeparator())
                 view << a->text();
-        QCOMPARE(view, (QStringList{"Ajustar à janela", "100%", "Grade de pixel", "Grade personalizada", "Painéis"}));
+        QCOMPARE(view, (QStringList{"Ajustar à janela", "100%", "Grade de pixel", "Grade personalizada", "Painéis",
+                                    "Tema", "Efeitos"}));
         QStringList file;
         for (QAction* a : w.menuBar()->actions().first()->menu()->actions())
             file << (a->isSeparator() ? QStringLiteral("—") : a->text());
@@ -1526,27 +1697,8 @@ private slots:
         w.resize(1280, 800);
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
+        drawDemo(w);
         Document& doc = *w.document();
-        paint(doc, {2, 2}, {29, 29}, qRgba(0xf2, 0xa4, 0x3c, 255));
-        paint(doc, {2, 29}, {29, 2}, qRgba(0x8b, 0x1e, 0x2d, 255));
-        QTest::mouseClick(w.layersPanel()->findChild<QPushButton*>(QStringLiteral("addLayerButton")),
-                          Qt::LeftButton);
-        {
-            StrokeSession s(doc, 1, 0, qRgba(0x5c, 0xc8, 0xff, 200), StrokeSession::Mode::Paint);
-            s.addPoint({2, 16});
-            s.addPoint({29, 16});
-        }
-        doc.setSelection(QRect(8, 8, 16, 12));
-        w.canvas()->setCustomGrid(8);
-        findAction(&w, QStringLiteral("Duplicar quadro"))->trigger();
-        findAction(&w, QStringLiteral("Duplicar quadro"))->trigger();
-        for (int f = 1; f < 3; ++f) {
-            StrokeSession s(doc, 0, f, qRgba(0xe8, 0xe0, 0xd0, 255), StrokeSession::Mode::Paint);
-            s.addPoint({4 + 8 * f, 26});
-            s.addPoint({4 + 8 * f, 30});
-        }
-        w.timelinePanel()->setCurrentFrame(1);
-        w.canvas()->zoomToFit();
         QVERIFY(w.grab().save(out));
 
         // Exportações do mesmo sprite ao lado da captura.
@@ -1558,6 +1710,23 @@ private slots:
                                    SheetOptions{SheetLayout::Row, 4, 2}, &error),
                  qPrintable(error));
         QVERIFY2(exportGif(doc.sprite(), base + QStringLiteral(".gif"), options, &error), qPrintable(error));
+    }
+
+    void screenshotThemes()
+    {
+        const QString dir = qEnvironmentVariable("ARTLAB_SCREENSHOT_DIR");
+        if (dir.isEmpty())
+            QSKIP("defina ARTLAB_SCREENSHOT_DIR=<pasta> para gerar as capturas dos temas");
+        MainWindow w;
+        w.resize(1280, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        drawDemo(w);
+        for (const char* id : {"cripta", "grimorio"}) {
+            w.themes()->setTheme(QLatin1String(id));
+            QTest::qWait(400);
+            QVERIFY(w.grab().save(dir + QStringLiteral("/%1.png").arg(QLatin1String(id))));
+        }
     }
 };
 

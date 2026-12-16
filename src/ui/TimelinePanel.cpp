@@ -24,14 +24,6 @@ constexpr int kHeader = 18;
 constexpr int kCell = 20;
 constexpr int kNames = 72;
 
-const QColor kGridBackground(0x1c, 0x1a, 0x20);
-const QColor kCellFill(0x26, 0x24, 0x2c);
-const QColor kCellLine(0x34, 0x32, 0x3a);
-const QColor kHeaderFill(0x2a, 0x28, 0x30);
-const QColor kHeaderSelected(0x4a, 0x3a, 0x5a);
-const QColor kText(0xc8, 0xc0, 0xd0);
-const QColor kCurrentLayer(0x30, 0x2c, 0x38);
-const QColor kAmber(0xf0, 0xa8, 0x30);
 
 } // namespace
 
@@ -416,7 +408,23 @@ void TimelinePanel::updateControls()
 
 void TimelinePanel::paintGrid(QPainter& p)
 {
-    p.fillRect(grid_->rect(), kGridBackground);
+    // Cores da paleta do app (o tema define): fundo = Base, células = Window, linhas = Mid,
+    // cabeçalho = AlternateBase, destaque = Highlight (o quadro atual pulsa).
+    const QPalette& pal = palette();
+    const QColor gridBackground = pal.color(QPalette::Base);
+    const QColor cellFill = pal.color(QPalette::Window);
+    const QColor cellLine = pal.color(QPalette::Mid);
+    const QColor headerFill = pal.color(QPalette::AlternateBase);
+    const QColor text = pal.color(QPalette::Text);
+    const QColor accent = pal.color(QPalette::Highlight);
+    auto blend = [](const QColor& a, const QColor& b, qreal t) {
+        return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t, a.greenF() + (b.greenF() - a.greenF()) * t,
+                                a.blueF() + (b.blueF() - a.blueF()) * t);
+    };
+    const QColor headerSelected = blend(headerFill, accent, 0.35);
+    const QColor currentLayer = blend(cellFill, accent, 0.22);
+    const QColor currentHeader = blend(headerFill, accent, pulse_);
+    p.fillRect(grid_->rect(), gridBackground);
     if (!doc_)
         return;
     const Sprite& s = doc_->sprite();
@@ -426,27 +434,27 @@ void TimelinePanel::paintGrid(QPainter& p)
 
     for (int f = 0; f < s.frameCount(); ++f) {
         const QRect h = headerRect(f);
-        p.fillRect(h, selected_.contains(f) ? kHeaderSelected : kHeaderFill);
-        p.setPen(f == frame_ ? kAmber : kText);
+        p.fillRect(h, f == frame_ ? currentHeader : (selected_.contains(f) ? headerSelected : headerFill));
+        p.setPen(f == frame_ && pulse_ > 0.5 ? pal.color(QPalette::HighlightedText) : text);
         p.drawText(h, Qt::AlignCenter, QString::number(f + 1));
     }
 
     for (int l = 0; l < s.layerCount(); ++l) {
         const QRect row = cellRect(l, 0);
         const QRect name(0, row.top(), kNames, kCell);
-        p.fillRect(name, l == layer_ ? kCurrentLayer : kGridBackground);
-        p.setPen(s.layer(l).visible ? kText : kText.darker(170));
+        p.fillRect(name, l == layer_ ? currentLayer : gridBackground);
+        p.setPen(s.layer(l).visible ? text : text.darker(170));
         p.drawText(name.adjusted(4, 0, -2, 0), Qt::AlignVCenter | Qt::AlignLeft,
                    p.fontMetrics().elidedText(s.layer(l).name, Qt::ElideRight, kNames - 6));
         for (int f = 0; f < s.frameCount(); ++f) {
             const QRect c = cellRect(l, f);
-            p.fillRect(c, selected_.contains(f) ? kCurrentLayer : kCellFill);
-            p.setPen(kCellLine);
+            p.fillRect(c, selected_.contains(f) ? currentLayer : cellFill);
+            p.setPen(cellLine);
             p.drawRect(c.adjusted(0, 0, -1, -1));
             const QRectF dot = QRectF(c).adjusted(6.5, 6.5, -6.5, -6.5);
             p.setRenderHint(QPainter::Antialiasing, true);
-            p.setPen(QPen(kText, 1.2));
-            p.setBrush(s.cel(l, f).isNull() ? Qt::NoBrush : QBrush(kText));
+            p.setPen(QPen(text, 1.2));
+            p.setBrush(s.cel(l, f).isNull() ? Qt::NoBrush : QBrush(text));
             p.drawEllipse(dot);
             p.setBrush(Qt::NoBrush);
             p.setRenderHint(QPainter::Antialiasing, false);
@@ -455,12 +463,24 @@ void TimelinePanel::paintGrid(QPainter& p)
 
     const QRect current = cellRect(layer_, frame_);
     if (current.isValid()) {
-        p.setPen(QPen(kAmber, 2));
+        QColor outline = accent;
+        outline.setAlphaF(0.45 + 0.55 * pulse_);
+        p.setPen(QPen(outline, 2));
         p.drawRect(current.adjusted(1, 1, -1, -1));
     }
     if (dragFrom_ >= 0 && dragTo_ != dragFrom_) {
         // Onde o quadro vai cair: antes do alvo ao ir para a esquerda, depois dele ao ir para a direita.
         const int x = kNames + (dragTo_ < dragFrom_ ? dragTo_ : dragTo_ + 1) * kCell;
-        p.fillRect(QRect(x - 1, 0, 3, gridSize().height()), kAmber);
+        p.fillRect(QRect(x - 1, 0, 3, gridSize().height()), accent);
     }
+}
+
+void TimelinePanel::setPulse(qreal intensity)
+{
+    intensity = std::clamp(intensity, 0.0, 1.0);
+    if (qFuzzyCompare(intensity, pulse_))
+        return;
+    pulse_ = intensity;
+    if (frame_ >= 0)
+        grid_->update(headerRect(frame_).united(cellRect(layer_, frame_)).adjusted(-2, -2, 2, 2));
 }
