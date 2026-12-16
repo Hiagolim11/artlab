@@ -2,9 +2,13 @@
 
 #include <QPointingDevice>
 
+#include <cmath>
+
 #include "CanvasView.h"
 #include "Document.h"
+#include "LayerOps.h"
 #include "Sprite.h"
+#include "ToolOptions.h"
 
 class TstCanvasView : public QObject
 {
@@ -22,6 +26,33 @@ class TstCanvasView : public QObject
     {
         const QImage& cel = doc->sprite().cel(0, 0);
         return cel.isNull() ? 0u : cel.pixel(x, y);
+    }
+    QRgb pxl(int layer, int x, int y) const
+    {
+        const QImage& cel = doc->sprite().cel(layer, 0);
+        return cel.isNull() ? 0u : cel.pixel(x, y);
+    }
+    void setPixel(int x, int y, QRgb c) { doc->sprite().ensureCel(0, 0).setPixel(x, y, c); }
+    void fillCel(QRgb c) { doc->sprite().ensureCel(0, 0).fill(c); }
+    void sendTablet(QEvent::Type type, QPoint p, Qt::MouseButtons buttons, QPointingDevice::PointerType pointer)
+    {
+        static QPointingDevice pen(QStringLiteral("caneta"), 4242, QInputDevice::DeviceType::Stylus,
+                                   QPointingDevice::PointerType::Pen,
+                                   QInputDevice::Capability::Position | QInputDevice::Capability::Pressure, 1, 3);
+        static QPointingDevice eraser(QStringLiteral("caneta-borracha"), 4243, QInputDevice::DeviceType::Stylus,
+                                      QPointingDevice::PointerType::Eraser,
+                                      QInputDevice::Capability::Position | QInputDevice::Capability::Pressure, 1, 3);
+        QTabletEvent ev(type, pointer == QPointingDevice::PointerType::Eraser ? &eraser : &pen, QPointF(p),
+                        view->mapToGlobal(QPointF(p)), 0.5, 0, 0, 0, 0, 0, Qt::NoModifier, Qt::LeftButton, buttons);
+        QCoreApplication::sendEvent(view.get(), &ev);
+    }
+    // Lápis com R em (2,2), seleção só nesse pixel e a ferramenta Mover arrastando para (5,5).
+    void liftAndMoveTo55()
+    {
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({2, 2}));
+        doc->setSelection(QRect(2, 2, 1, 1));
+        view->setTool(Tool::Move);
+        drag(Qt::LeftButton, {2, 2}, {5, 5});
     }
     void drag(Qt::MouseButton button, QPoint from, QPoint to)
     {
@@ -200,6 +231,300 @@ private slots:
         // O pixel vizinho (vazio) mostra o xadrez, não uma mistura com vermelho.
         const QRgb neighbour = shot.pixel(cell.right() + 2, cell.top() + 2);
         QVERIFY(qRed(neighbour) < 0x50);
+    }
+
+    void brushOptionsApply()
+    {
+        ToolOptions o;
+        o.brush.size = 3;
+        view->setToolOptions(o);
+        QCOMPARE(view->toolOptions().brush.size, 3);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({5, 5}));
+        for (int y = 4; y <= 6; ++y)
+            for (int x = 4; x <= 6; ++x)
+                QCOMPARE(px(x, y), primary);
+        QCOMPARE(px(3, 5), 0u);
+        QCOMPARE(px(7, 5), 0u);
+        QCOMPARE(doc->undoStack().count(), 1);
+    }
+
+    void symmetryMirrorsStroke()
+    {
+        ToolOptions o;
+        o.symmetry.horizontal = true;
+        view->setToolOptions(o);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({2, 3}));
+        QCOMPARE(px(2, 3), primary);
+        QCOMPARE(px(13, 3), primary);
+    }
+
+    void pixelPerfectStroke()
+    {
+        ToolOptions o;
+        o.brush.pixelPerfect = true;
+        view->setToolOptions(o);
+        QTest::mousePress(view.get(), Qt::LeftButton, {}, at({1, 1}));
+        QTest::mouseMove(view.get(), at({2, 1}));
+        QTest::mouseMove(view.get(), at({2, 2}));
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, at({2, 2}));
+        QCOMPARE(px(1, 1), primary);
+        QCOMPARE(px(2, 1), 0u);
+        QCOMPARE(px(2, 2), primary);
+    }
+
+    void bucketFillsRegion()
+    {
+        view->setTool(Tool::Bucket);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({3, 3}));
+        QCOMPARE(px(0, 0), primary);
+        QCOMPARE(px(15, 15), primary);
+        QCOMPARE(doc->undoStack().count(), 1);
+        QTest::mouseClick(view.get(), Qt::RightButton, {}, at({3, 4}));
+        QCOMPARE(px(9, 9), secondary);
+    }
+
+    void lineWithShiftSnaps()
+    {
+        view->setTool(Tool::Line);
+        QTest::mousePress(view.get(), Qt::LeftButton, Qt::ShiftModifier, at({1, 1}));
+        QTest::mouseMove(view.get(), at({10, 2}));
+        QTest::mouseRelease(view.get(), Qt::LeftButton, Qt::ShiftModifier, at({10, 2}));
+        for (int x = 1; x <= 10; ++x)
+            QCOMPARE(px(x, 1), primary);
+        QCOMPARE(px(10, 2), 0u);
+        QCOMPARE(doc->undoStack().count(), 1);
+        QCOMPARE(doc->undoStack().text(0), QStringLiteral("Linha"));
+    }
+
+    void escCancelsShapeDrag()
+    {
+        view->setTool(Tool::Rectangle);
+        QTest::mousePress(view.get(), Qt::LeftButton, {}, at({1, 1}));
+        QTest::mouseMove(view.get(), at({5, 5}));
+        QCOMPARE(px(5, 5), primary); // prévia
+        QTest::keyClick(view.get(), Qt::Key_Escape);
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, at({5, 5}));
+        QCOMPARE(px(1, 1), 0u);
+        QCOMPARE(px(5, 5), 0u);
+        QCOMPARE(doc->undoStack().count(), 0);
+    }
+
+    void ellipseOutline()
+    {
+        view->setTool(Tool::Ellipse);
+        drag(Qt::LeftButton, {0, 0}, {4, 4});
+        QCOMPARE(px(2, 0), primary);
+        QCOMPARE(px(0, 2), primary);
+        QCOMPARE(px(0, 0), 0u);
+        QCOMPARE(px(2, 2), 0u);
+        QCOMPARE(doc->undoStack().count(), 1);
+    }
+
+    void eyedropperButtons()
+    {
+        setPixel(3, 3, secondary);
+        view->setTool(Tool::Eyedropper);
+        QSignalSpy spy(view.get(), &CanvasView::colorPicked);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({3, 3}));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.last().at(0).value<QRgb>(), secondary);
+        QCOMPARE(spy.last().at(1).toBool(), true);
+        QTest::mouseClick(view.get(), Qt::RightButton, {}, at({3, 3}));
+        QCOMPARE(spy.last().at(0).value<QRgb>(), secondary);
+        QCOMPARE(spy.last().at(1).toBool(), false);
+        QCOMPARE(doc->undoStack().count(), 0);
+    }
+
+    void altPicksWithoutPainting()
+    {
+        setPixel(3, 3, secondary);
+        QSignalSpy spy(view.get(), &CanvasView::colorPicked);
+        QTest::mouseClick(view.get(), Qt::LeftButton, Qt::AltModifier, at({3, 3}));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.last().at(0).value<QRgb>(), secondary);
+        QCOMPARE(spy.last().at(1).toBool(), true);
+        QCOMPARE(px(3, 3), secondary);
+        QCOMPARE(doc->undoStack().count(), 0);
+    }
+
+    void selectDragAndClickDeselect()
+    {
+        view->setTool(Tool::Select);
+        drag(Qt::LeftButton, {2, 2}, {5, 4});
+        QCOMPARE(doc->selection(), QRect(2, 2, 4, 3));
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({10, 10}));
+        QVERIFY(doc->selection().isEmpty());
+        QCOMPARE(doc->undoStack().count(), 0);
+    }
+
+    void selectDragInsideLiftsContent()
+    {
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({2, 2}));
+        doc->setSelection(QRect(2, 2, 1, 1));
+        view->setTool(Tool::Select);
+        drag(Qt::LeftButton, {2, 2}, {4, 2});
+        QVERIFY(view->hasFloating());
+        QCOMPARE(px(4, 2), primary);
+        QCOMPARE(px(2, 2), 0u);
+        QCOMPARE(doc->selection(), QRect(4, 2, 1, 1));
+    }
+
+    void moveSelectionThenEnterCommits()
+    {
+        QSignalSpy spy(view.get(), &CanvasView::floatingChanged);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({2, 2}));
+        doc->setSelection(QRect(2, 2, 1, 1));
+        view->setTool(Tool::Move);
+        drag(Qt::LeftButton, {2, 2}, {4, 4});
+        QVERIFY(view->hasFloating());
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.last().at(0).toBool(), true);
+        drag(Qt::LeftButton, {4, 4}, {5, 5}); // continua movendo o mesmo conteúdo
+        QCOMPARE(doc->undoStack().count(), 1); // soltar não confirma
+        QTest::keyClick(view.get(), Qt::Key_Return);
+        QVERIFY(!view->hasFloating());
+        QCOMPARE(spy.count(), 2);
+        QCOMPARE(spy.last().at(0).toBool(), false);
+        QCOMPARE(px(5, 5), primary);
+        QCOMPARE(px(2, 2), 0u);
+        QCOMPARE(doc->undoStack().count(), 2);
+    }
+
+    void escCancelsFloating()
+    {
+        liftAndMoveTo55();
+        QVERIFY(view->hasFloating());
+        QTest::keyClick(view.get(), Qt::Key_Escape);
+        QVERIFY(!view->hasFloating());
+        QCOMPARE(px(2, 2), primary);
+        QCOMPARE(px(5, 5), 0u);
+        QCOMPARE(doc->undoStack().count(), 1);
+    }
+
+    void switchingToPencilCommitsFloating()
+    {
+        liftAndMoveTo55();
+        view->setTool(Tool::Pencil);
+        QVERIFY(!view->hasFloating());
+        QCOMPARE(doc->undoStack().count(), 2);
+        QCOMPARE(doc->undoStack().text(1), QStringLiteral("Mover"));
+        QCOMPARE(px(5, 5), primary);
+    }
+
+    void switchingToSelectKeepsFloating()
+    {
+        liftAndMoveTo55();
+        view->setTool(Tool::Select);
+        QVERIFY(view->hasFloating());
+    }
+
+    void switchingLayerCommitsFloating()
+    {
+        doc->sprite().addLayer(QStringLiteral("Cima"));
+        liftAndMoveTo55();
+        view->setCurrentLayer(1);
+        QCOMPARE(view->currentLayer(), 1);
+        QVERIFY(!view->hasFloating());
+        QCOMPARE(doc->undoStack().count(), 2);
+        QCOMPARE(pxl(0, 5, 5), primary);
+        QCOMPARE(pxl(1, 5, 5), 0u);
+    }
+
+    void finishInteractionCommitsFloating()
+    {
+        liftAndMoveTo55();
+        view->finishInteraction();
+        QVERIFY(!view->hasFloating());
+        QCOMPARE(doc->undoStack().count(), 2);
+    }
+
+    void moveWithoutSelectionMovesLayer()
+    {
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({0, 0}));
+        view->setTool(Tool::Move);
+        drag(Qt::LeftButton, {0, 0}, {2, 0});
+        QTest::keyClick(view.get(), Qt::Key_Enter);
+        QCOMPARE(px(2, 0), primary);
+        QCOMPARE(px(0, 0), 0u);
+        QCOMPARE(doc->undoStack().count(), 2);
+    }
+
+    void pasteImageFloatsAtSelection()
+    {
+        doc->setSelection(QRect(4, 4, 2, 2));
+        QImage img(2, 2, QImage::Format_ARGB32);
+        img.fill(primary);
+        QSignalSpy tools(view.get(), &CanvasView::toolChanged);
+        view->pasteImage(img);
+        QVERIFY(view->hasFloating());
+        QCOMPARE(view->tool(), Tool::Move);
+        QCOMPARE(tools.count(), 1);
+        QCOMPARE(px(4, 4), primary);
+        QCOMPARE(px(5, 5), primary);
+        QTest::keyClick(view.get(), Qt::Key_Return);
+        QVERIFY(!view->hasFloating());
+        QCOMPARE(doc->undoStack().count(), 1);
+        QCOMPARE(doc->undoStack().text(0), QStringLiteral("Colar"));
+    }
+
+    void pasteWithoutSelectionGoesToOrigin()
+    {
+        QImage img(1, 1, QImage::Format_ARGB32);
+        img.fill(secondary);
+        view->pasteImage(img);
+        QCOMPARE(px(0, 0), secondary);
+        view->cancelFloating();
+        QCOMPARE(px(0, 0), 0u);
+        QCOMPARE(doc->undoStack().count(), 0);
+    }
+
+    void tabletEraserTipErases()
+    {
+        fillCel(secondary);
+        sendTablet(QEvent::TabletPress, at({6, 6}), Qt::LeftButton, QPointingDevice::PointerType::Eraser);
+        sendTablet(QEvent::TabletRelease, at({6, 6}), Qt::NoButton, QPointingDevice::PointerType::Eraser);
+        QCOMPARE(px(6, 6), 0u);
+        QCOMPARE(px(7, 6), secondary);
+        QCOMPARE(doc->undoStack().count(), 1);
+    }
+
+    void hiddenLayerRepaints()
+    {
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({0, 0}));
+        view->setGridVisible(false);
+        QTest::mouseMove(view.get(), QPoint(3, 391));
+        const QPoint c = at({0, 0});
+        QCOMPARE(QColor(view->grab().toImage().pixel(c)).rgb(), QColor(primary).rgb());
+        QVERIFY(setLayerVisible(*doc, 0, false));
+        QVERIFY(QColor(view->grab().toImage().pixel(c)).rgb() != QColor(primary).rgb());
+    }
+
+    void partialRepaintUpdatesComposite()
+    {
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({7, 7}));
+        view->setGridVisible(false);
+        QTest::mouseMove(view.get(), QPoint(4, 392));
+        (void)view->grab(); // composto pronto
+        doc->sprite().ensureCel(0, 0).setPixel(9, 9, secondary);
+        doc->notifyPixelsChanged(0, 0, QRect(9, 9, 1, 1));
+        const QImage shot = view->grab().toImage();
+        QCOMPARE(QColor(shot.pixel(at({9, 9}))).rgb(), QColor(secondary).rgb());
+        QCOMPARE(QColor(shot.pixel(at({7, 7}))).rgb(), QColor(primary).rgb());
+    }
+
+    void customGridDraws()
+    {
+        view->setGridVisible(false);
+        QTest::mouseMove(view.get(), QPoint(5, 393));
+        QCOMPARE(view->customGrid(), 0);
+        view->setCustomGrid(4);
+        QCOMPARE(view->customGrid(), 4);
+        const QRectF cell = view->view().pixelRectToWidget(QRect(4, 2, 1, 1));
+        const QPoint line(int(std::floor(cell.left())), int(cell.center().y()));
+        const QRgb c = view->grab().toImage().pixel(line);
+        QVERIFY2(qBlue(c) > qRed(c) + 40, qPrintable(QColor(c).name()));
+        const QRgb off = view->grab().toImage().pixel(line + QPoint(5, 0));
+        QVERIFY(qBlue(off) < qRed(off) + 40);
     }
 };
 

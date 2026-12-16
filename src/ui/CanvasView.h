@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ToolOptions.h"
 #include "ViewTransform.h"
 
 #include <QImage>
@@ -10,12 +11,14 @@
 #include <memory>
 
 class Document;
+class FloatingSelection;
+class ShapeSession;
 class StrokeSession;
 
-enum class Tool { Pencil, Eraser };
+enum class Tool { Pencil, Eraser, Bucket, Line, Rectangle, Ellipse, Select, Move, Eyedropper };
 
-// Área de desenho: mostra o quadro atual ampliado sem suavização e recebe
-// lápis/borracha (mouse ou mesa digitalizadora), zoom pela roda e arrasto da vista.
+// Área de desenho: mostra o quadro atual ampliado sem suavização e recebe as ferramentas
+// (mouse ou mesa digitalizadora), zoom pela roda e arrasto da vista.
 // Quem chama garante que o Document vive mais que a vista ou chama
 // setDocument(nullptr) antes de destruí-lo.
 class CanvasView : public QWidget
@@ -28,13 +31,30 @@ public:
     void setDocument(Document* doc); // nullptr permitido; reseta e aplica fit()
     Document* document() const { return doc_; }
 
-    void setTool(Tool t) { tool_ = t; }
+    // Encerra a interação em andamento; fora de Select/Move, confirma o conteúdo solto.
+    void setTool(Tool t);
     Tool tool() const { return tool_; }
+    void setToolOptions(const ToolOptions& o);
+    const ToolOptions& toolOptions() const { return options_; }
     void setColors(QRgb primary, QRgb secondary);
+    // Trocar de camada ou de quadro confirma o conteúdo solto.
     void setCurrentLayer(int l);
     void setCurrentFrame(int f);
+    int currentLayer() const { return layer_; }
+    int currentFrame() const { return frame_; }
     void setGridVisible(bool on);
     bool gridVisible() const { return gridVisible_; }
+    // Grade personalizada: 0 = desligada; senão, o tamanho da célula em pixels do sprite.
+    void setCustomGrid(int cell);
+    int customGrid() const { return customGrid_; }
+
+    bool hasFloating() const { return floating_ != nullptr; }
+    void commitFloating();
+    void cancelFloating();
+    // Confirma traço, forma ou conteúdo solto em andamento.
+    void finishInteraction();
+    // Conteúdo solto no canto da seleção, ou em (0,0) sem seleção; troca para a ferramenta Mover.
+    void pasteImage(const QImage& image);
 
     ViewTransform& view() { return view_; }
 
@@ -47,6 +67,9 @@ public slots:
 signals:
     void hoverPixelChanged(QPoint pixel, bool insideSprite);
     void zoomChanged(int zoom);
+    void colorPicked(QRgb color, bool primary);
+    void toolChanged(Tool tool);
+    void floatingChanged(bool floating);
 
 protected:
     void paintEvent(QPaintEvent* ev) override;
@@ -63,34 +86,54 @@ protected:
     void focusOutEvent(QFocusEvent* ev) override;
 
 private:
-    void pressAt(QPointF pos, Qt::MouseButton button);
-    void moveTo(QPointF pos);
-    void releaseButton(Qt::MouseButton button);
-    void endStroke();
+    // O que o botão pressionado está fazendo.
+    enum class Drag { None, Stroke, Shape, Pick, SelectRect, PendingLift, MoveFloating, Ignore };
+
+    void pressAt(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifiers mods, bool eraserTip);
+    void moveTo(QPointF pos, Qt::KeyboardModifiers mods);
+    void releaseButton(Qt::MouseButton button, QPointF pos, Qt::KeyboardModifiers mods);
+    void endDrag();
+    void pick(QPoint pixel, bool primary);
+    bool liftFloating();
+    void setShapeConstrain(bool on);
     void updateHover(QPointF pos);
     void clearHover();
     void onPixelsChanged(int layer, int frame, const QRect& rect);
+    void onLayersChanged();
     void applyZoom(int newZoom, QPointF anchor);
     void fitIfPending();
+    void updateCursor();
     QSize spriteSize() const;
     QRect hoverWidgetRect() const;
+    bool showsBrushFootprint() const;
     const QImage& composite();
 
     Document* doc_ = nullptr;
     ViewTransform view_;
     Tool tool_ = Tool::Pencil;
+    ToolOptions options_;
     QRgb primary_ = qRgba(0, 0, 0, 255);
     QRgb secondary_ = qRgba(255, 255, 255, 255);
     int layer_ = 0;
     int frame_ = 0;
     bool gridVisible_ = true;
+    int customGrid_ = 0;
     bool fitPending_ = false;
 
     QImage composite_;
     bool compositeDirty_ = true;
 
+    Drag drag_ = Drag::None;
+    Qt::MouseButton dragButton_ = Qt::NoButton;
+    QPoint dragStart_;   // pixel onde o botão desceu
+    QPoint dragLast_;    // último pixel do arrasto
+    QPoint floatStart_;  // posição do conteúdo solto no início do arrasto
+    QRect selectionBefore_;
+    bool selectionMoved_ = false;
+    bool shapeConstrain_ = false;
     std::unique_ptr<StrokeSession> stroke_;
-    Qt::MouseButton strokeButton_ = Qt::NoButton;
+    std::unique_ptr<ShapeSession> shape_;
+    std::unique_ptr<FloatingSelection> floating_;
 
     int wheelAccum_ = 0; // deltas da roda ainda abaixo de um passo (120)
 

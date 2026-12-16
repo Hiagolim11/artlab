@@ -2,6 +2,10 @@
 
 #include "Composite.h"
 #include "Document.h"
+#include "FloatingSelection.h"
+#include "FloodFill.h"
+#include "ShapeAlgorithms.h"
+#include "ShapeSession.h"
 #include "Sprite.h"
 #include "StrokeSession.h"
 
@@ -11,6 +15,8 @@
 #include <QTabletEvent>
 #include <QWheelEvent>
 
+#include <QSet>
+
 #include <algorithm>
 #include <cmath>
 
@@ -19,6 +25,9 @@ const QColor kBackground(0x20, 0x20, 0x20);
 const QColor kCheckerLight(0x46, 0x42, 0x4c);
 const QColor kCheckerDark(0x3c, 0x38, 0x42);
 const QColor kGrid(0, 0, 0, 70);
+const QColor kCustomGrid(92, 200, 255, 110);
+const QColor kSymmetryAxis(0x5c, 0xc8, 0xff);
+constexpr int kCustomGridMinCell = 4; // em pixels de tela
 constexpr int kCheckerCell = 8;
 constexpr int kGridMinZoom = 8;
 constexpr int kWheelStep = 120; // um "clique" da roda (QWheelEvent::DefaultDeltasPerStep)
@@ -31,6 +40,52 @@ QBrush checkerBrush()
     p.fillRect(kCheckerCell, 0, kCheckerCell, kCheckerCell, kCheckerDark);
     p.fillRect(0, kCheckerCell, kCheckerCell, kCheckerCell, kCheckerDark);
     return QBrush(tile);
+}
+
+bool isDrawingTool(Tool t)
+{
+    switch (t) {
+    case Tool::Pencil:
+    case Tool::Eraser:
+    case Tool::Bucket:
+    case Tool::Line:
+    case Tool::Rectangle:
+    case Tool::Ellipse:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Contorno da união das células (em pixels do sprite): preto por fora, branco por dentro.
+void drawCellsOutline(QPainter& p, const ViewTransform& view, const QSet<QPoint>& cells)
+{
+    QList<QLine> black;
+    QList<QLine> white;
+    for (const QPoint& c : cells) {
+        const QRect r = view.pixelRectToWidget(QRect(c, QSize(1, 1))).toAlignedRect().adjusted(0, 0, -1, -1);
+        if (!cells.contains(c + QPoint(0, -1))) {
+            white.append(QLine(r.left(), r.top(), r.right(), r.top()));
+            black.append(QLine(r.left() - 1, r.top() - 1, r.right() + 1, r.top() - 1));
+        }
+        if (!cells.contains(c + QPoint(0, 1))) {
+            white.append(QLine(r.left(), r.bottom(), r.right(), r.bottom()));
+            black.append(QLine(r.left() - 1, r.bottom() + 1, r.right() + 1, r.bottom() + 1));
+        }
+        if (!cells.contains(c + QPoint(-1, 0))) {
+            white.append(QLine(r.left(), r.top(), r.left(), r.bottom()));
+            black.append(QLine(r.left() - 1, r.top() - 1, r.left() - 1, r.bottom() + 1));
+        }
+        if (!cells.contains(c + QPoint(1, 0))) {
+            white.append(QLine(r.right(), r.top(), r.right(), r.bottom()));
+            black.append(QLine(r.right() + 1, r.top() - 1, r.right() + 1, r.bottom() + 1));
+        }
+    }
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(Qt::black, 0));
+    p.drawLines(black);
+    p.setPen(QPen(Qt::white, 0));
+    p.drawLines(white);
 }
 } // namespace
 
@@ -45,12 +100,14 @@ CanvasView::CanvasView(QWidget* parent)
 
 CanvasView::~CanvasView()
 {
-    endStroke();
+    endDrag();
+    floating_.reset(); // confirma o conteúdo solto
 }
 
 void CanvasView::setDocument(Document* doc)
 {
-    endStroke();
+    endDrag();
+    commitFloating();
     panning_ = false;
     if (doc_)
         disconnect(doc_, nullptr, this, nullptr);
@@ -60,12 +117,36 @@ void CanvasView::setDocument(Document* doc)
     composite_ = QImage();
     compositeDirty_ = true;
     clearHover();
-    if (doc_)
+    if (doc_) {
         connect(doc_, &Document::pixelsChanged, this, &CanvasView::onPixelsChanged);
+        connect(doc_, &Document::layersChanged, this, &CanvasView::onLayersChanged);
+        connect(doc_, &Document::selectionChanged, this, [this] { update(); });
+    }
 
     fitPending_ = doc_ != nullptr;
     if (isVisible())
         fitIfPending();
+    update();
+}
+
+void CanvasView::setTool(Tool t)
+{
+    if (t == tool_)
+        return;
+    endDrag();
+    if (t != Tool::Select && t != Tool::Move)
+        commitFloating();
+    tool_ = t;
+    updateCursor();
+    update();
+    emit toolChanged(t);
+}
+
+void CanvasView::setToolOptions(const ToolOptions& o)
+{
+    if (o == options_)
+        return;
+    options_ = o;
     update();
 }
 
@@ -77,7 +158,8 @@ void CanvasView::setColors(QRgb primary, QRgb secondary)
 
 void CanvasView::setCurrentLayer(int l)
 {
-    endStroke();
+    endDrag();
+    commitFloating();
     layer_ = l;
 }
 
@@ -85,7 +167,8 @@ void CanvasView::setCurrentFrame(int f)
 {
     if (f == frame_)
         return;
-    endStroke();
+    endDrag();
+    commitFloating();
     frame_ = f;
     compositeDirty_ = true;
     update();
@@ -96,6 +179,65 @@ void CanvasView::setGridVisible(bool on)
     if (on == gridVisible_)
         return;
     gridVisible_ = on;
+    update();
+}
+
+void CanvasView::setCustomGrid(int cell)
+{
+    cell = std::max(cell, 0);
+    if (cell == customGrid_)
+        return;
+    customGrid_ = cell;
+    update();
+}
+
+void CanvasView::commitFloating()
+{
+    if (!floating_)
+        return;
+    if (drag_ == Drag::MoveFloating)
+        drag_ = Drag::Ignore;
+    auto f = std::move(floating_);
+    f->commit();
+    f.reset();
+    update();
+    emit floatingChanged(false);
+}
+
+void CanvasView::cancelFloating()
+{
+    if (!floating_)
+        return;
+    if (drag_ == Drag::MoveFloating)
+        drag_ = Drag::Ignore;
+    auto f = std::move(floating_);
+    f->cancel();
+    f.reset();
+    update();
+    emit floatingChanged(false);
+}
+
+void CanvasView::finishInteraction()
+{
+    endDrag();
+    commitFloating();
+}
+
+void CanvasView::pasteImage(const QImage& image)
+{
+    if (!doc_ || image.isNull())
+        return;
+    finishInteraction();
+    const QRect sel = doc_->selection();
+    floating_ = FloatingSelection::paste(*doc_, layer_, frame_, image, sel.isEmpty() ? QPoint(0, 0) : sel.topLeft());
+    if (!floating_)
+        return;
+    emit floatingChanged(true);
+    if (tool_ != Tool::Move) {
+        tool_ = Tool::Move;
+        updateCursor();
+        emit toolChanged(tool_);
+    }
     update();
 }
 
@@ -167,13 +309,29 @@ void CanvasView::onPixelsChanged(int /*layer*/, int frame, const QRect& rect)
 {
     if (frame != frame_)
         return;
-    compositeDirty_ = true;
+    // Recompõe só a área alterada; o composto inteiro só quando ainda não existe.
+    if (!compositeDirty_ && !composite_.isNull())
+        compositeRegion(composite_, doc_->sprite(), frame_, rect);
     update(view_.pixelRectToWidget(rect).toAlignedRect().adjusted(-1, -1, 1, 1));
+}
+
+void CanvasView::onLayersChanged()
+{
+    compositeDirty_ = true;
+    layer_ = std::clamp(layer_, 0, doc_->sprite().layerCount() - 1);
+    update();
+}
+
+bool CanvasView::showsBrushFootprint() const
+{
+    return tool_ == Tool::Pencil || tool_ == Tool::Eraser;
 }
 
 QRect CanvasView::hoverWidgetRect() const
 {
-    return view_.pixelRectToWidget(QRect(hoverPixel_, QSize(1, 1))).toAlignedRect().adjusted(-2, -2, 2, 2);
+    const int n = showsBrushFootprint() ? options_.brush.size : 1;
+    const QRect pixels(hoverPixel_ - QPoint(n, n), QSize(2 * n + 1, 2 * n + 1));
+    return view_.pixelRectToWidget(pixels).toAlignedRect().adjusted(-2, -2, 2, 2);
 }
 
 void CanvasView::paintEvent(QPaintEvent* ev)
@@ -187,6 +345,8 @@ void CanvasView::paintEvent(QPaintEvent* ev)
     const QSize sprite = spriteSize();
     const QRectF spriteRect = view_.pixelRectToWidget(QRect(QPoint(0, 0), sprite));
     const QRectF visible = spriteRect.intersected(QRectF(dirty));
+    const int z = view_.zoom();
+    const QPointF o = view_.offset();
     if (!visible.isEmpty()) {
         // Xadrez em espaço de tela: não muda de tamanho com o zoom.
         p.setBrushOrigin(0, 0);
@@ -195,32 +355,67 @@ void CanvasView::paintEvent(QPaintEvent* ev)
         p.setRenderHint(QPainter::SmoothPixmapTransform, false);
         p.drawImage(spriteRect, composite(), QRectF(QPointF(0, 0), QSizeF(sprite)));
 
-        const int z = view_.zoom();
-        if (gridVisible_ && z >= kGridMinZoom) {
-            const QPointF o = view_.offset();
-            const QPoint first = view_.widgetToPixel(visible.topLeft());
-            const QPoint last = view_.widgetToPixel(visible.bottomRight());
-            const int x0 = std::max(first.x(), 1), x1 = std::min(last.x() + 1, sprite.width() - 1);
-            const int y0 = std::max(first.y(), 1), y1 = std::min(last.y() + 1, sprite.height() - 1);
-            p.setPen(QPen(kGrid, 0));
-            for (int x = x0; x <= x1; ++x) {
+        const QPoint first = view_.widgetToPixel(visible.topLeft());
+        const QPoint last = view_.widgetToPixel(visible.bottomRight());
+        auto drawGrid = [&](int step, const QColor& color) {
+            const int x0 = std::max((first.x() / step) * step, step);
+            const int x1 = std::min(last.x() + 1, sprite.width() - 1);
+            const int y0 = std::max((first.y() / step) * step, step);
+            const int y1 = std::min(last.y() + 1, sprite.height() - 1);
+            p.setPen(QPen(color, 0));
+            for (int x = x0; x <= x1; x += step) {
                 const qreal wx = std::floor(o.x() + x * z);
                 p.drawLine(QPointF(wx, spriteRect.top()), QPointF(wx, spriteRect.bottom() - 1));
             }
-            for (int y = y0; y <= y1; ++y) {
+            for (int y = y0; y <= y1; y += step) {
                 const qreal wy = std::floor(o.y() + y * z);
                 p.drawLine(QPointF(spriteRect.left(), wy), QPointF(spriteRect.right() - 1, wy));
             }
+        };
+        if (gridVisible_ && z >= kGridMinZoom)
+            drawGrid(1, kGrid);
+        if (customGrid_ > 0 && customGrid_ * z >= kCustomGridMinCell)
+            drawGrid(customGrid_, kCustomGrid);
+    }
+
+    // Eixos de espelhamento.
+    if (options_.symmetry.horizontal || options_.symmetry.vertical) {
+        QPen axis(kSymmetryAxis, 0, Qt::DashLine);
+        p.setPen(axis);
+        if (options_.symmetry.horizontal) {
+            const int ax2 = options_.symmetry.axisX2 < 0 ? sprite.width() : options_.symmetry.axisX2;
+            const qreal wx = std::floor(o.x() + ax2 * z / 2.0);
+            p.drawLine(QPointF(wx, spriteRect.top()), QPointF(wx, spriteRect.bottom() - 1));
+        }
+        if (options_.symmetry.vertical) {
+            const int ay2 = options_.symmetry.axisY2 < 0 ? sprite.height() : options_.symmetry.axisY2;
+            const qreal wy = std::floor(o.y() + ay2 * z / 2.0);
+            p.drawLine(QPointF(spriteRect.left(), wy), QPointF(spriteRect.right() - 1, wy));
         }
     }
 
-    if (hasHover_ && hoverInside_ && !panning_) {
-        const QRect r = view_.pixelRectToWidget(QRect(hoverPixel_, QSize(1, 1))).toAlignedRect();
+    // Seleção: tracejado preto sobre linha branca.
+    const QRect sel = doc_->selection();
+    if (!sel.isEmpty()) {
+        const QRect r = view_.pixelRectToWidget(sel).toAlignedRect().adjusted(0, 0, -1, -1);
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(Qt::black, 0));
-        p.drawRect(r.adjusted(-1, -1, 0, 0));
         p.setPen(QPen(Qt::white, 0));
-        p.drawRect(r.adjusted(0, 0, -1, -1));
+        p.drawRect(r);
+        QPen dash(Qt::black, 0, Qt::CustomDashLine);
+        dash.setDashPattern({4, 4});
+        p.setPen(dash);
+        p.drawRect(r);
+    }
+
+    if (hasHover_ && hoverInside_ && !panning_) {
+        QSet<QPoint> cells;
+        if (showsBrushFootprint()) {
+            for (const QPoint& d : brushFootprint(options_.brush.size, options_.brush.shape))
+                cells.insert(hoverPixel_ + d);
+        } else {
+            cells.insert(hoverPixel_);
+        }
+        drawCellsOutline(p, view_, cells);
     }
 }
 
@@ -261,33 +456,127 @@ void CanvasView::clearHover()
     hoverInside_ = false;
 }
 
-void CanvasView::pressAt(QPointF pos, Qt::MouseButton button)
+void CanvasView::updateCursor()
 {
-    if (stroke_ || panning_)
+    if (panning_)
+        setCursor(Qt::ClosedHandCursor);
+    else if (spaceHeld_)
+        setCursor(Qt::OpenHandCursor);
+    else if (tool_ == Tool::Move)
+        setCursor(Qt::SizeAllCursor);
+    else
+        setCursor(Qt::CrossCursor);
+}
+
+void CanvasView::pick(QPoint pixel, bool primary)
+{
+    if (const auto c = colorAt(doc_->sprite(), frame_, pixel))
+        emit colorPicked(*c, primary);
+}
+
+bool CanvasView::liftFloating()
+{
+    if (floating_)
+        return true;
+    floating_ = FloatingSelection::lift(*doc_, layer_, frame_);
+    if (!floating_)
+        return false;
+    emit floatingChanged(true);
+    return true;
+}
+
+void CanvasView::pressAt(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifiers mods, bool eraserTip)
+{
+    if (drag_ != Drag::None || panning_)
         return;
     if (button == Qt::MiddleButton || (button == Qt::LeftButton && spaceHeld_)) {
         panning_ = true;
         panButton_ = button;
         panStart_ = pos;
         panOffsetStart_ = view_.offset();
-        setCursor(Qt::ClosedHandCursor);
+        updateCursor();
         update();
         return;
     }
     if (!doc_ || (button != Qt::LeftButton && button != Qt::RightButton))
         return;
 
-    const QRgb color = button == Qt::RightButton ? secondary_ : primary_;
-    const auto mode = tool_ == Tool::Eraser ? StrokeSession::Mode::Erase : StrokeSession::Mode::Paint;
-    auto stroke = std::make_unique<StrokeSession>(*doc_, layer_, frame_, color, mode);
-    if (!stroke->isActive())
+    const QPoint pixel = view_.widgetToPixel(pos);
+    const bool primary = button == Qt::LeftButton;
+    const QRgb color = primary ? primary_ : secondary_;
+    Tool tool = tool_;
+    if (eraserTip && isDrawingTool(tool))
+        tool = Tool::Eraser;
+    else if ((mods & Qt::AltModifier) && isDrawingTool(tool))
+        tool = Tool::Eyedropper;
+
+    dragButton_ = button;
+    dragStart_ = pixel;
+    dragLast_ = pixel;
+
+    switch (tool) {
+    case Tool::Pencil:
+    case Tool::Eraser: {
+        commitFloating();
+        const auto mode = tool == Tool::Eraser ? StrokeSession::Mode::Erase : StrokeSession::Mode::Paint;
+        auto stroke = std::make_unique<StrokeSession>(*doc_, layer_, frame_, color, mode,
+                                                      StrokeOptions{options_.brush, options_.symmetry});
+        if (!stroke->isActive())
+            return;
+        stroke_ = std::move(stroke);
+        drag_ = Drag::Stroke;
+        stroke_->addPoint(pixel);
         return;
-    stroke_ = std::move(stroke);
-    strokeButton_ = button;
-    stroke_->addPoint(view_.widgetToPixel(pos));
+    }
+    case Tool::Bucket:
+        commitFloating();
+        fillAt(*doc_, layer_, frame_, pixel, color, options_.fillTolerance, options_.fillContiguous);
+        drag_ = Drag::Ignore;
+        return;
+    case Tool::Line:
+    case Tool::Rectangle:
+    case Tool::Ellipse: {
+        commitFloating();
+        ShapeOptions so;
+        so.kind = tool == Tool::Line ? ShapeKind::Line : tool == Tool::Rectangle ? ShapeKind::Rectangle : ShapeKind::Ellipse;
+        so.filled = options_.shapeFilled;
+        so.stroke = StrokeOptions{options_.brush, options_.symmetry};
+        auto shape = std::make_unique<ShapeSession>(*doc_, layer_, frame_, color, so);
+        if (!shape->isActive())
+            return;
+        shape_ = std::move(shape);
+        drag_ = Drag::Shape;
+        shapeConstrain_ = mods & Qt::ShiftModifier;
+        shape_->update(dragStart_, pixel, shapeConstrain_);
+        return;
+    }
+    case Tool::Eyedropper:
+        drag_ = Drag::Pick;
+        pick(pixel, primary);
+        return;
+    case Tool::Select:
+        if (floating_ && floating_->rect().contains(pixel)) {
+            drag_ = Drag::MoveFloating;
+            floatStart_ = floating_->position();
+        } else if (!floating_ && doc_->selection().contains(pixel)) {
+            drag_ = Drag::PendingLift; // levanta no primeiro movimento; um clique só desmarca
+        } else {
+            commitFloating();
+            drag_ = Drag::SelectRect;
+            selectionBefore_ = doc_->selection();
+            selectionMoved_ = false;
+        }
+        return;
+    case Tool::Move:
+        if (!liftFloating())
+            return;
+        drag_ = Drag::MoveFloating;
+        floatStart_ = floating_->position();
+        return;
+    }
 }
 
-void CanvasView::moveTo(QPointF pos)
+void CanvasView::moveTo(QPointF pos, Qt::KeyboardModifiers /*mods*/)
 {
     if (panning_) {
         view_.setOffset(panOffsetStart_ + (pos - panStart_));
@@ -295,42 +584,109 @@ void CanvasView::moveTo(QPointF pos)
         return;
     }
     updateHover(pos);
-    if (stroke_)
-        stroke_->addPoint(view_.widgetToPixel(pos));
+    const QPoint pixel = view_.widgetToPixel(pos);
+    const bool changed = pixel != dragLast_;
+    dragLast_ = pixel;
+    switch (drag_) {
+    case Drag::Stroke:
+        stroke_->addPoint(pixel);
+        break;
+    case Drag::Shape:
+        if (changed)
+            shape_->update(dragStart_, pixel, shapeConstrain_);
+        break;
+    case Drag::Pick:
+        if (changed)
+            pick(pixel, dragButton_ == Qt::LeftButton);
+        break;
+    case Drag::SelectRect:
+        if (pixel != dragStart_)
+            selectionMoved_ = true;
+        if (selectionMoved_)
+            doc_->setSelection(rectFromCorners(dragStart_, pixel));
+        break;
+    case Drag::PendingLift:
+        if (pixel == dragStart_)
+            break;
+        if (!liftFloating()) {
+            drag_ = Drag::Ignore;
+            break;
+        }
+        drag_ = Drag::MoveFloating;
+        floatStart_ = floating_->position();
+        [[fallthrough]];
+    case Drag::MoveFloating:
+        floating_->moveTo(floatStart_ + (pixel - dragStart_));
+        break;
+    case Drag::None:
+    case Drag::Ignore:
+        break;
+    }
 }
 
-void CanvasView::releaseButton(Qt::MouseButton button)
+void CanvasView::releaseButton(Qt::MouseButton button, QPointF pos, Qt::KeyboardModifiers mods)
 {
     if (panning_ && button == panButton_) {
         panning_ = false;
         panButton_ = Qt::NoButton;
-        setCursor(spaceHeld_ ? Qt::OpenHandCursor : Qt::CrossCursor);
+        updateCursor();
         update();
         return;
     }
-    if (stroke_ && button == strokeButton_)
-        endStroke();
+    if (drag_ == Drag::None || button != dragButton_)
+        return;
+    const QPoint pixel = view_.widgetToPixel(pos);
+    switch (drag_) {
+    case Drag::Shape:
+        shapeConstrain_ = mods & Qt::ShiftModifier;
+        shape_->update(dragStart_, pixel, shapeConstrain_);
+        break;
+    case Drag::SelectRect:
+        if (pixel != dragStart_)
+            selectionMoved_ = true;
+        doc_->setSelection(selectionMoved_ ? rectFromCorners(dragStart_, pixel) : QRect());
+        break;
+    case Drag::PendingLift:
+        doc_->setSelection(QRect()); // clique sem arrastar dentro da seleção desmarca
+        break;
+    default:
+        break;
+    }
+    endDrag();
 }
 
-void CanvasView::endStroke()
+void CanvasView::endDrag()
 {
-    if (!stroke_)
+    if (stroke_) {
+        stroke_->finish();
+        stroke_.reset();
+    }
+    if (shape_) {
+        shape_->commit();
+        shape_.reset();
+    }
+    drag_ = Drag::None;
+    dragButton_ = Qt::NoButton;
+}
+
+void CanvasView::setShapeConstrain(bool on)
+{
+    if (drag_ != Drag::Shape || shapeConstrain_ == on)
         return;
-    stroke_->finish();
-    stroke_.reset();
-    strokeButton_ = Qt::NoButton;
+    shapeConstrain_ = on;
+    shape_->update(dragStart_, dragLast_, shapeConstrain_);
 }
 
 void CanvasView::mousePressEvent(QMouseEvent* ev)
 {
     updateHover(ev->position());
-    pressAt(ev->position(), ev->button());
+    pressAt(ev->position(), ev->button(), ev->modifiers(), false);
     ev->accept();
 }
 
 void CanvasView::mouseMoveEvent(QMouseEvent* ev)
 {
-    moveTo(ev->position());
+    moveTo(ev->position(), ev->modifiers());
     ev->accept();
 }
 
@@ -338,7 +694,7 @@ void CanvasView::mouseReleaseEvent(QMouseEvent* ev)
 {
     // O Qt mantém o mouse capturado durante o arrasto, então soltar fora do
     // widget também chega aqui e encerra o traço.
-    releaseButton(ev->button());
+    releaseButton(ev->button(), ev->position(), ev->modifiers());
     ev->accept();
 }
 
@@ -363,17 +719,19 @@ void CanvasView::wheelEvent(QWheelEvent* ev)
 
 void CanvasView::tabletEvent(QTabletEvent* ev)
 {
-    // A caneta age como o botão esquerdo; aceitar impede o mouse sintético duplicado.
+    // A caneta age como o botão esquerdo; a ponta-borracha apaga. Aceitar impede o
+    // mouse sintético duplicado.
     switch (ev->type()) {
     case QEvent::TabletPress:
         updateHover(ev->position());
-        pressAt(ev->position(), Qt::LeftButton);
+        pressAt(ev->position(), Qt::LeftButton, ev->modifiers(),
+                ev->pointerType() == QPointingDevice::PointerType::Eraser);
         break;
     case QEvent::TabletMove:
-        moveTo(ev->position());
+        moveTo(ev->position(), ev->modifiers());
         break;
     case QEvent::TabletRelease:
-        releaseButton(Qt::LeftButton);
+        releaseButton(Qt::LeftButton, ev->position(), ev->modifiers());
         break;
     default:
         QWidget::tabletEvent(ev);
@@ -384,35 +742,68 @@ void CanvasView::tabletEvent(QTabletEvent* ev)
 
 void CanvasView::keyPressEvent(QKeyEvent* ev)
 {
-    if (ev->key() == Qt::Key_Space) {
+    switch (ev->key()) {
+    case Qt::Key_Space:
         if (!ev->isAutoRepeat() && !spaceHeld_) {
             spaceHeld_ = true;
-            if (!panning_)
-                setCursor(Qt::OpenHandCursor);
+            updateCursor();
         }
-        ev->accept();
+        break;
+    case Qt::Key_Shift:
+        setShapeConstrain(true);
+        break;
+    case Qt::Key_Escape:
+        if (drag_ == Drag::Shape) {
+            shape_->cancel();
+            shape_.reset();
+            drag_ = Drag::Ignore;
+        } else if (drag_ == Drag::SelectRect) {
+            doc_->setSelection(selectionBefore_);
+            drag_ = Drag::Ignore;
+        } else if (floating_) {
+            cancelFloating();
+        } else {
+            QWidget::keyPressEvent(ev);
+            return;
+        }
+        break;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        if (!floating_) {
+            QWidget::keyPressEvent(ev);
+            return;
+        }
+        commitFloating();
+        break;
+    default:
+        QWidget::keyPressEvent(ev);
         return;
     }
-    QWidget::keyPressEvent(ev);
+    ev->accept();
 }
 
 void CanvasView::keyReleaseEvent(QKeyEvent* ev)
 {
-    if (ev->key() == Qt::Key_Space) {
+    switch (ev->key()) {
+    case Qt::Key_Space:
         if (!ev->isAutoRepeat()) {
             spaceHeld_ = false;
-            if (!panning_)
-                setCursor(Qt::CrossCursor);
+            updateCursor();
         }
-        ev->accept();
+        break;
+    case Qt::Key_Shift:
+        setShapeConstrain(false);
+        break;
+    default:
+        QWidget::keyReleaseEvent(ev);
         return;
     }
-    QWidget::keyReleaseEvent(ev);
+    ev->accept();
 }
 
 void CanvasView::leaveEvent(QEvent* ev)
 {
-    if (!stroke_ && !panning_)
+    if (drag_ == Drag::None && !panning_)
         clearHover();
     QWidget::leaveEvent(ev);
 }
@@ -420,7 +811,6 @@ void CanvasView::leaveEvent(QEvent* ev)
 void CanvasView::focusOutEvent(QFocusEvent* ev)
 {
     spaceHeld_ = false;
-    if (!panning_)
-        setCursor(Qt::CrossCursor);
+    updateCursor();
     QWidget::focusOutEvent(ev);
 }
