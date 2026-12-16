@@ -163,6 +163,18 @@ MainWindow::~MainWindow()
     layersPanel_->setDocument(nullptr);
     timelinePanel_->setDocument(nullptr);
     previewPanel_->setDocument(nullptr);
+    // Ao ser destruída, a pilha de desfazer avisa "voltou ao salvo": a janela, já pela metade,
+    // não pode receber esse aviso.
+    releaseDocument(doc_.get());
+    doc_.reset();
+}
+
+void MainWindow::releaseDocument(Document* doc)
+{
+    if (!doc)
+        return;
+    doc->disconnect(this);
+    doc->undoStack().disconnect(this);
 }
 
 void MainWindow::createActions()
@@ -415,6 +427,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
         recovery_->clear(); // a cópia era do documento que sai
     ++changeSerial_;
     std::unique_ptr<Document> old = std::move(doc_);
+    releaseDocument(old.get()); // o que sai não mexe mais no título nem na recuperação
     doc_ = std::move(doc);
     canvas_->setDocument(doc_.get());
     palettePanel_->setDocument(doc_.get());

@@ -84,6 +84,7 @@ private:
     void createStatusBar();
     QDockWidget* addPanel(QWidget* panel, const QString& title, const char* objectName,
                           Qt::DockWidgetArea area = Qt::RightDockWidgetArea);
+    void releaseDocument(Document* doc);
     void updateUndoActions();
     void undo();
     void redo();

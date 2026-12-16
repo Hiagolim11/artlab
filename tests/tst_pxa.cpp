@@ -1,5 +1,6 @@
 #include <QtTest>
 #include <QElapsedTimer>
+#include <QLibraryInfo>
 #include <QJsonObject>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -341,6 +342,9 @@ private slots:
         qInfo("256x256, 20 camadas, 100 quadros: salvar %lld ms, abrir %lld ms, %lld KiB", saveMs, loadMs,
               QFileInfo(path).size() / 1024);
         QCOMPARE(back->cel(7, 42), s->cel(7, 42));
+        // O tempo só vale com o Qt de release: o do Windows no CI é Debug (libpng e zlib sem otimização).
+        if (QLibraryInfo::isDebugBuild())
+            QSKIP("Qt compilado em Debug: tempo medido acima só como informação");
         QVERIFY(saveMs < 3000);
         QVERIFY(loadMs < 3000);
     }

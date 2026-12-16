@@ -601,6 +601,22 @@ private slots:
         QCOMPARE(w.canvas()->document(), w.document());
     }
 
+    void importOverDiscardedChangesStaysModified()
+    {
+        // O documento que sai (descartado) não pode mexer no título do novo ao ser destruído.
+        QTemporaryDir in;
+        const QString png = writePng(in.filePath(QStringLiteral("i.png")), {5, 3}, qRgb(10, 20, 30));
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        paint(*w.document(), {1, 1}, {1, 1});
+        w.askOpenPaths = [&](const QString&, const QString&, bool) { return QStringList{png}; };
+        findAction(&w, QStringLiteral("PNG…"))->trigger();
+        QCOMPARE(asked, 1);
+        QCOMPARE(w.document()->sprite().size(), QSize(5, 3));
+        QVERIFY(w.document()->isModified());
+        QVERIFY(w.isWindowModified());
+    }
+
     void importSequenceFromMenu()
     {
         QTemporaryDir in;
