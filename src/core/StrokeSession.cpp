@@ -17,9 +17,7 @@ StrokeSession::StrokeSession(Document& doc, int layer, int frame, QRgb color, Mo
     , options_(options)
     , pixelPerfect_(mode == Mode::Paint && options.brush.pixelPerfect && options.brush.size == 1)
 {
-    const Sprite& s = doc.sprite();
-    active_ = layer >= 0 && layer < s.layerCount() && frame >= 0 && frame < s.frameCount()
-              && s.layer(layer).visible && !s.layer(layer).locked;
+    active_ = doc.sprite().isEditable(layer, frame);
 }
 
 StrokeSession::~StrokeSession()

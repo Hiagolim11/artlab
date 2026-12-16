@@ -55,6 +55,9 @@ public:
     int addLayer(const QString& name);
     int addFrame(int durationMs = 100);
 
+    // A cel existe e a camada pode ser editada (visível e destravada).
+    bool isEditable(int layer, int frame) const;
+
     const QImage& cel(int layer, int frame) const;
     QImage& ensureCel(int layer, int frame);
     bool setCel(int layer, int frame, QImage image);

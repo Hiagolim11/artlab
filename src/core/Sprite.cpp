@@ -94,3 +94,8 @@ bool Sprite::setCel(int layer, int frame, QImage image)
     cels_[size_t(layer)][size_t(frame)] = std::move(image);
     return true;
 }
+
+bool Sprite::isEditable(int layer, int frame) const
+{
+    return validCel(layer, frame) && layers_[size_t(layer)].visible && !layers_[size_t(layer)].locked;
+}
