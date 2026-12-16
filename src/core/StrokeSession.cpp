@@ -40,6 +40,8 @@ void StrokeSession::addPoint(QPoint pixel)
     QImage* cel = nullptr;
     auto celForWriting = [&]() -> QImage& {
         if (!cel) {
+            if (before_.isNull())
+                hadCel_ = !sprite.cel(layer_, frame_).isNull();
             cel = &sprite.ensureCel(layer_, frame_);
             if (before_.isNull())
                 before_ = *cel; // compartilhamento implícito: a cel se separa na primeira escrita
@@ -73,6 +75,18 @@ void StrokeSession::addPoint(QPoint pixel)
         dirty_ |= changed;
         doc_.notifyPixelsChanged(layer_, frame_, changed);
     }
+}
+
+void StrokeSession::cancel()
+{
+    if (finished_)
+        return;
+    finished_ = true;
+    if (!active_ || before_.isNull())
+        return;
+    doc_.sprite().setCel(layer_, frame_, hadCel_ ? before_ : QImage());
+    if (!dirty_.isEmpty())
+        doc_.notifyPixelsChanged(layer_, frame_, dirty_);
 }
 
 bool StrokeSession::finish()

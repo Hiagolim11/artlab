@@ -4,6 +4,7 @@
 #include "ExportDialog.h"
 #include "Import.h"
 #include "Recovery.h"
+#include "UiMode.h"
 
 #include <QMainWindow>
 #include <QMessageBox>
@@ -34,6 +35,7 @@ class QLabel;
 class QMenu;
 class QTimer;
 class TimelinePanel;
+class TouchShell;
 class ToolOptionsPanel;
 class Sprite;
 struct NewSpriteOptions;
@@ -43,9 +45,11 @@ class MainWindow : public QMainWindow
 {
     Q_OBJECT
 public:
-    explicit MainWindow(QWidget* parent = nullptr); // começa com um sprite 32×32 transparente
+    // Começa com um sprite 32×32 transparente. options: janela clássica ou de toque, Android.
+    explicit MainWindow(QWidget* parent = nullptr, const MainWindowOptions& options = {});
     ~MainWindow() override;
 
+    const MainWindowOptions& options() const { return options_; }
     Document* document() const { return doc_.get(); }
     CanvasView* canvas() const { return canvas_; }
     ColorSwatches* swatches() const { return swatches_; }
@@ -71,6 +75,9 @@ public:
     void offerRecovery();
     // Arquivos recentes (mais recente primeiro, até 10), compartilhados entre as janelas.
     QStringList recentFiles() const;
+    // Ciclo de vida do app (no Android, ligado a qApp): fora de Active grava a cópia de recuperação,
+    // pausa a reprodução e o relógio dos efeitos; de volta a Active, o relógio anda de novo.
+    void onApplicationStateChanged(Qt::ApplicationState state);
 
     // Ganchos para teste (padrão = diálogos reais).
     std::function<QMessageBox::StandardButton(const QString& docName)> askSaveChanges; // Save | Discard | Cancel
@@ -88,12 +95,17 @@ public:
     std::function<void(const QString& title, const QString& text)> showAbout;
     // Mostra as Preferências (padrão: dialog.exec()).
     std::function<int(PreferencesDialog& dialog)> execPreferences;
+    // Entrega um arquivo pronto ao "Compartilhar" do sistema (padrão: shareFileWithAndroid). false = falhou.
+    std::function<bool(const QString& path, const QString& mime)> shareFile;
 
 protected:
     void closeEvent(QCloseEvent* ev) override;
     void changeEvent(QEvent* ev) override;
     void showEvent(QShowEvent* ev) override;
     void hideEvent(QHideEvent* ev) override;
+    void keyPressEvent(QKeyEvent* ev) override;
+    void keyReleaseEvent(QKeyEvent* ev) override;
+    bool eventFilter(QObject* watched, QEvent* ev) override;
 
 private:
     void createActions();
@@ -102,6 +114,8 @@ private:
     void createStatusBar();
     void createThemeControls();
     void createHelpMenu();
+    void createTouchShell();
+    void updateContextBar();
     void applyTheme(const Theme& theme);
     void applyEffectsLevel(EffectsLevel level);
     void updateToolPulse();
@@ -140,6 +154,9 @@ private:
     void onImportSpritesheet();
     void adoptImported(std::unique_ptr<Sprite> sprite, const QString& error);
     void onExport();
+    void onShare();
+    ExportRequest initialExportRequest() const;
+    void exportToChosenFile(const ExportRequest& request);
     void onImportPalette();
     void onExportPalette();
     void addRecentFile(const QString& path);
@@ -150,6 +167,7 @@ private:
     QString documentBaseName() const;
 
     std::unique_ptr<Document> doc_;
+    MainWindowOptions options_;
     ThemeManager* themes_ = nullptr;
     LogoWidget* logo_ = nullptr;
     QToolButton* themeButton_ = nullptr;
@@ -175,10 +193,20 @@ private:
     quint64 changeSerial_ = 0;    // sobe a cada mudança da pilha de desfazer ou troca de documento
     quint64 autosavedSerial_ = 0; // valor na última cópia de recuperação
     std::optional<ExportRequest> lastExport_;
+    // Como o diálogo Exportar padrão se apresenta: com campo de arquivo (desktop), arquivo escolhido
+    // depois pelo seletor (Exportar no Android) ou Compartilhar.
+    enum class ExportMode { Path, FileAfter, Share };
+    ExportMode exportMode_ = ExportMode::Path;
     QActionGroup* toolGroup_ = nullptr;
     QList<std::pair<Tool, QAction*>> toolActions_;
     QAction* undoAction_ = nullptr;
     QAction* redoAction_ = nullptr;
+    QAction* swapAction_ = nullptr;
+    // Modo toque.
+    TouchShell* shell_ = nullptr;
+    QMenu* touchMenu_ = nullptr;
+    QAction* confirmAction_ = nullptr;
+    QAction* cancelAction_ = nullptr;
     QLabel* sizeLabel_ = nullptr;
     QLabel* zoomLabel_ = nullptr;
     QLabel* positionLabel_ = nullptr;

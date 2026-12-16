@@ -1,8 +1,9 @@
 #include "NewSpriteDialog.h"
 
+#include "DialogPresentation.h"
 #include "Sprite.h"
+#include "TouchColorDialog.h"
 
-#include <QColorDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -66,9 +67,9 @@ NewSpriteDialog::NewSpriteDialog(QWidget* parent)
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
-    auto* layout = new QVBoxLayout(this);
+    auto* layout = new QVBoxLayout(touchDialogBody(this));
     layout->addLayout(form);
-    layout->addWidget(buttons);
+    addDialogButtons(this, buttons);
 }
 
 NewSpriteOptions NewSpriteDialog::options() const
@@ -89,11 +90,10 @@ void NewSpriteDialog::setPreset(int size)
 
 void NewSpriteDialog::pickColor()
 {
-    const QColor c = QColorDialog::getColor(QColor::fromRgba(background_), this, tr("Cor do fundo"),
-                                            QColorDialog::ShowAlphaChannel);
-    if (!c.isValid())
+    const auto c = ::pickColor(background_, this, tr("Cor do fundo"));
+    if (!c)
         return;
-    background_ = c.rgba();
+    background_ = *c;
     color_->setChecked(true);
     updateColorButton();
 }

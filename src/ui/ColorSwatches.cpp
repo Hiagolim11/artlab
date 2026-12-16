@@ -1,6 +1,7 @@
 #include "ColorSwatches.h"
 
-#include <QColorDialog>
+#include "TouchColorDialog.h"
+
 #include <QMouseEvent>
 #include <QPainter>
 
@@ -68,13 +69,11 @@ void ColorSwatches::mousePressEvent(QMouseEvent* ev)
     if (!isPrimary && !secondaryRect().contains(pos))
         return;
     const QRgb current = isPrimary ? primary_ : secondary_;
-    const QColor c = QColorDialog::getColor(QColor::fromRgba(current), this,
-                                            isPrimary ? tr("Cor primária") : tr("Cor secundária"),
-                                            QColorDialog::ShowAlphaChannel);
-    if (!c.isValid())
+    const auto c = pickColor(current, this, isPrimary ? tr("Cor primária") : tr("Cor secundária"));
+    if (!c)
         return;
     if (isPrimary)
-        setPrimary(c.rgba());
+        setPrimary(*c);
     else
-        setSecondary(c.rgba());
+        setSecondary(*c);
 }

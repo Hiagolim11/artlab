@@ -8,22 +8,24 @@
 
 class Document;
 class PaletteGrid;
+class QBoxLayout;
 class QPushButton;
 
-// Painel Paleta: mostra as cores do documento em células de 16×16. Clique escolhe a cor
+// Painel Paleta: mostra as cores do documento em células de 16×16 (48×48 no modo toque). Clique escolhe a cor
 // (esquerdo = primária, direito = secundária), arrastar reordena, duplo clique edita.
 // Cada mudança é um passo de desfazer.
 class PalettePanel : public QWidget
 {
     Q_OBJECT
 public:
-    static constexpr int kCell = 16;
+    static constexpr int kCell = 16; // lado da célula no modo clássico
 
     explicit PalettePanel(QWidget* parent = nullptr);
 
     void setDocument(Document* doc); // nullptr permitido; acompanha paletteChanged
     void setCurrentColor(QRgb c);    // cor que "Adicionar" acrescenta (a primária)
     int selectedIndex() const { return selected_; }
+    int cellSize() const { return cell_; }
     QRect cellRect(int index) const; // em coordenadas do filho "paletteGrid"; vazio se não existe
 
     // Pergunta a nova cor de uma célula; nullopt = cancelado. Padrão: QColorDialog com alfa.
@@ -44,11 +46,14 @@ private:
     void cellDoubleClicked(int index);
     void addColor();
     void removeColor();
+    void resizeEvent(QResizeEvent* ev) override;
 
     Document* doc_ = nullptr;
     PaletteGrid* grid_ = nullptr;
     QPushButton* addButton_ = nullptr;
     QPushButton* removeButton_ = nullptr;
+    QBoxLayout* layout_ = nullptr;
+    int cell_ = kCell;
     QRgb current_ = qRgba(0, 0, 0, 255);
     int selected_ = -1;
 };

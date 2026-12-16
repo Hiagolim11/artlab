@@ -29,6 +29,31 @@ private slots:
         QCOMPARE(doc->sprite().cel(0, 0).pixel(2, 0), red);
     }
 
+    void cancelRestoresCelWithoutUndo()
+    {
+        doc->sprite().ensureCel(0, 0).setPixel(1, 1, red);
+        const QImage before = doc->sprite().cel(0, 0).copy();
+        {
+            StrokeSession s(*doc, 0, 0, qRgba(0, 0, 255, 255), StrokeSession::Mode::Paint);
+            s.addPoint({0, 0});
+            s.addPoint({4, 0});
+            QCOMPARE(doc->sprite().cel(0, 0).pixel(2, 0), qRgba(0, 0, 255, 255));
+            s.cancel();
+            QVERIFY(!s.finish());
+        }
+        QCOMPARE(doc->sprite().cel(0, 0), before);
+        QCOMPARE(doc->undoStack().count(), 0);
+    }
+
+    void cancelOnEmptyCelLeavesNoCel()
+    {
+        StrokeSession s(*doc, 0, 0, red, StrokeSession::Mode::Paint);
+        s.addPoint({3, 3});
+        s.cancel();
+        QVERIFY(doc->sprite().cel(0, 0).isNull());
+        QCOMPARE(doc->undoStack().count(), 0);
+    }
+
     void pixelsAppearWhileDrawing()
     {
         StrokeSession s(*doc, 0, 0, red, StrokeSession::Mode::Paint);

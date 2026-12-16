@@ -32,6 +32,9 @@ public:
     bool isActive() const { return active_; }
     void addPoint(QPoint pixel);
     bool finish();
+    // Desiste do traço: a cel volta ao que era antes (sem cel, se não havia) e nada vai para o
+    // desfazer. Depois dele finish() devolve false.
+    void cancel();
 
 private:
     Document& doc_;
@@ -47,5 +50,6 @@ private:
     bool hasLast_ = false;
     QPoint last_;
     QImage before_;
+    bool hadCel_ = true;
     QRect dirty_;
 };

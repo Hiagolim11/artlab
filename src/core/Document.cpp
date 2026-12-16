@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-#include <QFileInfo>
+#include "FileIO.h"
 
 #include "Sprite.h"
 
@@ -28,7 +28,7 @@ QString Document::displayName() const
 {
     if (filePath_.isEmpty())
         return tr("Sem título");
-    return QFileInfo(filePath_).fileName();
+    return displayFileName(filePath_);
 }
 
 void Document::notifyPixelsChanged(int layer, int frame, const QRect& rect)

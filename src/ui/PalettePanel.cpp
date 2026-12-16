@@ -3,8 +3,10 @@
 #include "Document.h"
 #include "PaletteOps.h"
 #include "Sprite.h"
+#include "TouchColorDialog.h"
+#include "TouchLayout.h"
+#include "UiMode.h"
 
-#include <QColorDialog>
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QPainter>
@@ -28,9 +30,9 @@ public:
 
     void relayout()
     {
-        const int cols = std::max(1, width() / PalettePanel::kCell);
+        const int cols = std::max(1, width() / panel_->cellSize());
         const int rows = (panel_->colorCount() + cols - 1) / cols;
-        setMinimumHeight(std::max(rows, 1) * PalettePanel::kCell);
+        setMinimumHeight(std::max(rows, 1) * panel_->cellSize());
         update();
     }
 
@@ -51,7 +53,7 @@ protected:
             const QRgb c = colors.at(i);
             if (qAlpha(c) < 255) {
                 // Xadrez para mostrar a transparência.
-                const int h = PalettePanel::kCell / 2;
+                const int h = panel_->cellSize() / 2;
                 p.fillRect(r, QColor(0x46, 0x42, 0x4c));
                 p.fillRect(QRect(r.topLeft(), QSize(h, h)), QColor(0x3c, 0x38, 0x42));
                 p.fillRect(QRect(r.topLeft() + QPoint(h, h), QSize(h, h)), QColor(0x3c, 0x38, 0x42));
@@ -104,13 +106,9 @@ private:
 PalettePanel::PalettePanel(QWidget* parent)
     : QWidget(parent)
 {
-    askColor = [this](QRgb c) -> std::optional<QRgb> {
-        const QColor chosen = QColorDialog::getColor(QColor::fromRgba(c), this, tr("Editar cor"),
-                                                     QColorDialog::ShowAlphaChannel);
-        if (!chosen.isValid())
-            return std::nullopt;
-        return chosen.rgba();
-    };
+    if (touchUi())
+        cell_ = kTouchTarget;
+    askColor = [this](QRgb c) { return pickColor(c, this, tr("Editar cor")); };
 
     grid_ = new PaletteGrid(this);
     auto* scroll = new QScrollArea(this);
@@ -131,12 +129,31 @@ PalettePanel::PalettePanel(QWidget* parent)
     auto* buttons = new QHBoxLayout;
     buttons->addWidget(addButton_);
     buttons->addWidget(removeButton_);
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(4, 4, 4, 4);
-    layout->addWidget(scroll, 1);
-    layout->addLayout(buttons);
+    layout_ = new QBoxLayout(QBoxLayout::TopToBottom, this);
+    layout_->setContentsMargins(4, 4, 4, 4);
+    layout_->addWidget(scroll, 1);
+    layout_->addLayout(buttons);
+    if (touchUi()) {
+        // "+" e "−" quadrados; numa faixa baixa ficam ao lado das cores.
+        addButton_->setText(QStringLiteral("+"));
+        removeButton_->setText(QStringLiteral("−"));
+        for (QPushButton* b : {addButton_, removeButton_}) {
+            b->setAccessibleName(b->toolTip());
+            b->setFixedSize(kTouchTarget, kTouchTarget);
+        }
+    }
 
     refresh();
+}
+
+void PalettePanel::resizeEvent(QResizeEvent* ev)
+{
+    QWidget::resizeEvent(ev);
+    if (!touchUi())
+        return;
+    // Faixa baixa (celular em pé): botões ao lado; coluna ou área alta: botões embaixo.
+    const bool low = height() < 2 * kTouchTarget + 3 * kTouchSpacing;
+    layout_->setDirection(low ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
 }
 
 void PalettePanel::setDocument(Document* doc)
@@ -162,7 +179,7 @@ int PalettePanel::colorCount() const
 
 int PalettePanel::columns() const
 {
-    return std::max(1, grid_->width() / kCell);
+    return std::max(1, grid_->width() / cell_);
 }
 
 QRect PalettePanel::cellRect(int index) const
@@ -170,18 +187,18 @@ QRect PalettePanel::cellRect(int index) const
     if (index < 0 || index >= colorCount())
         return QRect();
     const int cols = columns();
-    return QRect((index % cols) * kCell, (index / cols) * kCell, kCell, kCell);
+    return QRect((index % cols) * cell_, (index / cols) * cell_, cell_, cell_);
 }
 
 int PalettePanel::indexAt(QPoint pos) const
 {
     if (pos.x() < 0 || pos.y() < 0)
         return -1;
-    const int col = pos.x() / kCell;
+    const int col = pos.x() / cell_;
     const int cols = columns();
     if (col >= cols)
         return -1;
-    const int index = (pos.y() / kCell) * cols + col;
+    const int index = (pos.y() / cell_) * cols + col;
     return index < colorCount() ? index : -1;
 }
 

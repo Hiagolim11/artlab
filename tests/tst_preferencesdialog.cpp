@@ -1,6 +1,8 @@
 #include "PreferencesDialog.h"
 #include "ThemeManager.h"
+#include "UiMode.h"
 
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QPushButton>
@@ -81,6 +83,55 @@ private slots:
         QCOMPARE(d.result(), int(QDialog::Accepted));
         QCOMPARE(themes_->current().id, QStringLiteral("grimorio"));
         QCOMPARE(themes_->effectsLevel(), EffectsLevel::Off);
+    }
+
+    void interfaceChoicePersists()
+    {
+        PreferencesDialog d(themes_.get());
+        auto* autoRadio = d.findChild<QRadioButton*>(QStringLiteral("ui-auto"));
+        auto* touch = d.findChild<QRadioButton*>(QStringLiteral("ui-touch"));
+        auto* classic = d.findChild<QRadioButton*>(QStringLiteral("ui-classic"));
+        QVERIFY(autoRadio && touch && classic);
+        QVERIFY(autoRadio->isChecked());
+        QCOMPARE(autoRadio->text(), QStringLiteral("Automática"));
+        QCOMPARE(classic->text(), QStringLiteral("Clássica"));
+        QCOMPARE(touch->text(), QStringLiteral("Toque"));
+        touch->click();
+        button(d, QStringLiteral("Aplicar"))->click();
+        QCOMPARE(loadInterfaceMode(), InterfaceMode::Touch);
+        PreferencesDialog again(themes_.get());
+        QVERIFY(again.findChild<QRadioButton*>(QStringLiteral("ui-touch"))->isChecked());
+    }
+
+    void penOnlyPersists()
+    {
+        PreferencesDialog d(themes_.get());
+        auto* pen = d.findChild<QCheckBox*>(QStringLiteral("pen-only"));
+        QVERIFY(pen);
+        QCOMPARE(pen->text(), QStringLiteral("Desenhar só com a caneta"));
+        QVERIFY(!pen->isChecked());
+        pen->click();
+        button(d, QStringLiteral("Aplicar"))->click();
+        QVERIFY(loadPenOnly());
+        PreferencesDialog again(themes_.get());
+        QVERIFY(again.findChild<QCheckBox*>(QStringLiteral("pen-only"))->isChecked());
+    }
+
+    void noteExplainsRestart()
+    {
+        PreferencesDialog d(themes_.get());
+        QVERIFY(labels(d).contains(QStringLiteral("Vale ao abrir o ArtLab de novo.")));
+        QVERIFY(labels(d).contains(QStringLiteral("Interface")));
+    }
+
+    void cancelKeepsInterface()
+    {
+        PreferencesDialog d(themes_.get());
+        d.findChild<QRadioButton*>(QStringLiteral("ui-touch"))->click();
+        d.findChild<QCheckBox*>(QStringLiteral("pen-only"))->click();
+        button(d, QStringLiteral("Cancelar"))->click();
+        QCOMPARE(loadInterfaceMode(), InterfaceMode::Automatic);
+        QVERIFY(!loadPenOnly());
     }
 
     void cancelChangesNothing()

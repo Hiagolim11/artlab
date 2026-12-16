@@ -3,6 +3,8 @@
 #include "Document.h"
 #include "FrameOps.h"
 #include "Sprite.h"
+#include "TouchLayout.h"
+#include "UiMode.h"
 
 #include <QCheckBox>
 #include <QHBoxLayout>
@@ -20,8 +22,6 @@
 
 namespace {
 
-constexpr int kHeader = 18;
-constexpr int kCell = 20;
 constexpr int kNames = 72;
 
 
@@ -67,6 +67,10 @@ private:
 TimelinePanel::TimelinePanel(QWidget* parent)
     : QWidget(parent)
 {
+    if (touchUi()) { // células e cabeçalho do tamanho de um dedo
+        header_ = kTouchTarget;
+        cell_ = kTouchTarget;
+    }
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
     layout->setSpacing(4);
@@ -160,6 +164,8 @@ TimelinePanel::TimelinePanel(QWidget* parent)
     for (QSpinBox* s : {onionBeforeSpin_, onionAfterSpin_, onionOpacitySpin_})
         connect(s, &QSpinBox::valueChanged, this, &TimelinePanel::applyOnion);
 
+    if (touchUi())
+        enlargeForTouch(this);
     updateControls();
 }
 
@@ -196,7 +202,7 @@ QRect TimelinePanel::headerRect(int frame) const
 {
     if (frame < 0 || frame >= frameCount())
         return {};
-    return QRect(kNames + frame * kCell, 0, kCell, kHeader);
+    return QRect(kNames + frame * cell_, 0, cell_, header_);
 }
 
 QRect TimelinePanel::cellRect(int layer, int frame) const
@@ -204,28 +210,28 @@ QRect TimelinePanel::cellRect(int layer, int frame) const
     if (frame < 0 || frame >= frameCount() || layer < 0 || layer >= layerCount())
         return {};
     const int row = layerCount() - 1 - layer;
-    return QRect(kNames + frame * kCell, kHeader + row * kCell, kCell, kCell);
+    return QRect(kNames + frame * cell_, header_ + row * cell_, cell_, cell_);
 }
 
 int TimelinePanel::frameAtX(int x) const
 {
     if (x < kNames)
         return -1;
-    const int f = (x - kNames) / kCell;
+    const int f = (x - kNames) / cell_;
     return f < frameCount() ? f : -1;
 }
 
 int TimelinePanel::layerAtY(int y) const
 {
-    if (y < kHeader)
+    if (y < header_)
         return -1;
-    const int row = (y - kHeader) / kCell;
+    const int row = (y - header_) / cell_;
     return row < layerCount() ? layerCount() - 1 - row : -1;
 }
 
 QSize TimelinePanel::gridSize() const
 {
-    return QSize(kNames + frameCount() * kCell + 1, kHeader + layerCount() * kCell + 1);
+    return QSize(kNames + frameCount() * cell_ + 1, header_ + layerCount() * cell_ + 1);
 }
 
 void TimelinePanel::setCurrentFrame(int f)
@@ -280,7 +286,7 @@ void TimelinePanel::gridPressed(QPoint pos, Qt::KeyboardModifiers mods)
     const int f = frameAtX(pos.x());
     if (f < 0)
         return;
-    const bool header = pos.y() < kHeader;
+    const bool header = pos.y() < header_;
     if (!header) {
         const int l = layerAtY(pos.y());
         if (l < 0)
@@ -319,7 +325,7 @@ void TimelinePanel::gridMoved(QPoint pos)
 {
     if (dragFrom_ < 0)
         return;
-    const int f = pos.x() < kNames ? 0 : std::min((pos.x() - kNames) / kCell, frameCount() - 1);
+    const int f = pos.x() < kNames ? 0 : std::min((pos.x() - kNames) / cell_, frameCount() - 1);
     if (f != dragTo_) {
         dragTo_ = f;
         grid_->update();
@@ -441,7 +447,7 @@ void TimelinePanel::paintGrid(QPainter& p)
 
     for (int l = 0; l < s.layerCount(); ++l) {
         const QRect row = cellRect(l, 0);
-        const QRect name(0, row.top(), kNames, kCell);
+        const QRect name(0, row.top(), kNames, cell_);
         p.fillRect(name, l == layer_ ? currentLayer : gridBackground);
         p.setPen(s.layer(l).visible ? text : text.darker(170));
         p.drawText(name.adjusted(4, 0, -2, 0), Qt::AlignVCenter | Qt::AlignLeft,
@@ -470,7 +476,7 @@ void TimelinePanel::paintGrid(QPainter& p)
     }
     if (dragFrom_ >= 0 && dragTo_ != dragFrom_) {
         // Onde o quadro vai cair: antes do alvo ao ir para a esquerda, depois dele ao ir para a direita.
-        const int x = kNames + (dragTo_ < dragFrom_ ? dragTo_ : dragTo_ + 1) * kCell;
+        const int x = kNames + (dragTo_ < dragFrom_ ? dragTo_ : dragTo_ + 1) * cell_;
         p.fillRect(QRect(x - 1, 0, 3, gridSize().height()), accent);
     }
 }

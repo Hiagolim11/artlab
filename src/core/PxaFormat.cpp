@@ -7,7 +7,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
 
 #include <miniz.h>
 
@@ -16,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "FileIO.h"
 #include "FrameOps.h"
 #include "PaletteOps.h"
 #include "Sprite.h"
@@ -196,8 +196,7 @@ bool savePxa(const Sprite& sprite, const QString& path, QString* error)
     const QByteArray bytes(static_cast<const char*>(buffer), qsizetype(size));
     mz_free(buffer);
 
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+    if (!writeFileBytes(path, bytes, writeModeFor(path))) {
         setError(error, saveError());
         return false;
     }

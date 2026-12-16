@@ -76,6 +76,11 @@ class TstCanvasView : public QObject
     {
         return view->view().pixelRectToWidget(QRect(0, 0, 16, 16)).toAlignedRect();
     }
+    static QPointingDevice* touchScreen()
+    {
+        static QPointingDevice* device = QTest::createTouchDevice(QInputDevice::DeviceType::TouchScreen);
+        return device;
+    }
     static Theme cripta() { return *loadTheme(QStringLiteral(":/themes/cripta"), nullptr); }
     // Guarda a região de cada pintura do canvas.
     struct PaintRecorder : QObject
@@ -760,6 +765,129 @@ private slots:
         QCOMPARE(fired, 0);
         QTest::keyClick(view.get(), Qt::Key_Return);
         QCOMPARE(fired, 1);
+    }
+
+    void touchDrawsPixel()
+    {
+        QTest::touchEvent(view.get(), touchScreen()).press(0, at({2, 2}));
+        QTest::touchEvent(view.get(), touchScreen()).move(0, at({4, 2}));
+        QTest::touchEvent(view.get(), touchScreen()).release(0, at({4, 2}));
+        QCOMPARE(px(2, 2), primary);
+        QCOMPARE(px(3, 2), primary);
+        QCOMPARE(px(4, 2), primary);
+        QCOMPARE(doc->undoStack().count(), 1);
+    }
+
+    void pinchZoomsAroundMidpoint()
+    {
+        view->view().setZoom(8);
+        view->view().setOffset(QPointF(40, 40));
+        QSignalSpy zooms(view.get(), &CanvasView::zoomGesture);
+        const QPoint a(100, 150), b(200, 150), mid(150, 150);
+        const QPointF spriteUnderMid = (QPointF(mid) - view->view().offset()) / view->view().zoom();
+        QTest::touchEvent(view.get(), touchScreen()).press(0, a).press(1, b);
+        QTest::touchEvent(view.get(), touchScreen()).move(0, QPoint(50, 150)).move(1, QPoint(250, 150));
+        QTest::touchEvent(view.get(), touchScreen()).release(0, QPoint(50, 150)).release(1, QPoint(250, 150));
+        QCOMPARE(view->view().zoom(), 16);
+        QVERIFY(!zooms.isEmpty());
+        QCOMPARE(zooms.last().at(0).toInt(), 16);
+        const QPointF nowUnderMid = (QPointF(mid) - view->view().offset()) / view->view().zoom();
+        QVERIFY(std::abs(nowUnderMid.x() - spriteUnderMid.x()) < 1e-6);
+        QVERIFY(std::abs(nowUnderMid.y() - spriteUnderMid.y()) < 1e-6);
+        QCOMPARE(doc->undoStack().count(), 0);
+        QVERIFY(doc->sprite().cel(0, 0).isNull() || px(0, 0) == 0u);
+    }
+
+    void secondFingerLeavesNoPixelAndNoUndo()
+    {
+        setPixel(9, 9, secondary);
+        doc->undoStack().clear();
+        const QImage before = doc->sprite().cel(0, 0).copy();
+        QTest::touchEvent(view.get(), touchScreen()).press(0, at({2, 2}));
+        QTest::touchEvent(view.get(), touchScreen()).move(0, at({5, 2}));
+        QCOMPARE(px(4, 2), primary); // o traço aparece enquanto um dedo só desenha
+        QTest::touchEvent(view.get(), touchScreen()).stationary(0).press(1, at({10, 10}));
+        QCOMPARE(doc->sprite().cel(0, 0), before);
+        QTest::touchEvent(view.get(), touchScreen()).release(0, at({5, 2})).release(1, at({10, 10}));
+        QCOMPARE(doc->sprite().cel(0, 0), before);
+        QCOMPARE(doc->undoStack().count(), 0);
+    }
+
+    void touchBucketFillsOnLiftAndSecondFingerCancels()
+    {
+        view->setTool(Tool::Bucket);
+        // O primeiro dedo de uma pinça (ou de um toque de Desfazer) não pode preencher nada.
+        QTest::touchEvent(view.get(), touchScreen()).press(0, at({2, 2}));
+        QTest::touchEvent(view.get(), touchScreen()).stationary(0).press(1, at({10, 10}));
+        QTest::touchEvent(view.get(), touchScreen()).release(0, at({2, 2})).release(1, at({10, 10}));
+        QVERIFY(doc->sprite().cel(0, 0).isNull() || px(2, 2) == 0u);
+        QCOMPARE(doc->undoStack().count(), 0);
+        // Um dedo só: preenche ao soltar, onde encostou.
+        QTest::touchEvent(view.get(), touchScreen()).press(0, at({2, 2}));
+        QVERIFY(doc->sprite().cel(0, 0).isNull() || px(2, 2) == 0u);
+        QTest::touchEvent(view.get(), touchScreen()).release(0, at({2, 2}));
+        QCOMPARE(px(2, 2), primary);
+        QCOMPARE(px(15, 15), primary);
+        QCOMPARE(doc->undoStack().count(), 1);
+    }
+
+    void twoFingerTapEmitsUndo()
+    {
+        QSignalSpy undo(view.get(), &CanvasView::undoRequested);
+        QSignalSpy redo(view.get(), &CanvasView::redoRequested);
+        QTest::touchEvent(view.get(), touchScreen()).press(0, QPoint(100, 100)).press(1, QPoint(200, 100));
+        QTest::touchEvent(view.get(), touchScreen()).release(0, QPoint(100, 100)).release(1, QPoint(200, 100));
+        QCOMPARE(undo.count(), 1);
+        QCOMPARE(redo.count(), 0);
+        QTest::touchEvent(view.get(), touchScreen())
+            .press(0, QPoint(100, 100)).press(1, QPoint(150, 100)).press(2, QPoint(200, 100));
+        QTest::touchEvent(view.get(), touchScreen())
+            .release(0, QPoint(100, 100)).release(1, QPoint(150, 100)).release(2, QPoint(200, 100));
+        QCOMPARE(undo.count(), 1);
+        QCOMPARE(redo.count(), 1);
+    }
+
+    void penOnlyFingerPansWithoutPainting()
+    {
+        view->setPenOnly(true);
+        const QPointF offset = view->view().offset();
+        QTest::touchEvent(view.get(), touchScreen()).press(0, at({2, 2}));
+        QTest::touchEvent(view.get(), touchScreen()).move(0, at({6, 5}));
+        QTest::touchEvent(view.get(), touchScreen()).release(0, at({6, 5}));
+        QVERIFY(view->view().offset() != offset);
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 16; ++x)
+                QCOMPARE(px(x, y), 0u);
+        QCOMPARE(doc->undoStack().count(), 0);
+        // A caneta ainda desenha.
+        sendTablet(QEvent::TabletPress, at({1, 1}), Qt::LeftButton, QPointingDevice::PointerType::Pen);
+        sendTablet(QEvent::TabletRelease, at({1, 1}), Qt::NoButton, QPointingDevice::PointerType::Pen);
+        QCOMPARE(px(1, 1), primary);
+    }
+
+    void cancelInteractionRestoresSelectionAndFloating()
+    {
+        view->setTool(Tool::Select);
+        doc->setSelection(QRect(1, 1, 2, 2));
+        QTest::mousePress(view.get(), Qt::LeftButton, {}, at({6, 6}));
+        QTest::mouseMove(view.get(), at({9, 9}));
+        QCOMPARE(doc->selection(), QRect(6, 6, 4, 4));
+        view->cancelInteraction();
+        QCOMPARE(doc->selection(), QRect(1, 1, 2, 2));
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, at({9, 9}));
+        QCOMPARE(doc->selection(), QRect(1, 1, 2, 2));
+
+        view->setTool(Tool::Pencil);
+        doc->setSelection(QRect());
+        liftAndMoveTo55();
+        QVERIFY(view->hasFloating());
+        QTest::mousePress(view.get(), Qt::LeftButton, {}, at({5, 5}));
+        QTest::mouseMove(view.get(), at({8, 8}));
+        view->cancelInteraction();
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, at({8, 8}));
+        view->commitFloating();
+        QCOMPARE(px(5, 5), primary);
+        QCOMPARE(px(8, 8), 0u);
     }
 
     void interactionStartedOnPress()

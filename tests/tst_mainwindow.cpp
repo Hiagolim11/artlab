@@ -5,6 +5,8 @@
 #include <QDockWidget>
 #include <QLabel>
 #include <QListWidget>
+#include <QMenu>
+#include <QPointingDevice>
 #include <QMenuBar>
 #include <QPushButton>
 #include <QSettings>
@@ -48,6 +50,8 @@
 #include "ThemeWidgets.h"
 #include "TimelinePanel.h"
 #include "ToolOptionsPanel.h"
+#include "TouchShell.h"
+#include "UiMode.h"
 
 namespace {
 void paint(Document& doc, QPoint from, QPoint to, QRgb color = qRgba(255, 0, 0, 255))
@@ -207,6 +211,35 @@ QByteArray pxaBytes(const QString& dir, QRgb color)
     QFile f(path);
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
 }
+// Nome → bytes de cada arquivo de um .zip.
+QMap<QString, QByteArray> unzip(const QString& path)
+{
+    QMap<QString, QByteArray> out;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return out;
+    const QByteArray data = f.readAll();
+    mz_zip_archive zip{};
+    if (!mz_zip_reader_init_mem(&zip, data.constData(), size_t(data.size()), 0))
+        return out;
+    for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip); ++i) {
+        mz_zip_archive_file_stat st;
+        mz_zip_reader_file_stat(&zip, i, &st);
+        size_t size = 0;
+        void* p = mz_zip_reader_extract_to_heap(&zip, i, &size, 0);
+        out.insert(QString::fromUtf8(st.m_filename), QByteArray(static_cast<const char*>(p), qsizetype(size)));
+        mz_free(p);
+    }
+    mz_zip_reader_end(&zip);
+    return out;
+}
+
+MainWindowOptions androidOptions()
+{
+    MainWindowOptions o;
+    o.android = true;
+    return o;
+}
 } // namespace
 
 class TstMainWindow : public QObject
@@ -264,7 +297,431 @@ private slots:
         settings.remove(QStringLiteral("janela"));
         settings.remove(QStringLiteral("arquivos"));
         settings.remove(QStringLiteral("aparencia"));
+        settings.remove(QStringLiteral("interface"));
         QDir(RecoverySession::defaultDir()).removeRecursively();
+    }
+
+    // ---- Modo toque ----
+
+    static MainWindowOptions touchOptions()
+    {
+        MainWindowOptions o;
+        o.touch = true;
+        return o;
+    }
+    static QPointingDevice* touchScreen()
+    {
+        static QPointingDevice* device = QTest::createTouchDevice(QInputDevice::DeviceType::TouchScreen);
+        return device;
+    }
+    static void showAt(MainWindow& w, QSize size)
+    {
+        w.resize(size);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QCoreApplication::processEvents();
+    }
+    static TouchShell* shellOf(MainWindow& w) { return w.findChild<TouchShell*>(QStringLiteral("touch-shell")); }
+    static QPoint canvasAt(MainWindow& w, QPoint pixel)
+    {
+        return w.canvas()->view().pixelRectToWidget(QRect(pixel, QSize(1, 1))).center().toPoint();
+    }
+    static QRgb pixelAt(MainWindow& w, int x, int y)
+    {
+        const QImage& cel = w.document()->sprite().cel(0, 0);
+        return cel.isNull() ? 0u : cel.pixel(x, y);
+    }
+
+    void touchModeHasShellNoDocks()
+    {
+        MainWindow w(nullptr, touchOptions());
+        hook(w, QMessageBox::Discard);
+        showAt(w, QSize(360, 740));
+        QVERIFY(touchUi());
+        TouchShell* shell = shellOf(w);
+        QVERIFY(shell);
+        QCOMPARE(w.centralWidget(), shell);
+        for (QDockWidget* d : w.findChildren<QDockWidget*>())
+            QVERIFY2(!d->isVisible(), qPrintable(d->objectName()));
+        for (QToolBar* t : w.findChildren<QToolBar*>())
+            QVERIFY(!t->isVisible());
+        QVERIFY(!w.menuBar()->isVisible());
+        QVERIFY(!w.statusBar()->isVisible());
+        for (QWidget* part : std::initializer_list<QWidget*>{w.canvas(), w.layersPanel(), w.timelinePanel(),
+                                                             w.previewPanel(), w.toolOptionsPanel(),
+                                                             w.palettePanel(), w.swatches()})
+            QVERIFY(shell->isAncestorOf(part));
+        QVERIFY(w.canvas()->isVisible());
+        QVERIFY(w.canvas()->height() > 200);
+    }
+
+    void classicModeUnchanged()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        showAt(w, QSize(1280, 800));
+        QVERIFY(!touchUi());
+        QVERIFY(!shellOf(w));
+        QCOMPARE(w.centralWidget(), w.canvas());
+        QVERIFY(w.menuBar()->isVisible());
+        QVERIFY(w.statusBar()->isVisible());
+        int visibleDocks = 0;
+        for (QDockWidget* d : w.findChildren<QDockWidget*>())
+            visibleDocks += d->isVisible();
+        QCOMPARE(visibleDocks, 5);
+    }
+
+    void menuButtonShowsFileMenu()
+    {
+        MainWindow w(nullptr, touchOptions());
+        hook(w, QMessageBox::Discard);
+        showAt(w, QSize(360, 740));
+        auto* menuAction = w.findChild<QAction*>(QStringLiteral("touch-menu-action"));
+        auto* menu = w.findChild<QMenu*>(QStringLiteral("touch-menu"));
+        QVERIFY(menuAction && menu);
+        QStringList titles;
+        for (QAction* a : menu->actions())
+            if (a->menu())
+                titles << a->menu()->title();
+        QVERIFY2(titles.contains(QStringLiteral("Arquivo")), qPrintable(titles.join(QLatin1Char(','))));
+        QVERIFY(titles.contains(QStringLiteral("Editar")));
+        menuAction->trigger();
+        QTRY_VERIFY(menu->isVisible());
+        QVERIFY(menu->actionGeometry(menu->actions().first()).height() >= 48);
+        menu->close();
+    }
+
+    void contextBarFollowsSelection()
+    {
+        MainWindow w(nullptr, touchOptions());
+        hook(w, QMessageBox::Discard);
+        showAt(w, QSize(360, 740));
+        TouchShell* shell = shellOf(w);
+        QVERIFY(!shell->contextVisible());
+        findAction(&w, QStringLiteral("Selecionar tudo"))->trigger();
+        QVERIFY(shell->contextVisible());
+        findAction(&w, QStringLiteral("Desmarcar"))->trigger();
+        QVERIFY(!shell->contextVisible());
+    }
+
+    void confirmCancelFloating()
+    {
+        MainWindow w(nullptr, touchOptions());
+        hook(w, QMessageBox::Discard);
+        showAt(w, QSize(360, 740));
+        auto* confirm = w.findChild<QAction*>(QStringLiteral("confirm-floating"));
+        auto* cancel = w.findChild<QAction*>(QStringLiteral("cancel-floating"));
+        QVERIFY(confirm && cancel);
+        QCOMPARE(confirm->text(), QStringLiteral("Confirmar"));
+        QCOMPARE(cancel->text(), QStringLiteral("Cancelar"));
+        QVERIFY(!confirm->isEnabled());
+        QImage red(2, 2, QImage::Format_ARGB32);
+        red.fill(qRgba(255, 0, 0, 255));
+        w.canvas()->pasteImage(red);
+        QVERIFY(confirm->isEnabled() && cancel->isEnabled());
+        QVERIFY(shellOf(w)->contextVisible());
+        confirm->trigger();
+        QVERIFY(!w.canvas()->hasFloating());
+        QCOMPARE(pixelAt(w, 0, 0), qRgba(255, 0, 0, 255));
+        QVERIFY(!confirm->isEnabled());
+        QImage blue(2, 2, QImage::Format_ARGB32);
+        blue.fill(qRgba(0, 0, 255, 255));
+        w.canvas()->pasteImage(blue);
+        QVERIFY(w.canvas()->hasFloating());
+        cancel->trigger();
+        QVERIFY(!w.canvas()->hasFloating());
+        QCOMPARE(pixelAt(w, 0, 0), qRgba(255, 0, 0, 255));
+    }
+
+    void twoFingerUndoUndoes()
+    {
+        MainWindow w(nullptr, touchOptions());
+        hook(w, QMessageBox::Discard);
+        showAt(w, QSize(360, 740));
+        QTest::touchEvent(w.canvas(), touchScreen()).press(0, canvasAt(w, {3, 3}));
+        QTest::touchEvent(w.canvas(), touchScreen()).release(0, canvasAt(w, {3, 3}));
+        QVERIFY(pixelAt(w, 3, 3) != 0u);
+        QTest::touchEvent(w.canvas(), touchScreen()).press(0, QPoint(100, 200)).press(1, QPoint(200, 200));
+        QTest::touchEvent(w.canvas(), touchScreen()).release(0, QPoint(100, 200)).release(1, QPoint(200, 200));
+        QCOMPARE(pixelAt(w, 3, 3), 0u);
+        emit w.canvas()->redoRequested();
+        QVERIFY(pixelAt(w, 3, 3) != 0u);
+    }
+
+    void titleShowsModifiedDot()
+    {
+        MainWindow w(nullptr, touchOptions());
+        hook(w, QMessageBox::Discard);
+        showAt(w, QSize(360, 740));
+        auto* title = w.findChild<QLabel*>(QStringLiteral("touch-title"));
+        QVERIFY(title);
+        QCOMPARE(title->text(), QStringLiteral("Sem título"));
+        paint(*w.document(), {1, 1}, {2, 2});
+        QCOMPARE(title->text(), QStringLiteral("Sem título•"));
+        w.document()->undoStack().undo();
+        QCOMPARE(title->text(), QStringLiteral("Sem título"));
+    }
+
+    void backClosesPanelThenAsksToSave()
+    {
+        MainWindow w(nullptr, touchOptions());
+        hook(w, QMessageBox::Cancel);
+        showAt(w, QSize(360, 740));
+        TouchShell* shell = shellOf(w);
+        shell->openPanel(0);
+        QTest::keyClick(w.canvas(), Qt::Key_Back);
+        QCOMPARE(shell->openPanelIndex(), -1);
+        QVERIFY(w.isVisible());
+        QCOMPARE(asked, 0);
+        paint(*w.document(), {1, 1}, {2, 2});
+        QTest::keyClick(w.canvas(), Qt::Key_Back);
+        QCOMPARE(asked, 1);
+        QVERIFY(w.isVisible()); // Cancelar: continua aberta
+    }
+
+    void backClosesMenu()
+    {
+        MainWindow w(nullptr, touchOptions());
+        hook(w, QMessageBox::Cancel);
+        showAt(w, QSize(360, 740));
+        auto* menu = w.findChild<QMenu*>(QStringLiteral("touch-menu"));
+        w.findChild<QAction*>(QStringLiteral("touch-menu-action"))->trigger();
+        QTRY_VERIFY(menu->isVisible());
+        QTest::keyClick(menu, Qt::Key_Back);
+        QTRY_VERIFY(!menu->isVisible());
+        QVERIFY(w.isVisible());
+        QCOMPARE(asked, 0);
+    }
+
+    void suspendWritesRecoveryCopy()
+    {
+        MainWindow w(nullptr, touchOptions());
+        hook(w, QMessageBox::Discard);
+        showAt(w, QSize(360, 740));
+        QVERIFY(w.themes()->clockRunning());
+        paint(*w.document(), {1, 1}, {2, 2});
+        QVERIFY(recoveryFiles().isEmpty());
+        w.onApplicationStateChanged(Qt::ApplicationSuspended);
+        QCOMPARE(recoveryFiles().size(), 2);
+        QVERIFY(!w.themes()->clockRunning());
+        w.onApplicationStateChanged(Qt::ApplicationActive);
+        QVERIFY(w.themes()->clockRunning());
+    }
+
+    void rotateDuringStrokeKeepsStroke()
+    {
+        MainWindow w(nullptr, touchOptions());
+        hook(w, QMessageBox::Discard);
+        showAt(w, QSize(360, 740));
+        QTest::touchEvent(w.canvas(), touchScreen()).press(0, canvasAt(w, {2, 2}));
+        QTest::touchEvent(w.canvas(), touchScreen()).move(0, canvasAt(w, {4, 2}));
+        w.resize(740, 360);
+        QCoreApplication::processEvents();
+        QCOMPARE(shellOf(w)->currentLayout(), TouchLayout::Landscape);
+        QTest::touchEvent(w.canvas(), touchScreen()).move(0, canvasAt(w, {6, 2}));
+        QTest::touchEvent(w.canvas(), touchScreen()).release(0, canvasAt(w, {6, 2}));
+        QCOMPARE(w.document()->undoStack().count(), 1);
+        QVERIFY(pixelAt(w, 2, 2) != 0u);
+        QVERIFY(pixelAt(w, 4, 2) != 0u);
+        QVERIFY(pixelAt(w, 6, 2) != 0u);
+    }
+
+    void penOnlyAppliedFromSettings()
+    {
+        savePenOnly(true);
+        MainWindow w(nullptr, touchOptions());
+        hook(w, QMessageBox::Discard);
+        showAt(w, QSize(360, 740));
+        QVERIFY(w.canvas()->penOnly());
+        const QPointF offset = w.canvas()->view().offset();
+        QTest::touchEvent(w.canvas(), touchScreen()).press(0, canvasAt(w, {2, 2}));
+        QTest::touchEvent(w.canvas(), touchScreen()).move(0, canvasAt(w, {6, 6}));
+        QTest::touchEvent(w.canvas(), touchScreen()).release(0, canvasAt(w, {6, 6}));
+        QVERIFY(w.canvas()->view().offset() != offset);
+        QCOMPARE(w.document()->undoStack().count(), 0);
+        // Preferências aplicam na hora.
+        w.execPreferences = [](PreferencesDialog& d) {
+            d.findChild<QCheckBox*>(QStringLiteral("pen-only"))->setChecked(false);
+            d.accept();
+            return int(QDialog::Accepted);
+        };
+        findAction(&w, QStringLiteral("Preferências…"))->trigger();
+        QVERIFY(!w.canvas()->penOnly());
+    }
+
+    void touchPanelsAreTouchSized()
+    {
+        MainWindow w(nullptr, touchOptions());
+        hook(w, QMessageBox::Discard);
+        showAt(w, QSize(1280, 800));
+        TouchShell* shell = shellOf(w);
+        QWidget* panels[] = {w.layersPanel(), w.timelinePanel(), w.previewPanel(), w.toolOptionsPanel()};
+        for (int i = 0; i < 4; ++i) {
+            shell->openPanel(i);
+            QCoreApplication::processEvents();
+            QVERIFY(panels[i]->isVisible());
+            for (QAbstractButton* b : panels[i]->findChildren<QAbstractButton*>())
+                if (b->isVisible())
+                    QVERIFY2(b->height() >= 48, qPrintable(QStringLiteral("%1 \"%2\": %3").arg(
+                        panels[i]->metaObject()->className(), b->text()).arg(b->height())));
+        }
+        QVERIFY(w.timelinePanel()->cellRect(0, 0).height() >= 48);
+        QVERIFY(w.palettePanel()->cellRect(0).height() >= 48);
+        auto* list = w.layersPanel()->findChild<QListWidget*>();
+        QVERIFY(list && list->count() > 0);
+        QVERIFY(list->visualItemRect(list->item(0)).height() >= 48);
+        for (QAbstractButton* b : w.palettePanel()->findChildren<QAbstractButton*>())
+            QVERIFY(b->height() >= 48);
+    }
+
+    // ---- Android: exportar, compartilhar, recentes, licenças ----
+
+    void androidExportSheetWritesZip()
+    {
+        QTemporaryDir out;
+        MainWindow w(nullptr, androidOptions());
+        hook(w, QMessageBox::Discard);
+        QString suggested;
+        w.askSaveFile = [&](const QString&, const QString& s, const QString&) {
+            suggested = s;
+            return out.filePath(QStringLiteral("x.zip"));
+        };
+        exportVia(w, ExportKind::Spritesheet, QString());
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+        QCOMPARE(QFileInfo(suggested).fileName(), QStringLiteral("Sem título.zip"));
+        const QMap<QString, QByteArray> files = unzip(out.filePath(QStringLiteral("x.zip")));
+        QCOMPARE(files.keys(), (QStringList{QStringLiteral("x.json"), QStringLiteral("x.png")}));
+        QCOMPARE(QImage::fromData(files.value(QStringLiteral("x.png"))).size(), QSize(32, 32));
+        QVERIFY(files.value(QStringLiteral("x.json")).contains("x.png"));
+    }
+
+    void androidExportGifWritesSingleFile()
+    {
+        QTemporaryDir out;
+        MainWindow w(nullptr, androidOptions());
+        hook(w, QMessageBox::Discard);
+        findAction(&w, QStringLiteral("Novo quadro"))->trigger();
+        QString suggested;
+        w.askSaveFile = [&](const QString&, const QString& s, const QString&) {
+            suggested = s;
+            return out.filePath(QStringLiteral("a.gif"));
+        };
+        exportVia(w, ExportKind::Gif, QString());
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+        QCOMPARE(QFileInfo(suggested).fileName(), QStringLiteral("Sem título.gif"));
+        QImageReader reader(out.filePath(QStringLiteral("a.gif")));
+        QCOMPARE(reader.imageCount(), 2);
+        QCOMPARE(QDir(out.path()).entryList(QDir::Files), QStringList{QStringLiteral("a.gif")});
+    }
+
+    void androidExportCancelAtFileDoesNothing()
+    {
+        MainWindow w(nullptr, androidOptions());
+        hook(w, QMessageBox::Discard);
+        exportVia(w, ExportKind::Gif, QString()); // askSaveFile do gancho devolve "" = cancelou
+        QVERIFY(errors.isEmpty());
+    }
+
+    void shareWritesFileAndCallsHook()
+    {
+        MainWindow w(nullptr, androidOptions());
+        hook(w, QMessageBox::Discard);
+        QString sharedPath, sharedMime;
+        w.shareFile = [&](const QString& path, const QString& mime) {
+            sharedPath = path;
+            sharedMime = mime;
+            return true;
+        };
+        w.askExport = [](const ExportRequest& in) {
+            ExportRequest r = in;
+            r.kind = ExportKind::Gif;
+            r.path.clear();
+            return std::optional<ExportRequest>(r);
+        };
+        auto* share = w.findChild<QAction*>(QStringLiteral("share"));
+        QVERIFY(share);
+        QCOMPARE(share->text(), QStringLiteral("Compartilhar…"));
+        share->trigger();
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+        QCOMPARE(sharedMime, QStringLiteral("image/gif"));
+        const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/share/");
+        QVERIFY2(sharedPath.startsWith(cache), qPrintable(sharedPath));
+        QCOMPARE(QFileInfo(sharedPath).fileName(), QStringLiteral("Sem título.gif"));
+        QVERIFY(QImageReader(sharedPath).canRead());
+    }
+
+    void shareZipForSequence()
+    {
+        MainWindow w(nullptr, androidOptions());
+        hook(w, QMessageBox::Discard);
+        findAction(&w, QStringLiteral("Novo quadro"))->trigger();
+        QString sharedPath, sharedMime;
+        w.shareFile = [&](const QString& path, const QString& mime) {
+            sharedPath = path;
+            sharedMime = mime;
+            return true;
+        };
+        w.askExport = [](const ExportRequest& in) {
+            ExportRequest r = in;
+            r.kind = ExportKind::PngSequence;
+            r.path.clear();
+            return std::optional<ExportRequest>(r);
+        };
+        w.findChild<QAction*>(QStringLiteral("share"))->trigger();
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+        QCOMPARE(sharedMime, QStringLiteral("application/zip"));
+        QCOMPARE(QFileInfo(sharedPath).fileName(), QStringLiteral("Sem título.zip"));
+        QCOMPARE(unzip(sharedPath).size(), 2);
+    }
+
+    void shareHiddenOnDesktop()
+    {
+        MainWindow w;
+        auto* share = w.findChild<QAction*>(QStringLiteral("share"));
+        QVERIFY(!share || !share->isVisible());
+    }
+
+    void shareFailureShowsError()
+    {
+        MainWindow w(nullptr, androidOptions());
+        hook(w, QMessageBox::Discard);
+        w.shareFile = [](const QString&, const QString&) { return false; };
+        w.askExport = [](const ExportRequest& in) {
+            ExportRequest r = in;
+            r.kind = ExportKind::Gif;
+            return std::optional<ExportRequest>(r);
+        };
+        w.findChild<QAction*>(QStringLiteral("share"))->trigger();
+        QCOMPARE(errors.size(), 1);
+    }
+
+    void recentContentUriFailsWithHint()
+    {
+        const QString uri = QStringLiteral("content://nada/1");
+        QSettings().setValue(QStringLiteral("arquivos/recentes"), QStringList{uri});
+        MainWindow w(nullptr, androidOptions());
+        hook(w, QMessageBox::Discard);
+        findAction(&w, QStringLiteral("&1 1"))->trigger();
+        QCOMPARE(errors, QStringList{QStringLiteral("Não consegui abrir. Abra de novo por Abrir…")});
+        QVERIFY(w.recentFiles().isEmpty());
+    }
+
+    void aboutOnAndroidPointsToLicenses()
+    {
+        MainWindow w(nullptr, androidOptions());
+        QString text;
+        w.showAbout = [&](const QString&, const QString& body) { text = body; };
+        findAction(&w, QStringLiteral("Sobre o ArtLab…"))->trigger();
+        QVERIFY2(text.endsWith(QStringLiteral("As licenças completas estão em Ajuda › Licenças…")), qPrintable(text));
+        QVERIFY(!text.contains(QStringLiteral("na pasta licenses")));
+    }
+
+    void licensesActionInHelpMenu()
+    {
+        MainWindow w;
+        auto* licenses = w.findChild<QAction*>(QStringLiteral("licenses"));
+        QVERIFY(licenses);
+        QCOMPARE(licenses->text(), QStringLiteral("Licenças…"));
     }
 
     void themeMenuSwitchesAndPersists()

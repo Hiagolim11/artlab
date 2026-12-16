@@ -4,11 +4,15 @@
 #include "ThemeManager.h"
 #include "ThemeWidgets.h"
 
+#include "AndroidShare.h"
 #include "CanvasView.h"
+#include "DialogPresentation.h"
 #include "ColorSwatches.h"
 #include "Document.h"
+#include "FileIO.h"
 #include "FrameOps.h"
 #include "LayersPanel.h"
+#include "LicensesDialog.h"
 #include "NewSprite.h"
 #include "NewSpriteDialog.h"
 #include "PaletteFiles.h"
@@ -22,8 +26,10 @@
 #include "Sprite.h"
 #include "TimelinePanel.h"
 #include "ToolOptionsPanel.h"
+#include "TouchShell.h"
 
 #include <QActionGroup>
+#include <QBoxLayout>
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDir>
@@ -31,18 +37,23 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLocale>
+#include <QMenu>
 #include <QMenuBar>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
 #include <QUndoStack>
 
+#include <functional>
 #include <limits>
 
 namespace {
@@ -62,11 +73,48 @@ const QString kRecentKey = QStringLiteral("arquivos/recentes");
 constexpr int kMaxRecentFiles = 10;
 constexpr int kAutosaveMs = 2 * 60 * 1000;
 constexpr int kStatusMs = 5000;
+
+// Paleta do modo toque: as cores atuais ao lado da grade (faixa larga) ou em cima dela (coluna).
+class TouchPaletteBox : public QWidget
+{
+public:
+    TouchPaletteBox(QWidget* swatches, QWidget* palette)
+    {
+        setObjectName(QStringLiteral("touch-palette-box"));
+        layout_ = new QBoxLayout(QBoxLayout::LeftToRight, this);
+        layout_->setContentsMargins(0, 0, 0, 0);
+        layout_->setSpacing(kTouchSpacing);
+        layout_->addWidget(swatches, 0, Qt::AlignCenter);
+        layout_->addWidget(palette, 1);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* ev) override
+    {
+        QWidget::resizeEvent(ev);
+        layout_->setDirection(width() >= height() ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    }
+
+private:
+    QBoxLayout* layout_ = nullptr;
+};
+
+// Painel do modo toque numa área rolável: em tela pequena ele rola em vez de ser cortado.
+QScrollArea* scrollable(QWidget* panel)
+{
+    auto* area = new QScrollArea;
+    area->setFrameShape(QFrame::NoFrame);
+    area->setWidgetResizable(true);
+    area->setWidget(panel);
+    return area;
+}
 } // namespace
 
-MainWindow::MainWindow(QWidget* parent)
+MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     : QMainWindow(parent)
+    , options_(options)
 {
+    setTouchUi(options_.touch);
     askSaveChanges = [this](const QString& docName) {
         QMessageBox box(QMessageBox::Warning, tr("ArtLab"), tr("Salvar alterações em \"%1\"?").arg(docName),
                         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
@@ -75,9 +123,12 @@ MainWindow::MainWindow(QWidget* parent)
         box.button(QMessageBox::Discard)->setText(tr("Não salvar"));
         box.button(QMessageBox::Cancel)->setText(tr("Cancelar"));
         box.setDefaultButton(QMessageBox::Save);
-        return static_cast<QMessageBox::StandardButton>(box.exec());
+        return static_cast<QMessageBox::StandardButton>(execDialog(box));
     };
-    showError = [this](const QString& message) { QMessageBox::warning(this, tr("ArtLab"), message); };
+    showError = [this](const QString& message) {
+        QMessageBox box(QMessageBox::Warning, tr("ArtLab"), message, QMessageBox::Ok, this);
+        execDialog(box);
+    };
     askSavePath = [this](const QString& suggested) {
         return QFileDialog::getSaveFileName(this, tr("Salvar como"), suggested, fileFilter());
     };
@@ -92,13 +143,17 @@ MainWindow::MainWindow(QWidget* parent)
     };
     askExport = [this](const ExportRequest& initial) -> std::optional<ExportRequest> {
         ExportDialog dialog(doc_->sprite(), initial, this);
-        if (dialog.exec() != QDialog::Accepted)
+        if (exportMode_ == ExportMode::Share)
+            dialog.setShareMode(true);
+        else if (exportMode_ == ExportMode::FileAfter)
+            dialog.setFileChosenLater(true);
+        if (execDialog(dialog) != QDialog::Accepted)
             return std::nullopt;
         return dialog.request();
     };
     askSlice = [this](const QImage& image) -> std::optional<SliceOptions> {
         SliceDialog dialog(image, this);
-        if (dialog.exec() != QDialog::Accepted)
+        if (execDialog(dialog) != QDialog::Accepted)
             return std::nullopt;
         return dialog.options();
     };
@@ -109,7 +164,7 @@ MainWindow::MainWindow(QWidget* parent)
         box.button(QMessageBox::Open)->setText(tr("Abrir"));
         box.button(QMessageBox::Cancel)->setText(tr("Cancelar"));
         box.setDefaultButton(QMessageBox::Cancel);
-        return box.exec() == QMessageBox::Open;
+        return execDialog(box) == QMessageBox::Open;
     };
     askRestore = [this](const RecoveryEntry& entry) {
         QMessageBox box(QMessageBox::Question, tr("ArtLab"),
@@ -123,13 +178,20 @@ MainWindow::MainWindow(QWidget* parent)
         box.button(QMessageBox::Discard)->setText(tr("Descartar"));
         box.button(QMessageBox::Cancel)->setText(tr("Depois"));
         box.setDefaultButton(QMessageBox::Yes);
-        return static_cast<QMessageBox::StandardButton>(box.exec());
+        return static_cast<QMessageBox::StandardButton>(execDialog(box));
     };
 
-    execPreferences = [](PreferencesDialog& dialog) { return dialog.exec(); };
-    showAbout = [this](const QString& title, const QString& text) { QMessageBox::about(this, title, text); };
+    execPreferences = [](PreferencesDialog& dialog) { return execDialog(dialog); };
+    shareFile = [](const QString& path, const QString& mime) { return shareFileWithAndroid(path, mime); };
+    showAbout = [this](const QString& title, const QString& text) {
+        QMessageBox box(QMessageBox::Information, title, text, QMessageBox::Ok, this);
+        if (!windowIcon().isNull()) // como QMessageBox::about: o ícone do programa
+            box.setIconPixmap(windowIcon().pixmap(64, 64));
+        execDialog(box);
+    };
     // Tema salvo aplicado antes de criar os widgets; o relógio dos efeitos só anda com a janela à vista.
-    themes_ = new ThemeManager(this);
+    themes_ = new ThemeManager(this, ThemeManager::defaultUserDir(),
+                               options_.android ? EffectsLevel::Reduced : EffectsLevel::Full);
     themes_->setPaused(true);
 
     canvas_ = new CanvasView(this);
@@ -147,6 +209,8 @@ MainWindow::MainWindow(QWidget* parent)
     createStatusBar();
     createThemeControls();
     createHelpMenu();
+    if (options_.touch)
+        createTouchShell();
     resize(1280, 800);
     setDockNestingEnabled(true);
 
@@ -157,14 +221,22 @@ MainWindow::MainWindow(QWidget* parent)
     connect(autosaveTimer_, &QTimer::timeout, this, &MainWindow::autosaveNow);
     autosaveTimer_->start();
 
+    // Gestos de toque (dois dedos = Desfazer, três = Refazer) e "Desenhar só com a caneta" valem em todo modo.
+    connect(canvas_, &CanvasView::undoRequested, this, &MainWindow::undo);
+    connect(canvas_, &CanvasView::redoRequested, this, &MainWindow::redo);
+    canvas_->setPenOnly(loadPenOnly());
+    // No Android o sistema pode encerrar o app em segundo plano sem aviso.
+    if (options_.android)
+        connect(qApp, &QGuiApplication::applicationStateChanged, this, &MainWindow::onApplicationStateChanged);
+
     setDocument(std::make_unique<Document>(createSprite(NewSpriteOptions{})));
     rebuildRecentMenu();
 
-    // Layout da sessão anterior (docks, barra de ferramentas e janela).
+    // Layout da sessão anterior (docks, barra de ferramentas e janela). O modo toque se arruma sozinho.
     QSettings settings;
-    if (settings.contains(kGeometryKey))
+    if (!options_.touch && settings.contains(kGeometryKey))
         restoreGeometry(settings.value(kGeometryKey).toByteArray());
-    if (settings.contains(kStateKey))
+    if (!options_.touch && settings.contains(kStateKey))
         restoreState(settings.value(kStateKey).toByteArray());
 }
 
@@ -213,6 +285,10 @@ void MainWindow::createActions()
     importMenu->addAction(tr("Spritesheet…"), this, &MainWindow::onImportSpritesheet);
     a = file->addAction(tr("Exportar…"), this, &MainWindow::onExport);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
+    if (options_.android) {
+        a = file->addAction(tr("Compartilhar…"), this, &MainWindow::onShare);
+        a->setObjectName(QStringLiteral("share"));
+    }
     file->addSeparator();
     file->addAction(tr("Importar paleta…"), this, &MainWindow::onImportPalette);
     file->addAction(tr("Exportar paleta…"), this, &MainWindow::onExportPalette);
@@ -297,10 +373,10 @@ void MainWindow::createActions()
         connect(g, &QAction::triggered, canvas_, [this, cell] { canvas_->setCustomGrid(cell); });
     }
 
-    QAction* swap = new QAction(tr("Trocar cores"), this);
-    swap->setShortcut(QKeySequence(Qt::Key_X));
-    connect(swap, &QAction::triggered, swatches_, &ColorSwatches::swap);
-    addAction(swap);
+    swapAction_ = new QAction(tr("Trocar cores"), this);
+    swapAction_->setShortcut(QKeySequence(Qt::Key_X));
+    connect(swapAction_, &QAction::triggered, swatches_, &ColorSwatches::swap);
+    addAction(swapAction_);
 }
 
 void MainWindow::createToolBar()
@@ -310,7 +386,10 @@ void MainWindow::createToolBar()
     tools->setObjectName(QStringLiteral("toolsToolBar"));
     tools->setToolButtonStyle(Qt::ToolButtonIconOnly);
     tools->setIconSize(QSize(32, 32));
-    addToolBar(Qt::LeftToolBarArea, tools);
+    if (options_.touch)
+        tools->hide(); // a TouchShell mostra as ferramentas
+    else
+        addToolBar(Qt::LeftToolBarArea, tools);
 
     toolGroup_ = new QActionGroup(this);
     toolGroup_->setExclusive(true);
@@ -353,7 +432,10 @@ void MainWindow::createToolBar()
     toolPulse_ = new PulseOverlay(tools);
     updateToolPulse();
     tools->addSeparator();
-    tools->addWidget(swatches_);
+    if (options_.touch)
+        addActions(toolGroup_->actions()); // com a barra escondida, os atalhos (B, E, G…) vêm da janela
+    else
+        tools->addWidget(swatches_);
 }
 
 QDockWidget* MainWindow::addPanel(QWidget* panel, const QString& title, const char* objectName,
@@ -377,18 +459,27 @@ void MainWindow::createDocks()
     palettePanel_ = new PalettePanel(this);
     layersPanel_ = new LayersPanel(this);
     toolOptionsPanel_ = new ToolOptionsPanel(this);
-    QDockWidget* palette = addPanel(palettePanel_, tr("Paleta"), "paletteDock");
-    QDockWidget* layers = addPanel(layersPanel_, tr("Camadas"), "layersDock");
-    QDockWidget* options = addPanel(toolOptionsPanel_, tr("Pincel"), "toolOptionsDock");
     timelinePanel_ = new TimelinePanel(this);
     previewPanel_ = new PreviewPanel(this);
-    QDockWidget* timeline = addPanel(timelinePanel_, tr("Quadros"), "timelineDock", Qt::BottomDockWidgetArea);
-    QDockWidget* preview = addPanel(previewPanel_, tr("Prévia"), "previewDock", Qt::BottomDockWidgetArea);
-    splitDockWidget(timeline, preview, Qt::Horizontal);
+    if (options_.touch) {
+        // A TouchShell posiciona os painéis (createTouchShell); a moldura do tema vale igual.
+        for (QWidget* panel : std::initializer_list<QWidget*>{palettePanel_, layersPanel_, toolOptionsPanel_,
+                                                              timelinePanel_, previewPanel_}) {
+            panel->setProperty("artlabPanel", true);
+            panel->setAttribute(Qt::WA_StyledBackground, true);
+        }
+    } else {
+        QDockWidget* palette = addPanel(palettePanel_, tr("Paleta"), "paletteDock");
+        QDockWidget* layers = addPanel(layersPanel_, tr("Camadas"), "layersDock");
+        QDockWidget* options = addPanel(toolOptionsPanel_, tr("Pincel"), "toolOptionsDock");
+        QDockWidget* timeline = addPanel(timelinePanel_, tr("Quadros"), "timelineDock", Qt::BottomDockWidgetArea);
+        QDockWidget* preview = addPanel(previewPanel_, tr("Prévia"), "previewDock", Qt::BottomDockWidgetArea);
+        splitDockWidget(timeline, preview, Qt::Horizontal);
 
-    QMenu* panels = viewMenu_->addMenu(tr("Painéis"));
-    for (QDockWidget* d : {palette, layers, options, timeline, preview})
-        panels->addAction(d->toggleViewAction());
+        QMenu* panels = viewMenu_->addMenu(tr("Painéis"));
+        for (QDockWidget* d : {palette, layers, options, timeline, preview})
+            panels->addAction(d->toggleViewAction());
+    }
 
     for (const char* name : {"timelineGrid", "previewView"}) {
         QWidget* w = findChild<QWidget*>(QLatin1String(name));
@@ -487,10 +578,16 @@ void MainWindow::createHelpMenu()
             tr("Feito com Qt %1 (LGPLv3).").arg(QLatin1String(qVersion())),
             tr("Fontes Pixelify Sans, Jacquard 24 e Jacquarda Bastarda 9 (SIL Open Font License 1.1)."),
             tr("Compressão: miniz (MIT)."),
-            tr("As licenças completas acompanham o programa, na pasta licenses."),
+            options_.android ? tr("As licenças completas estão em Ajuda › Licenças…")
+                             : tr("As licenças completas acompanham o programa, na pasta licenses."),
         };
         showAbout(tr("Sobre o ArtLab"), lines.join(QLatin1Char('\n')));
     });
+    QAction* licenses = help->addAction(tr("Licenças…"), this, [this] {
+        LicensesDialog dialog(this);
+        execDialog(dialog);
+    });
+    licenses->setObjectName(QStringLiteral("licenses"));
 }
 
 void MainWindow::applyTheme(const Theme& theme)
@@ -538,7 +635,8 @@ void MainWindow::updateToolPulse()
 void MainWindow::onPreferences()
 {
     PreferencesDialog dialog(themes_, this);
-    execPreferences(dialog);
+    if (execPreferences(dialog) == QDialog::Accepted)
+        canvas_->setPenOnly(loadPenOnly());
 }
 
 void MainWindow::changeEvent(QEvent* ev)
@@ -576,6 +674,8 @@ void MainWindow::createStatusBar()
     statusBar()->addPermanentWidget(frameLabel_);
     statusBar()->addPermanentWidget(sizeLabel_);
     statusBar()->addPermanentWidget(zoomLabel_);
+    if (options_.touch)
+        statusBar()->hide(); // o zoom aparece sobre o canvas (TouchShell::showZoom)
 
     connect(canvas_, &CanvasView::zoomChanged, this, &MainWindow::updateZoomLabel);
     connect(canvas_, &CanvasView::hoverPixelChanged, this, [this](QPoint pixel, bool inside) {
@@ -624,6 +724,9 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
             recovery_->clear(); // de volta ao estado salvo: nada a recuperar
     });
     connect(doc_.get(), &Document::filePathChanged, this, &MainWindow::updateTitle);
+    connect(doc_.get(), &Document::modifiedChanged, this, &MainWindow::updateTitle);
+    connect(doc_.get(), &Document::selectionChanged, this, &MainWindow::updateContextBar);
+    updateContextBar();
     updateTitle();
     updateSizeLabel();
     updateZoomLabel(canvas_->view().zoom());
@@ -765,6 +868,8 @@ void MainWindow::updateTitle()
 {
     setWindowTitle(tr("%1[*] — ArtLab").arg(doc_->displayName()));
     setWindowModified(doc_->isModified());
+    if (shell_)
+        shell_->setTitle(doc_->isModified() ? doc_->displayName() + QStringLiteral("•") : doc_->displayName());
 }
 
 void MainWindow::updateSizeLabel()
@@ -879,7 +984,7 @@ bool MainWindow::newSprite(const NewSpriteOptions& o)
 void MainWindow::onNew()
 {
     NewSpriteDialog dialog(this);
-    if (dialog.exec() == QDialog::Accepted)
+    if (execDialog(dialog) == QDialog::Accepted)
         newSprite(dialog.options());
 }
 
@@ -897,9 +1002,11 @@ void MainWindow::closeEvent(QCloseEvent* ev)
         ev->ignore();
         return;
     }
-    QSettings settings;
-    settings.setValue(kGeometryKey, saveGeometry());
-    settings.setValue(kStateKey, saveState());
+    if (!options_.touch) {
+        QSettings settings;
+        settings.setValue(kGeometryKey, saveGeometry());
+        settings.setValue(kStateKey, saveState());
+    }
     recovery_->clear();
     ev->accept();
 }
@@ -970,22 +1077,33 @@ void MainWindow::adoptImported(std::unique_ptr<Sprite> sprite, const QString& er
 
 // ---- Exportar ----
 
-void MainWindow::onExport()
+// Parte do último pedido da sessão (tipo, escala, camadas, folha); o intervalo volta a ser
+// o sprite todo e o nome segue o documento, na pasta da última exportação.
+ExportRequest MainWindow::initialExportRequest() const
 {
-    canvas_->finishInteraction();
-    // Parte do último pedido da sessão (tipo, escala, camadas, folha); o intervalo volta a ser
-    // o sprite todo e o nome segue o documento, na pasta da última exportação.
     ExportRequest initial = lastExport_.value_or(ExportRequest{});
     initial.options.firstFrame = 0;
     initial.options.lastFrame = -1;
-    const QString folder = lastExport_ ? QFileInfo(lastExport_->path).absolutePath() : documentFolder();
+    const QString folder = lastExport_ && !lastExport_->path.isEmpty() ? QFileInfo(lastExport_->path).absolutePath()
+                                                                        : documentFolder();
     const QString ext = initial.kind == ExportKind::Gif ? QStringLiteral(".gif") : QStringLiteral(".png");
     initial.path = QDir(folder).filePath(documentBaseName() + ext);
+    return initial;
+}
 
-    const std::optional<ExportRequest> request = askExport(initial);
+void MainWindow::onExport()
+{
+    canvas_->finishInteraction();
+    exportMode_ = options_.android ? ExportMode::FileAfter : ExportMode::Path;
+    const std::optional<ExportRequest> request = askExport(initialExportRequest());
+    exportMode_ = ExportMode::Path;
     if (!request)
         return;
     lastExport_ = *request;
+    if (options_.android) {
+        exportToChosenFile(*request);
+        return;
+    }
 
     const Sprite& sprite = doc_->sprite();
     QString error;
@@ -1015,6 +1133,75 @@ void MainWindow::onExport()
 }
 
 // ---- Paletas ----
+
+// Android: tudo em memória. Um arquivo vai direto para o arquivo escolhido no seletor; vários
+// (folha + .json, PNGs soltos) vão juntos num .zip.
+void MainWindow::exportToChosenFile(const ExportRequest& request)
+{
+    const QString base = documentBaseName();
+    QString error;
+    QList<ExportFile> files =
+        renderExportFiles(doc_->sprite(), request.kind, request.options, request.sheet, base, &error);
+    if (files.isEmpty()) {
+        showError(error);
+        return;
+    }
+    const bool zip = files.size() > 1;
+    const QString filter = zip                                 ? tr("Arquivo zip (*.zip)")
+                           : request.kind == ExportKind::Gif ? tr("GIF animado (*.gif)")
+                                                             : pngFilter();
+    const QString path = askSaveFile(tr("Exportar"),
+                                     QDir(documentFolder()).filePath(zip ? base + QStringLiteral(".zip")
+                                                                         : files.first().name),
+                                     filter);
+    if (path.isEmpty())
+        return;
+    // Dentro do .zip os nomes seguem o nome escolhido (o .json da folha cita o .png pelo nome).
+    const QString chosenBase = QFileInfo(displayFileName(path)).completeBaseName();
+    if (zip && !chosenBase.isEmpty() && chosenBase != base)
+        files = renderExportFiles(doc_->sprite(), request.kind, request.options, request.sheet, chosenBase, &error);
+    const QByteArray bytes = zip ? zipExportFiles(files) : files.first().bytes;
+    if (bytes.isEmpty() || !writeFileSafely(path, bytes, &error)) {
+        showError(error.isEmpty() ? tr("Não foi possível gravar \"%1\".").arg(displayFileName(path)) : error);
+        return;
+    }
+    lastExport_->path = path;
+    statusBar()->showMessage(tr("Exportado: %1").arg(displayFileName(path)), kStatusMs);
+}
+
+// Compartilhar (Android): gera o arquivo (vários → .zip) na pasta de cache share/ e entrega ao sistema.
+void MainWindow::onShare()
+{
+    canvas_->finishInteraction();
+    exportMode_ = ExportMode::Share;
+    const std::optional<ExportRequest> request = askExport(initialExportRequest());
+    exportMode_ = ExportMode::Path;
+    if (!request)
+        return;
+    const QString lastPath = lastExport_ ? lastExport_->path : QString();
+    lastExport_ = *request;
+    lastExport_->path = lastPath; // compartilhar não muda a pasta de exportação
+
+    const QString base = documentBaseName();
+    QString error;
+    const QList<ExportFile> files =
+        renderExportFiles(doc_->sprite(), request->kind, request->options, request->sheet, base, &error);
+    if (files.isEmpty()) {
+        showError(error);
+        return;
+    }
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/share");
+    QDir(dir).removeRecursively(); // só o último compartilhado fica no cache
+    const bool zip = files.size() > 1;
+    const QString path = QDir(dir).filePath(zip ? base + QStringLiteral(".zip") : files.first().name);
+    const QByteArray bytes = zip ? zipExportFiles(files) : files.first().bytes;
+    if (!QDir().mkpath(dir) || bytes.isEmpty() || !writeFileSafely(path, bytes, &error)) {
+        showError(error.isEmpty() ? tr("Não foi possível gravar \"%1\".").arg(QFileInfo(path).fileName()) : error);
+        return;
+    }
+    if (!shareFile(path, shareMimeType(path)))
+        showError(tr("Não foi possível abrir o Compartilhar do sistema."));
+}
 
 void MainWindow::onImportPalette()
 {
@@ -1086,7 +1273,7 @@ void MainWindow::rebuildRecentMenu()
         recentMenu_->addAction(tr("Nenhum arquivo recente"))->setEnabled(false);
     for (int i = 0; i < files.size(); ++i) {
         const QString path = files.at(i);
-        QString name = QFileInfo(path).fileName();
+        QString name = displayFileName(path);
         name.replace(QLatin1Char('&'), QStringLiteral("&&"));
         QAction* a = recentMenu_->addAction(QStringLiteral("&%1 %2").arg(i + 1).arg(name));
         a->setToolTip(QDir::toNativeSeparators(path));
@@ -1099,8 +1286,14 @@ void MainWindow::rebuildRecentMenu()
 
 void MainWindow::openRecent(const QString& path)
 {
-    if (!QFileInfo::exists(path)) {
-        showError(tr("O arquivo \"%1\" não existe mais.").arg(QFileInfo(path).fileName()));
+    // Uma URI content: (Android) pode ter perdido a permissão de leitura: só abrindo de novo pelo seletor.
+    const bool content = isContentUri(path);
+    QFile probe(path);
+    const bool readable = content ? probe.open(QIODevice::ReadOnly) : QFileInfo::exists(path);
+    probe.close();
+    if (!readable) {
+        showError(content ? tr("Não consegui abrir. Abra de novo por Abrir…")
+                          : tr("O arquivo \"%1\" não existe mais.").arg(QFileInfo(path).fileName()));
         QStringList files = recentFiles();
         files.removeAll(path);
         setRecentFiles(files);
@@ -1157,4 +1350,129 @@ void MainWindow::offerRecovery()
     default:
         return; // fica para a próxima vez
     }
+}
+
+// ---- Modo toque ----
+
+void MainWindow::createTouchShell()
+{
+    TouchShellParts parts;
+    parts.canvas = takeCentralWidget(); // o canvas passa para a TouchShell
+    parts.tools = toolGroup_->actions();
+    parts.palette = new TouchPaletteBox(swatches_, palettePanel_);
+    parts.panels = {{tr("Camadas"), scrollable(layersPanel_)},
+                    {tr("Quadros"), scrollable(timelinePanel_)},
+                    {tr("Prévia"), scrollable(previewPanel_)},
+                    {tr("Pincel"), scrollable(toolOptionsPanel_)}};
+    auto* menuAction = new QAction(tr("Menu"), this);
+    menuAction->setObjectName(QStringLiteral("touch-menu-action"));
+    parts.menu = menuAction;
+    parts.undo = undoAction_;
+    parts.redo = redoAction_;
+    parts.play = playAction_;
+    parts.swapColors = swapAction_;
+
+    // Barra de contexto: textos curtos das ações de seleção, e Confirmar/Cancelar do conteúdo solto.
+    auto contextAction = [this](const QString& text, std::function<void()> slot) {
+        auto* a = new QAction(text, this);
+        connect(a, &QAction::triggered, this, std::move(slot));
+        return a;
+    };
+    confirmAction_ = contextAction(tr("Confirmar"), [this] { canvas_->commitFloating(); });
+    confirmAction_->setObjectName(QStringLiteral("confirm-floating"));
+    cancelAction_ = contextAction(tr("Cancelar"), [this] { canvas_->cancelFloating(); });
+    cancelAction_->setObjectName(QStringLiteral("cancel-floating"));
+    parts.context = {contextAction(tr("Recortar"), [this] { cut(); }),
+                     contextAction(tr("Copiar"), [this] { copy(); }),
+                     contextAction(tr("Colar"), [this] { paste(); }),
+                     contextAction(tr("Girar"), [this] { rotate(true); }),
+                     contextAction(tr("Espelhar ↔"), [this] { flip(Qt::Horizontal); }),
+                     contextAction(tr("Espelhar ↕"), [this] { flip(Qt::Vertical); }),
+                     confirmAction_,
+                     cancelAction_};
+
+    shell_ = new TouchShell(parts, this);
+    shell_->setObjectName(QStringLiteral("touch-shell"));
+    setCentralWidget(shell_);
+    connect(canvas_, &CanvasView::zoomGesture, shell_, &TouchShell::showZoom);
+    connect(canvas_, &CanvasView::floatingChanged, this, &MainWindow::updateContextBar);
+
+    // Menu ☰: os mesmos submenus da barra de menus (itens da altura de um dedo pelo touchStyleSheet).
+    touchMenu_ = new QMenu(this);
+    touchMenu_->setObjectName(QStringLiteral("touch-menu"));
+    touchMenu_->addActions(menuBar()->actions());
+    std::function<void(QMenu*)> adapt = [&](QMenu* menu) {
+        menu->installEventFilter(this); // Voltar fecha o menu
+        for (QAction* a : menu->actions()) {
+            if (a->menu())
+                adapt(a->menu());
+            else if (!a->shortcuts().isEmpty() && a->shortcutContext() != Qt::WidgetShortcut)
+                addAction(a); // com a barra de menus escondida, os atalhos vêm da janela
+        }
+    };
+    adapt(touchMenu_);
+    connect(menuAction, &QAction::triggered, this,
+            [this] { touchMenu_->popup(shell_->mapToGlobal(QPoint(0, kTouchTarget + kTouchSpacing))); });
+    menuBar()->hide();
+    updateContextBar();
+}
+
+void MainWindow::updateContextBar()
+{
+    if (!shell_)
+        return;
+    const bool floating = canvas_->hasFloating();
+    confirmAction_->setEnabled(floating);
+    cancelAction_->setEnabled(floating);
+    shell_->setContextVisible(floating || (doc_ && !doc_->selection().isEmpty()));
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* ev)
+{
+    // Voltar num menu do modo toque fecha esse menu, como Esc.
+    if ((ev->type() == QEvent::KeyPress || ev->type() == QEvent::KeyRelease)
+        && static_cast<QKeyEvent*>(ev)->key() == Qt::Key_Back) {
+        if (auto* menu = qobject_cast<QMenu*>(watched)) {
+            if (ev->type() == QEvent::KeyPress) {
+                QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                QCoreApplication::sendEvent(menu, &esc);
+            }
+            return true;
+        }
+    }
+    return QMainWindow::eventFilter(watched, ev);
+}
+
+void MainWindow::keyPressEvent(QKeyEvent* ev)
+{
+    // Voltar (modo toque ou Android): fecha o painel aberto; senão fecha a janela, que pergunta sobre
+    // alterações. Sem aceitar a tecla, o Android encerraria o app sem perguntar.
+    if (ev->key() == Qt::Key_Back && (shell_ || options_.android)) {
+        ev->accept();
+        if (!ev->isAutoRepeat() && !(shell_ && shell_->handleBack()))
+            close();
+        return;
+    }
+    QMainWindow::keyPressEvent(ev);
+}
+
+void MainWindow::keyReleaseEvent(QKeyEvent* ev)
+{
+    if (ev->key() == Qt::Key_Back && (shell_ || options_.android)) {
+        ev->accept();
+        return;
+    }
+    QMainWindow::keyReleaseEvent(ev);
+}
+
+void MainWindow::onApplicationStateChanged(Qt::ApplicationState state)
+{
+    if (state == Qt::ApplicationActive) {
+        themes_->setPaused(!isVisible() || isMinimized());
+        return;
+    }
+    // Em segundo plano o sistema pode encerrar o app sem aviso: a cópia de recuperação vai agora.
+    autosaveNow();
+    setPlaying(false);
+    themes_->setPaused(true);
 }

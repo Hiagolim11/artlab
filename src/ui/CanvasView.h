@@ -3,6 +3,7 @@
 #include "Effects.h"
 #include "Onion.h"
 #include "ToolOptions.h"
+#include "TouchGestures.h"
 #include "ViewTransform.h"
 
 #include <QImage>
@@ -14,6 +15,7 @@
 #include <memory>
 
 class Document;
+class QTouchEvent;
 class FloatingSelection;
 class ShapeSession;
 class StrokeSession;
@@ -21,7 +23,9 @@ class StrokeSession;
 enum class Tool { Pencil, Eraser, Bucket, Line, Rectangle, Ellipse, Select, Move, Eyedropper };
 
 // Área de desenho: mostra o quadro atual ampliado sem suavização, com o onion skin por baixo,
-// e recebe as ferramentas (mouse ou mesa digitalizadora), zoom pela roda e arrasto da vista.
+// e recebe as ferramentas (mouse, mesa digitalizadora ou toque), zoom pela roda e arrasto da vista.
+// Toque: um dedo usa a ferramenta, dois movem e ampliam (pinça), toque rápido com dois dedos pede
+// Desfazer e com três Refazer (ver TouchGestures).
 // Quem chama garante que o Document vive mais que a vista ou chama
 // setDocument(nullptr) antes de destruí-lo.
 class CanvasView : public QWidget
@@ -56,6 +60,13 @@ public:
     void cancelFloating();
     // Confirma traço, forma ou conteúdo solto em andamento.
     void finishInteraction();
+    // Desiste do que o botão (ou dedo) está fazendo: traço e forma somem, o retângulo de seleção
+    // volta à seleção de antes, o conteúdo solto volta para onde estava no começo do arrasto.
+    // Nada vai para o desfazer.
+    void cancelInteraction();
+    // "Desenhar só com a caneta": um dedo só move a vista; caneta e mouse continuam desenhando.
+    void setPenOnly(bool on);
+    bool penOnly() const { return gestures_.penOnly(); }
     // Conteúdo solto no canto da seleção, ou em (0,0) sem seleção; troca para a ferramenta Mover.
     void pasteImage(const QImage& image);
 
@@ -82,6 +93,11 @@ signals:
     void floatingChanged(bool floating);
     // O botão desceu com uma ferramenta (não no arrasto da vista).
     void interactionStarted();
+    // Toque rápido com dois dedos (Desfazer) e com três (Refazer).
+    void undoRequested();
+    void redoRequested();
+    // O zoom mudou pela pinça (também sai em zoomChanged).
+    void zoomGesture(int zoom);
 
 protected:
     bool event(QEvent* ev) override;
@@ -100,8 +116,12 @@ protected:
 
 private:
     // O que o botão pressionado está fazendo.
-    enum class Drag { None, Stroke, Shape, Pick, SelectRect, PendingLift, MoveFloating, Ignore };
+    // PendingFill: balde pelo toque, que só preenche quando o dedo sai (o primeiro dedo de uma pinça
+    // não pode deixar um preenchimento).
+    enum class Drag { None, Stroke, Shape, Pick, SelectRect, PendingLift, PendingFill, MoveFloating, Ignore };
 
+    bool touchEvent(QTouchEvent* ev);
+    void applyGestures(const QList<GestureAction>& actions);
     void pressAt(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifiers mods, bool eraserTip);
     void moveTo(QPointF pos, Qt::KeyboardModifiers mods);
     void releaseButton(Qt::MouseButton button, QPointF pos, Qt::KeyboardModifiers mods);
@@ -159,6 +179,11 @@ private:
     std::unique_ptr<FloatingSelection> floating_;
 
     int wheelAccum_ = 0; // deltas da roda ainda abaixo de um passo (120)
+
+    TouchGestures gestures_;
+    bool touchPress_ = false; // pressAt chamado por um dedo (ToolPress)
+    int pinchZoomStart_ = 1;
+    QPointF pinchAnchor_; // ponto do sprite (em pixels, fracionário) sob o centro dos dedos
 
     bool spaceHeld_ = false;
     bool panning_ = false;

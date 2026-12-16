@@ -1,6 +1,7 @@
 #include "ThemeManager.h"
 
 #include "Fonts.h"
+#include "UiMode.h"
 
 #include <QApplication>
 #include <QDir>
@@ -21,7 +22,7 @@ constexpr int kTickMs = 33;
 
 } // namespace
 
-ThemeManager::ThemeManager(QObject* parent, const QString& userDir)
+ThemeManager::ThemeManager(QObject* parent, const QString& userDir, EffectsLevel defaultLevel)
     : QObject(parent)
 {
     registerBundledFonts();
@@ -38,7 +39,7 @@ ThemeManager::ThemeManager(QObject* parent, const QString& userDir)
     current_ = find(settings.value(kThemeKey).toString());
     if (!current_)
         current_ = find(kDefaultTheme);
-    level_ = effectsLevelFromKey(settings.value(kEffectsKey).toString()).value_or(EffectsLevel::Full);
+    level_ = effectsLevelFromKey(settings.value(kEffectsKey).toString()).value_or(defaultLevel);
 
     clock_ = new QTimer(this);
     clock_->setInterval(kTickMs);
@@ -157,5 +158,5 @@ void ThemeManager::apply()
     font.setPixelSize(current_->textSize);
     QApplication::setFont(font);
     QApplication::setPalette(themePalette(*current_));
-    app->setStyleSheet(renderStyleSheet(*current_));
+    app->setStyleSheet(renderStyleSheet(*current_) + (touchUi() ? touchStyleSheet() : QString()));
 }
