@@ -32,6 +32,13 @@ struct OnionSettings
 
 // Documento de pixel art: camadas × quadros, cada par com uma cel (QImage ARGB32 ou nula).
 // A camada 0 é a de baixo.
+// Uma camada inteira: propriedades e as cels de todos os quadros (copiar é barato: QImage é compartilhado).
+struct LayerData
+{
+    LayerInfo info;
+    std::vector<QImage> cels;
+};
+
 class Sprite
 {
 public:
@@ -54,6 +61,11 @@ public:
 
     int addLayer(const QString& name);
     int addFrame(int durationMs = 100);
+
+    // Retrato de todas as camadas, para desfazer operações de estrutura. restoreLayers exige
+    // pelo menos uma camada e exatamente frameCount() cels em cada uma.
+    std::vector<LayerData> layersSnapshot() const;
+    void restoreLayers(std::vector<LayerData> layers);
 
     // A cel existe e a camada pode ser editada (visível e destravada).
     bool isEditable(int layer, int frame) const;

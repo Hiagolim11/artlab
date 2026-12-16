@@ -28,6 +28,9 @@ public:
     void markSaved() { undoStack_.setClean(); }
 
     void notifyPixelsChanged(int layer, int frame, const QRect& rect);
+    // Camadas adicionadas, removidas, reordenadas ou com propriedades alteradas.
+    void notifyLayersChanged() { emit layersChanged(); }
+    void notifyPaletteChanged() { emit paletteChanged(); }
 
     // Seleção retangular: vazia = nenhuma; sempre dentro do sprite. Mudar a seleção sozinha não
     // entra no desfazer (operações que mudam pixels e seleção juntos usam SelectionCommand).
@@ -39,6 +42,8 @@ signals:
     void modifiedChanged(bool modified);
     void filePathChanged(const QString& path);
     void selectionChanged(const QRect& rect);
+    void layersChanged();
+    void paletteChanged();
 
 private:
     std::unique_ptr<Sprite> sprite_;

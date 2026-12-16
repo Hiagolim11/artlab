@@ -99,3 +99,25 @@ bool Sprite::isEditable(int layer, int frame) const
 {
     return validCel(layer, frame) && layers_[size_t(layer)].visible && !layers_[size_t(layer)].locked;
 }
+
+std::vector<LayerData> Sprite::layersSnapshot() const
+{
+    std::vector<LayerData> out;
+    out.reserve(layers_.size());
+    for (size_t i = 0; i < layers_.size(); ++i)
+        out.push_back(LayerData{layers_[i], cels_[i]});
+    return out;
+}
+
+void Sprite::restoreLayers(std::vector<LayerData> layers)
+{
+    Q_ASSERT(!layers.empty());
+    layers_.clear();
+    cels_.clear();
+    for (auto& l : layers) {
+        Q_ASSERT(l.cels.size() == frames_.size());
+        l.cels.resize(frames_.size());
+        layers_.push_back(std::move(l.info));
+        cels_.push_back(std::move(l.cels));
+    }
+}

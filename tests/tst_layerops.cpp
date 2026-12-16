@@ -1,0 +1,204 @@
+#include <QtTest>
+
+#include "Document.h"
+#include "LayerOps.h"
+#include "Sprite.h"
+
+class TstLayerOps : public QObject
+{
+    Q_OBJECT
+    std::unique_ptr<Document> doc;
+    const QRgb R = qRgba(255, 0, 0, 255);
+    const QRgb B = qRgba(0, 0, 255, 255);
+
+    Sprite& s() { return doc->sprite(); }
+    int steps() const { return doc->undoStack().count(); }
+    QStringList names()
+    {
+        QStringList n;
+        for (int i = 0; i < s().layerCount(); ++i)
+            n << s().layer(i).name;
+        return n;
+    }
+
+private slots:
+    void init() { doc = std::make_unique<Document>(Sprite::create(8, 8)); }
+
+    void addNamesAndPlacesAbove()
+    {
+        QSignalSpy spy(doc.get(), &Document::layersChanged);
+        QCOMPARE(addLayer(*doc, 0), 1);
+        QCOMPARE(s().layer(1).name, QStringLiteral("Camada 2"));
+        QVERIFY(renameLayer(*doc, 1, QStringLiteral("Fundo")));
+        QCOMPARE(addLayer(*doc, 1), 2);
+        QCOMPARE(s().layer(2).name, QStringLiteral("Camada 2"));
+        QCOMPARE(addLayer(*doc, 0), 1); // entre a 0 e a antiga 1
+        QCOMPARE(names(), (QStringList{"Camada 1", "Camada 3", "Fundo", "Camada 2"}));
+        QCOMPARE(steps(), 4);
+        QCOMPARE(spy.count(), 4);
+        QCOMPARE(doc->undoStack().text(0), QStringLiteral("Nova camada"));
+    }
+
+    void duplicateCopiesPixelsAndName()
+    {
+        s().ensureCel(0, 0).setPixel(1, 1, R);
+        QCOMPARE(duplicateLayer(*doc, 0), 1);
+        QCOMPARE(s().layer(1).name, QStringLiteral("Camada 1 cópia"));
+        QCOMPARE(s().cel(1, 0).pixel(1, 1), R);
+        s().ensureCel(1, 0).setPixel(2, 2, B);
+        QCOMPARE(s().cel(0, 0).pixel(2, 2), 0u);
+    }
+
+    void deleteRefusesLastLayer()
+    {
+        QVERIFY(!deleteLayer(*doc, 0));
+        QCOMPARE(steps(), 0);
+    }
+
+    void deleteAndUndoRestoresCels()
+    {
+        s().ensureCel(0, 0).setPixel(1, 1, R);
+        addLayer(*doc, 0);
+        s().ensureCel(1, 0).setPixel(2, 2, B);
+        QVERIFY(deleteLayer(*doc, 0));
+        QCOMPARE(s().layerCount(), 1);
+        QCOMPARE(s().cel(0, 0).pixel(2, 2), B);
+        doc->undoStack().undo();
+        QCOMPARE(s().layerCount(), 2);
+        QCOMPARE(s().cel(0, 0).pixel(1, 1), R);
+        QCOMPARE(s().cel(1, 0).pixel(2, 2), B);
+    }
+
+    void renameTrimsAndRefusesEmpty()
+    {
+        QVERIFY(renameLayer(*doc, 0, QStringLiteral("  Corpo ")));
+        QCOMPARE(s().layer(0).name, QStringLiteral("Corpo"));
+        QVERIFY(!renameLayer(*doc, 0, QStringLiteral("   ")));
+        QVERIFY(!renameLayer(*doc, 0, QStringLiteral("Corpo")));
+        QVERIFY(!renameLayer(*doc, 3, QStringLiteral("X")));
+    }
+
+    void moveReorders()
+    {
+        renameLayer(*doc, 0, QStringLiteral("A"));
+        addLayer(*doc, 0);
+        renameLayer(*doc, 1, QStringLiteral("B"));
+        addLayer(*doc, 1);
+        renameLayer(*doc, 2, QStringLiteral("C"));
+        QVERIFY(moveLayer(*doc, 0, 2));
+        QCOMPARE(names(), (QStringList{"B", "C", "A"}));
+        QVERIFY(!moveLayer(*doc, 0, 5));
+        QVERIFY(!moveLayer(*doc, 1, 1));
+        doc->undoStack().undo();
+        QCOMPARE(names(), (QStringList{"A", "B", "C"}));
+    }
+
+    void visibilityAndLockAreUndoable()
+    {
+        QVERIFY(setLayerVisible(*doc, 0, false));
+        QVERIFY(!s().layer(0).visible);
+        QCOMPARE(doc->undoStack().text(0), QStringLiteral("Ocultar camada"));
+        QVERIFY(!setLayerVisible(*doc, 0, false));
+        doc->undoStack().undo();
+        QVERIFY(s().layer(0).visible);
+        QVERIFY(setLayerLocked(*doc, 0, true));
+        QVERIFY(s().layer(0).locked);
+        QCOMPARE(doc->undoStack().text(doc->undoStack().index() - 1), QStringLiteral("Travar camada"));
+    }
+
+    void opacityStepsMerge()
+    {
+        QVERIFY(setLayerOpacity(*doc, 0, 80));
+        QVERIFY(setLayerOpacity(*doc, 0, 60));
+        QVERIFY(setLayerOpacity(*doc, 0, 40));
+        QCOMPARE(steps(), 1);
+        QCOMPARE(s().layer(0).opacityPercent, 40);
+        doc->undoStack().undo();
+        QCOMPARE(s().layer(0).opacityPercent, 100);
+        QVERIFY(!setLayerOpacity(*doc, 0, 150));
+        QVERIFY(setLayerOpacity(*doc, 0, -5));
+        QCOMPARE(s().layer(0).opacityPercent, 0);
+    }
+
+    void opacityOnDifferentLayersDoesNotMerge()
+    {
+        addLayer(*doc, 0);
+        setLayerOpacity(*doc, 0, 50);
+        setLayerOpacity(*doc, 1, 50);
+        QCOMPARE(steps(), 3);
+    }
+
+    void mergeDownBlendsWithOpacity()
+    {
+        s().ensureCel(0, 0).setPixel(1, 1, B);
+        addLayer(*doc, 0);
+        s().ensureCel(1, 0).setPixel(1, 1, R);
+        s().ensureCel(1, 0).setPixel(2, 2, R);
+        QVERIFY(mergeLayerDown(*doc, 1));
+        QCOMPARE(s().layerCount(), 1);
+        QCOMPARE(s().layer(0).name, QStringLiteral("Camada 1"));
+        QCOMPARE(s().cel(0, 0).pixel(1, 1), R);
+        QCOMPARE(s().cel(0, 0).pixel(2, 2), R);
+        QCOMPARE(doc->undoStack().text(doc->undoStack().index() - 1), QStringLiteral("Mesclar com a de baixo"));
+        doc->undoStack().undo();
+        QCOMPARE(s().layerCount(), 2);
+        QCOMPARE(s().cel(0, 0).pixel(1, 1), B);
+        QCOMPARE(s().cel(0, 0).pixel(2, 2), 0u);
+        QCOMPARE(s().cel(1, 0).pixel(2, 2), R);
+    }
+
+    void mergeDownAppliesUpperOpacity()
+    {
+        addLayer(*doc, 0);
+        s().ensureCel(1, 0).setPixel(4, 4, R);
+        setLayerOpacity(*doc, 1, 50);
+        QVERIFY(mergeLayerDown(*doc, 1));
+        const QRgb px = s().cel(0, 0).pixel(4, 4);
+        QVERIFY2(qAbs(qAlpha(px) - 128) <= 1, qPrintable(QString::number(qAlpha(px))));
+        QCOMPARE(qRed(px), 255);
+    }
+
+    void mergeDownIntoEmptyLowerCel()
+    {
+        addLayer(*doc, 0);
+        s().ensureCel(1, 0).setPixel(3, 3, R);
+        s().layer(1).visible = false; // a visibilidade da de cima é ignorada
+        QVERIFY(mergeLayerDown(*doc, 1));
+        QCOMPARE(s().cel(0, 0).pixel(3, 3), R);
+    }
+
+    void mergeDownRefusals()
+    {
+        QVERIFY(!mergeLayerDown(*doc, 0));
+        addLayer(*doc, 0);
+        s().layer(1).locked = true;
+        QVERIFY(!mergeLayerDown(*doc, 1));
+        s().layer(1).locked = false;
+        s().layer(0).locked = true;
+        QVERIFY(!mergeLayerDown(*doc, 1));
+    }
+
+    void undoOfStructureEmitsLayersChanged()
+    {
+        addLayer(*doc, 0);
+        QSignalSpy spy(doc.get(), &Document::layersChanged);
+        doc->undoStack().undo();
+        QCOMPARE(spy.count(), 1);
+        doc->undoStack().redo();
+        QCOMPARE(spy.count(), 2);
+    }
+
+    void snapshotKeepsAllFrames()
+    {
+        s().addFrame();
+        s().ensureCel(0, 1).setPixel(0, 0, R);
+        QCOMPARE(duplicateLayer(*doc, 0), 1);
+        QCOMPARE(s().cel(1, 1).pixel(0, 0), R);
+        doc->undoStack().undo();
+        QCOMPARE(s().layerCount(), 1);
+        QCOMPARE(s().cel(0, 1).pixel(0, 0), R);
+    }
+};
+
+QTEST_MAIN(TstLayerOps)
+#include "tst_layerops.moc"
