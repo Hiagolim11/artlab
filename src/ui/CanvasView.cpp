@@ -13,6 +13,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QTabletEvent>
+#include <QTouchEvent>
 #include <QWheelEvent>
 
 #include <QSet>
@@ -92,6 +93,7 @@ CanvasView::CanvasView(QWidget* parent)
     : QWidget(parent)
 {
     setMouseTracking(true);
+    setAttribute(Qt::WA_AcceptTouchEvents);
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_OpaquePaintEvent);
     setCursor(Qt::CrossCursor);
@@ -228,6 +230,30 @@ void CanvasView::finishInteraction()
 {
     endDrag();
     commitFloating();
+}
+
+void CanvasView::cancelInteraction()
+{
+    if (stroke_) {
+        stroke_->cancel();
+        stroke_.reset();
+    }
+    if (shape_) {
+        shape_->cancel();
+        shape_.reset();
+    }
+    if (drag_ == Drag::SelectRect && doc_)
+        doc_->setSelection(selectionBefore_);
+    if (drag_ == Drag::MoveFloating && floating_)
+        floating_->moveTo(floatStart_);
+    drag_ = Drag::None;
+    dragButton_ = Qt::NoButton;
+    update();
+}
+
+void CanvasView::setPenOnly(bool on)
+{
+    gestures_.setPenOnly(on);
 }
 
 void CanvasView::pasteImage(const QImage& image)
@@ -821,8 +847,96 @@ void CanvasView::tabletEvent(QTabletEvent* ev)
     ev->accept();
 }
 
+bool CanvasView::touchEvent(QTouchEvent* ev)
+{
+    // Só a tela de toque; o touchpad do notebook continua chegando como mouse.
+    if (ev->device() && ev->device()->type() != QInputDevice::DeviceType::TouchScreen)
+        return false;
+    QList<TouchPoint> down, all;
+    for (const QEventPoint& p : ev->points()) {
+        all.append(TouchPoint{p.id(), p.position()});
+        if (p.state() != QEventPoint::State::Released)
+            down.append(TouchPoint{p.id(), p.position()});
+    }
+    const qint64 ms = qint64(ev->timestamp());
+    switch (ev->type()) {
+    case QEvent::TouchBegin:
+        applyGestures(gestures_.begin(down, ms));
+        break;
+    case QEvent::TouchUpdate:
+        applyGestures(down.isEmpty() ? gestures_.end(all, ms) : gestures_.update(down, ms));
+        break;
+    case QEvent::TouchEnd:
+        applyGestures(gestures_.end(all, ms));
+        break;
+    default:
+        applyGestures(gestures_.cancel());
+        break;
+    }
+    ev->accept();
+    return true;
+}
+
+void CanvasView::applyGestures(const QList<GestureAction>& actions)
+{
+    for (const GestureAction& a : actions) {
+        switch (a.kind) {
+        case GestureAction::ToolPress:
+            updateHover(a.pos);
+            pressAt(a.pos, Qt::LeftButton, Qt::NoModifier, false);
+            break;
+        case GestureAction::ToolMove:
+            moveTo(a.pos, Qt::NoModifier);
+            break;
+        case GestureAction::ToolRelease:
+            releaseButton(Qt::LeftButton, a.pos, Qt::NoModifier);
+            clearHover(); // o dedo não "paira": a marca do pincel não fica na tela
+            break;
+        case GestureAction::ToolCancel:
+            cancelInteraction();
+            clearHover();
+            break;
+        case GestureAction::PanZoomBegin:
+            pinchZoomStart_ = view_.zoom();
+            pinchAnchor_ = (a.startCenter - view_.offset()) / view_.zoom();
+            break;
+        case GestureAction::PanZoom: {
+            const int zoom = std::clamp(int(std::lround(pinchZoomStart_ * a.scale)), 1, 64);
+            const bool changed = zoom != view_.zoom();
+            view_.setZoom(zoom);
+            view_.setOffset(a.center - pinchAnchor_ * view_.zoom());
+            if (changed) {
+                emit zoomChanged(view_.zoom());
+                emit zoomGesture(view_.zoom());
+            }
+            update();
+            break;
+        }
+        case GestureAction::PanZoomEnd:
+            break;
+        case GestureAction::Undo:
+            emit undoRequested();
+            break;
+        case GestureAction::Redo:
+            emit redoRequested();
+            break;
+        }
+    }
+}
+
 bool CanvasView::event(QEvent* ev)
 {
+    switch (ev->type()) {
+    case QEvent::TouchBegin:
+    case QEvent::TouchUpdate:
+    case QEvent::TouchEnd:
+    case QEvent::TouchCancel:
+        if (touchEvent(static_cast<QTouchEvent*>(ev)))
+            return true;
+        break;
+    default:
+        break;
+    }
     // Enter e Esc são do canvas enquanto há conteúdo solto ou um arrasto de forma ou de seleção:
     // o atalho da janela (tocar a animação) não age.
     if (ev->type() == QEvent::ShortcutOverride) {

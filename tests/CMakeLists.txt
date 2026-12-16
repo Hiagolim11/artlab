@@ -77,3 +77,4 @@ add_test(NAME android_version_code_big
     COMMAND ${CMAKE_COMMAND} -DVERSION=2.13.7 -P ${ARTLAB_VERSION_CODE})
 set_tests_properties(android_version_code_big PROPERTIES PASS_REGULAR_EXPRESSION "versionCode=21307\n")
 artlab_add_test(uimode UI)
+artlab_add_test(touchgestures UI)
