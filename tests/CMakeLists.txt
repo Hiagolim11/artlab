@@ -51,3 +51,17 @@ artlab_add_test(palettefiles)
 artlab_add_test(recovery)
 artlab_add_test(exportdialog UI)
 artlab_add_test(startupoptions UI)
+
+# Tag de release × versão do projeto (packaging/check_version.cmake, usado pelo workflow de pacotes).
+set(ARTLAB_CHECK_VERSION "${CMAKE_SOURCE_DIR}/packaging/check_version.cmake")
+add_test(NAME version_tag_matches
+    COMMAND ${CMAKE_COMMAND} -DTAG=v${PROJECT_VERSION} -DVERSION=${PROJECT_VERSION} -P ${ARTLAB_CHECK_VERSION})
+add_test(NAME version_tag_mismatch
+    COMMAND ${CMAKE_COMMAND} -DTAG=v9.9.9 -DVERSION=${PROJECT_VERSION} -P ${ARTLAB_CHECK_VERSION})
+set_tests_properties(version_tag_mismatch PROPERTIES
+    PASS_REGULAR_EXPRESSION "A tag v9\\.9\\.9 não bate com a versão do projeto ${PROJECT_VERSION}\\.")
+add_test(NAME version_tag_without_v
+    COMMAND ${CMAKE_COMMAND} -DTAG=${PROJECT_VERSION} -DVERSION=${PROJECT_VERSION} -P ${ARTLAB_CHECK_VERSION})
+set_tests_properties(version_tag_without_v PROPERTIES WILL_FAIL TRUE)
+add_test(NAME version_tag_from_cmakelists
+    COMMAND ${CMAKE_COMMAND} -DTAG=v${PROJECT_VERSION} -P ${ARTLAB_CHECK_VERSION})

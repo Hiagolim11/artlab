@@ -1,0 +1,20 @@
+ArtLab — componentes de terceiros
+
+O ArtLab usa os componentes abaixo. Os textos completos das licenças estão nesta pasta.
+
+Qt 6 (https://www.qt.io)
+  GNU Lesser General Public License, versão 3 (LGPL-3.0.txt, que se apoia na GPL-3.0.txt).
+  O Qt acompanha o programa como bibliotecas dinâmicas e pode ser trocado por outra versão
+  compatível. O código-fonte do Qt está em https://download.qt.io/official_releases/qt/.
+
+Fontes Pixelify Sans, Jacquard 24 e Jacquarda Bastarda 9
+  SIL Open Font License 1.1 (OFL-PixelifySans.txt, OFL-Jacquard24.txt, OFL-JacquardaBastarda9.txt).
+
+miniz
+  Licença MIT (miniz-LICENSE.txt).
+
+Runtime do Microsoft Visual C++ (só no Windows)
+  Redistribuído conforme os termos de redistribuição da Microsoft.
+
+Outras bibliotecas incluídas no AppImage do Linux (como ICU e xcb)
+  Cada uma sob a licença livre do seu projeto.

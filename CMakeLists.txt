@@ -10,6 +10,14 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Test)
 
 enable_testing()
 
+# Pastas de instalação. No Windows fica tudo na raiz da pasta do programa (artlab.exe ao lado das DLLs);
+# o script de deploy do Qt lê estes valores no fim da configuração.
+if(WIN32)
+    set(CMAKE_INSTALL_BINDIR "." CACHE PATH "Executáveis")
+    set(CMAKE_INSTALL_LIBDIR "." CACHE PATH "Bibliotecas")
+endif()
+include(GNUInstallDirs)
+
 function(artlab_warnings target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /utf-8)
