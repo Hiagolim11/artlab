@@ -59,7 +59,13 @@ private:
     std::unique_ptr<QTemporaryDir> userDir_;
 
 private slots:
-    void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+    void initTestCase()
+    {
+        // Sem organização, o QSettings do Windows não lê nem grava nada.
+        QCoreApplication::setOrganizationName(QStringLiteral("ArtLab-teste"));
+        QCoreApplication::setApplicationName(QStringLiteral("ArtLab-teste"));
+        QStandardPaths::setTestModeEnabled(true);
+    }
 
     void init()
     {
