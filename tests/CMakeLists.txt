@@ -78,3 +78,4 @@ add_test(NAME android_version_code_big
 set_tests_properties(android_version_code_big PROPERTIES PASS_REGULAR_EXPRESSION "versionCode=21307\n")
 artlab_add_test(uimode UI)
 artlab_add_test(touchgestures UI)
+artlab_add_test(touchshell UI)
