@@ -383,16 +383,13 @@ def rivet(img, x, y):
 
 
 def gold_corner(img, x, y, fx, fy):
-    """Cantoneira em L de 5x5; fx/fy = 1 ou -1 dizem para onde o L abre."""
+    """Cantoneira em L de 3x3 (cabe no 9-slice de 8 px); fx/fy = 1 ou -1 dizem para onde o L abre."""
     gold, dark, light = hex_rgb("#e3bd63"), hex_rgb("#8a6a2c"), hex_rgb("#fff0b0")
-    for i in range(5):
-        for t in range(2):
-            img.putpixel((x + fx * i, y + fy * t), gold + (255,))
-            img.putpixel((x + fx * t, y + fy * i), gold + (255,))
+    for i in range(3):
+        img.putpixel((x + fx * i, y), gold + (255,))
+        img.putpixel((x, y + fy * i), gold + (255,))
+    img.putpixel((x + fx, y + fy), dark + (255,))
     img.putpixel((x, y), light + (255,))
-    img.putpixel((x + fx * 4, y + fy * 1), dark + (255,))
-    img.putpixel((x + fx * 1, y + fy * 4), dark + (255,))
-    img.putpixel((x + fx * 2, y + fy * 2), dark + (255,))
 
 
 def cripta_panel(rng):

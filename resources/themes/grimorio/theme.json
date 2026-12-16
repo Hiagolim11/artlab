@@ -1,0 +1,33 @@
+{
+    "format": 1,
+    "id": "grimorio",
+    "name": "Grimório Sangrento",
+    "description": "Couro, ouro, velas, runas e sangue escorrendo.",
+    "colors": {
+        "bg": "#120809",
+        "menu": "#1a0a0c",
+        "panel": "#2a1315",
+        "panel2": "#1d0c0e",
+        "line": "#8a6a2c",
+        "edge": "#0d0506",
+        "hi": "#4a2326",
+        "text": "#f0e2cf",
+        "muted": "#c4aa90",
+        "accent": "#e0434f",
+        "accent2": "#e3bd63",
+        "blood": "#ff4d5a"
+    },
+    "fonts": { "head": "Jacquarda Bastarda 9", "headSize": 18, "text": "Pixelify Sans", "textSize": 15 },
+    "panelSlice": 8,
+    "titleSlice": 12,
+    "titleIcon": false,
+    "titleInitial": "#e0434f",
+    "effects": [
+        { "type": "blood", "count": 7 },
+        { "type": "ribbon", "x": 0.9 },
+        { "type": "goldFrame", "margin": 10 },
+        { "type": "runes", "count": 12 },
+        { "type": "candles", "x": 0.06, "y": 0.85, "count": 3 },
+        { "type": "candles", "x": 0.94, "y": 0.85, "count": 2 }
+    ]
+}

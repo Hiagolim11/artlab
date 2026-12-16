@@ -1,0 +1,98 @@
+/* ArtLab — folha de estilo do tema. As variáveis (arroba + chaves) vêm do theme.json. */
+
+QMainWindow { background: @{bg}; }
+QMainWindow::separator { background: @{bg}; width: 6px; height: 6px; }
+QMainWindow::separator:hover { background: @{hi}; }
+
+QMenuBar { background: @{menu}; color: @{text}; border-bottom: 2px solid @{line}; padding: 2px 4px; }
+QMenuBar::item { background: transparent; padding: 4px 10px; }
+QMenuBar::item:selected { background: @{panel}; color: @{accent2}; }
+QMenuBar::item:pressed { background: @{panel}; color: @{accent}; }
+
+QMenu { background: @{menu}; color: @{text}; border: 2px solid @{line}; padding: 4px 0; }
+QMenu::item { padding: 4px 28px 4px 24px; }
+QMenu::item:selected { background: @{panel}; color: @{accent2}; }
+QMenu::item:disabled { color: @{muted}; }
+QMenu::separator { height: 2px; background: @{edge}; margin: 4px 8px; }
+
+QStatusBar { background: @{menu}; color: @{muted}; border-top: 2px solid @{line}; }
+QStatusBar::item { border: none; }
+QStatusBar QLabel { color: @{muted}; padding: 0 8px; }
+
+QToolBar { background: @{panel2}; border: none; border-right: 2px solid @{line}; padding: 6px 4px; spacing: 4px; }
+QToolBar::separator { background: @{edge}; height: 2px; width: 2px; margin: 4px; }
+QToolBar QToolButton { background: @{panel}; border: 2px solid @{edge}; padding: 3px; margin: 1px; }
+QToolBar QToolButton:hover { border-color: @{hi}; background: @{hi}; }
+QToolBar QToolButton:checked { border-color: @{accent}; background: @{panel2}; }
+
+QDockWidget { color: @{text}; }
+QWidget[artlabPanel="true"] {
+    background: @{panel};
+    border-image: url(@{dir}/panel.png) @{panelSlice} @{panelSlice} @{panelSlice} @{panelSlice} repeat repeat;
+    border-width: @{panelSlice}px;
+}
+
+QDialog, QMessageBox { background: @{panel}; }
+QLabel, QCheckBox, QRadioButton { color: @{text}; background: transparent; }
+QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled { color: @{muted}; }
+
+QPushButton {
+    color: @{text};
+    border-image: url(@{dir}/button.png) 6 6 6 6 repeat repeat;
+    border-width: 6px;
+    padding: 0 8px;
+    min-height: 14px;
+}
+QPushButton:hover { color: @{accent2}; }
+QPushButton:pressed { color: @{accent}; }
+QPushButton:default { color: @{accent2}; }
+QPushButton:disabled { color: @{muted}; }
+
+QToolButton { background: @{panel2}; color: @{text}; border: 2px solid @{edge}; padding: 2px 6px; }
+QToolButton:hover { border-color: @{accent}; }
+QToolButton:checked, QToolButton:pressed { background: @{hi}; border-color: @{accent}; color: @{accent2}; }
+QToolButton:disabled { color: @{muted}; }
+
+QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit, QTextEdit {
+    background: @{panel2};
+    color: @{text};
+    border: 2px solid @{edge};
+    padding: 2px 4px;
+    selection-background-color: @{accent};
+    selection-color: @{bg};
+}
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus { border-color: @{accent}; }
+QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled { color: @{muted}; }
+QComboBox QAbstractItemView {
+    background: @{menu};
+    color: @{text};
+    border: 2px solid @{line};
+    selection-background-color: @{panel};
+    selection-color: @{accent2};
+}
+
+QGroupBox { color: @{accent2}; border: 2px solid @{edge}; margin-top: 12px; padding-top: 8px; }
+QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
+
+QListView, QListWidget, QTreeView, QTableView {
+    background: @{panel2};
+    color: @{text};
+    border: 2px solid @{edge};
+    selection-background-color: @{hi};
+    selection-color: @{accent2};
+    alternate-background-color: @{panel};
+}
+QHeaderView::section { background: @{menu}; color: @{muted}; border: 1px solid @{edge}; padding: 2px 4px; }
+
+QScrollBar:vertical { background: @{panel2}; width: 12px; margin: 0; border: none; }
+QScrollBar:horizontal { background: @{panel2}; height: 12px; margin: 0; border: none; }
+QScrollBar::handle:vertical { background: @{hi}; border: 2px solid @{edge}; min-height: 24px; }
+QScrollBar::handle:horizontal { background: @{hi}; border: 2px solid @{edge}; min-width: 24px; }
+QScrollBar::handle:hover { background: @{accent}; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: none; }
+
+QSlider::groove:horizontal { height: 6px; background: @{panel2}; border: 2px solid @{edge}; }
+QSlider::handle:horizontal { width: 10px; margin: -6px 0; background: @{accent}; border: 2px solid @{line}; }
+
+QToolTip { background: @{menu}; color: @{text}; border: 2px solid @{accent}; padding: 4px; }

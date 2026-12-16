@@ -1,6 +1,7 @@
 add_library(artlab_ui STATIC
     CanvasView.cpp
     Fonts.cpp
+    Theme.cpp
     ExportDialog.cpp
     SliceDialog.cpp
     ColorSwatches.cpp

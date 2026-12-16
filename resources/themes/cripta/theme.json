@@ -1,0 +1,33 @@
+{
+    "format": 1,
+    "id": "cripta",
+    "name": "Cripta de Pedra",
+    "description": "Pedra, tochas tremulando, brasas e correntes.",
+    "colors": {
+        "bg": "#0e0c0b",
+        "menu": "#171311",
+        "panel": "#2a2420",
+        "panel2": "#1b1715",
+        "line": "#000000",
+        "edge": "#4f443b",
+        "hi": "#4f443b",
+        "text": "#ecdfcc",
+        "muted": "#ab9d8b",
+        "accent": "#f2a43c",
+        "accent2": "#ffd27a"
+    },
+    "fonts": { "head": "Jacquard 24", "headSize": 24, "text": "Pixelify Sans", "textSize": 15 },
+    "panelSlice": 8,
+    "titleSlice": 12,
+    "titleIcon": true,
+    "titleInitial": "",
+    "effects": [
+        { "type": "moss" },
+        { "type": "cobweb" },
+        { "type": "chain", "x": 0.12, "length": 140 },
+        { "type": "chain", "x": 0.88, "length": 110 },
+        { "type": "torch", "x": 0.06, "y": 0.32 },
+        { "type": "torch", "x": 0.94, "y": 0.32 },
+        { "type": "embers", "count": 14 }
+    ]
+}
