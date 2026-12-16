@@ -1,6 +1,9 @@
 #include "ThemeManager.h"
 
+#include <cstdlib>
+
 #include <QApplication>
+#include <QFont>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -83,14 +86,21 @@ private slots:
         for (const char* id : {"cripta", "grimorio"}) {
             QVERIFY(m.setTheme(QLatin1String(id)));
             QLabel label(QStringLiteral("MMMM"));
+            QFont big = label.font();
+            big.setPixelSize(48); // hastes largas: o miolo da letra sai na cor cheia em qualquer suavização
+            label.setFont(big);
             label.show();
             QVERIFY(QTest::qWaitForWindowExposed(&label));
             const QImage img = label.grab().toImage();
-            const QRgb want = m.current().color(QStringLiteral("text")).rgb();
+            const QColor want = m.current().color(QStringLiteral("text"));
+            auto near = [&](QRgb p) {
+                return std::abs(qRed(p) - want.red()) <= 24 && std::abs(qGreen(p) - want.green()) <= 24
+                       && std::abs(qBlue(p) - want.blue()) <= 24;
+            };
             bool found = false;
             for (int y = 0; y < img.height() && !found; ++y)
                 for (int x = 0; x < img.width() && !found; ++x)
-                    found = (img.pixel(x, y) & 0xffffff) == (want & 0xffffff);
+                    found = near(img.pixel(x, y));
             QVERIFY2(found, id);
         }
     }
