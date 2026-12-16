@@ -83,6 +83,9 @@ jobs:
         run: cmake --build --preset release
 
       - name: Testar
+        # O limite de tempo do .pxa vale no CI normal; aqui o runner é lento demais para ele (só informa o tempo).
+        env:
+          ARTLAB_SKIP_TIMING: "1"
         run: ctest --preset release --output-on-failure
 
       - name: Empacotar (Linux)

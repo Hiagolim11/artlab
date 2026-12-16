@@ -355,6 +355,10 @@ private slots:
         // O tempo só vale com o Qt de release: o do Windows no CI é Debug (libpng e zlib sem otimização).
         if (QLibraryInfo::isDebugBuild())
             QSKIP("Qt compilado em Debug: tempo medido acima só como informação");
+        // O workflow de pacotes roda num runner ubuntu-22.04 bem mais lento (~3 s); lá o tempo é só informação
+        // e o limite continua valendo no CI normal.
+        if (qEnvironmentVariableIsSet("ARTLAB_SKIP_TIMING"))
+            QSKIP("ARTLAB_SKIP_TIMING definido: tempo medido acima só como informação");
         QVERIFY(saveMs < 3000);
         QVERIFY(loadMs < 3000);
     }
