@@ -33,8 +33,8 @@ QHash<QString, QString> styleVariables(const Theme& t)
     for (auto it = t.colors.cbegin(); it != t.colors.cend(); ++it)
         v.insert(it.key(), it.value().name(QColor::HexRgb));
     v.insert(QStringLiteral("dir"), t.dir);
-    v.insert(QStringLiteral("head"), QLatin1Char('"') + t.headFont + QLatin1Char('"'));
-    v.insert(QStringLiteral("text"), QLatin1Char('"') + t.textFont + QLatin1Char('"'));
+    v.insert(QStringLiteral("headFont"), QLatin1Char('"') + t.headFont + QLatin1Char('"'));
+    v.insert(QStringLiteral("textFont"), QLatin1Char('"') + t.textFont + QLatin1Char('"'));
     v.insert(QStringLiteral("headSize"), QString::number(t.headSize));
     v.insert(QStringLiteral("textSize"), QString::number(t.textSize));
     v.insert(QStringLiteral("panelSlice"), QString::number(t.panelSlice));

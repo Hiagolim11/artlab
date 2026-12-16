@@ -102,5 +102,5 @@ DockTitleBar QToolButton { background: transparent; border: none; padding: 0; ma
 DockTitleBar QToolButton:hover { background: @{hi}; }
 
 /* Títulos de diálogo. */
-QLabel#heading { color: @{accent2}; font-family: @{head}; font-size: @{headSize}px; }
+QLabel#heading { color: @{accent2}; font-family: @{headFont}; font-size: @{headSize}px; }
 QLabel#subheading { color: @{accent2}; }

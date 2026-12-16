@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -74,6 +75,24 @@ private slots:
         QCOMPARE(QApplication::font().family(), QStringLiteral("Pixelify Sans"));
         QCOMPARE(QApplication::font().pixelSize(), 15);
         QVERIFY(m.loadErrors().isEmpty());
+    }
+
+    void labelTextUsesThemeTextColor()
+    {
+        ThemeManager m(nullptr, userDir_->path());
+        for (const char* id : {"cripta", "grimorio"}) {
+            QVERIFY(m.setTheme(QLatin1String(id)));
+            QLabel label(QStringLiteral("MMMM"));
+            label.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&label));
+            const QImage img = label.grab().toImage();
+            const QRgb want = m.current().color(QStringLiteral("text")).rgb();
+            bool found = false;
+            for (int y = 0; y < img.height() && !found; ++y)
+                for (int x = 0; x < img.width() && !found; ++x)
+                    found = (img.pixel(x, y) & 0xffffff) == (want & 0xffffff);
+            QVERIFY2(found, id);
+        }
     }
 
     void setThemeAppliesAndPersists()

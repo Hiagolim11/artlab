@@ -190,8 +190,19 @@ private slots:
         const QString qss = renderStyleSheet(*t);
         QVERIFY(qss.contains(QStringLiteral("#f2a43c")));
         QVERIFY(qss.contains(QStringLiteral(":/themes/cripta/panel.png")));
-        QVERIFY(qss.contains(QStringLiteral("\"Pixelify Sans\"")));
+        QVERIFY(qss.contains(QStringLiteral("\"Jacquard 24\"")));
         QVERIFY(!qss.contains(QStringLiteral("@{")));
+    }
+
+    void styleSheetColorsAreColors()
+    {
+        for (const char* id : {"cripta", "grimorio"}) {
+            const std::optional<Theme> t = loadTheme(QStringLiteral(":/themes/") + QLatin1String(id), nullptr);
+            QVERIFY(t);
+            const QString qss = renderStyleSheet(*t);
+            QVERIFY2(!qss.contains(QStringLiteral("color: \"")), id);
+            QVERIFY2(qss.contains(QStringLiteral("color: ") + t->color(QStringLiteral("text")).name()), id);
+        }
     }
 
     void paletteFromColors()

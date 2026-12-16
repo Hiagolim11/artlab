@@ -1,5 +1,9 @@
 #include "MainWindow.h"
 
+#include "PreferencesDialog.h"
+#include "ThemeManager.h"
+#include "ThemeWidgets.h"
+
 #include "CanvasView.h"
 #include "ColorSwatches.h"
 #include "Document.h"
@@ -36,6 +40,7 @@
 #include <QStatusBar>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
 #include <QUndoStack>
 
 #include <limits>
@@ -121,6 +126,11 @@ MainWindow::MainWindow(QWidget* parent)
         return static_cast<QMessageBox::StandardButton>(box.exec());
     };
 
+    execPreferences = [](PreferencesDialog& dialog) { return dialog.exec(); };
+    // Tema salvo aplicado antes de criar os widgets; o relógio dos efeitos só anda com a janela à vista.
+    themes_ = new ThemeManager(this);
+    themes_->setPaused(true);
+
     canvas_ = new CanvasView(this);
     setCentralWidget(canvas_);
     swatches_ = new ColorSwatches(this);
@@ -134,6 +144,7 @@ MainWindow::MainWindow(QWidget* parent)
     createToolBar();
     createDocks();
     createStatusBar();
+    createThemeControls();
     resize(1280, 800);
     setDockNestingEnabled(true);
 
@@ -226,6 +237,9 @@ void MainWindow::createActions()
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_A));
     a = edit->addAction(tr("Desmarcar"), this, &MainWindow::deselect);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
+    edit->addSeparator();
+    a = edit->addAction(tr("Preferências…"), this, &MainWindow::onPreferences);
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Comma));
 
     QMenu* image = menuBar()->addMenu(tr("Imagem"));
     a = image->addAction(tr("Espelhar horizontal"), this, [this] { flip(Qt::Horizontal); });
@@ -290,8 +304,10 @@ void MainWindow::createActions()
 void MainWindow::createToolBar()
 {
     QToolBar* tools = new QToolBar(tr("Ferramentas"), this);
+    toolsBar_ = tools;
     tools->setObjectName(QStringLiteral("toolsToolBar"));
-    tools->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    tools->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    tools->setIconSize(QSize(32, 32));
     addToolBar(Qt::LeftToolBarArea, tools);
 
     toolGroup_ = new QActionGroup(this);
@@ -329,7 +345,11 @@ void MainWindow::createToolBar()
         for (const auto& [tool, action] : std::as_const(toolActions_))
             if (tool == t)
                 action->setChecked(true);
+        updateToolPulse();
     });
+    // Brilho pulsante sobre a ferramenta ativa.
+    toolPulse_ = new PulseOverlay(tools);
+    updateToolPulse();
     tools->addSeparator();
     tools->addWidget(swatches_);
 }
@@ -342,6 +362,10 @@ QDockWidget* MainWindow::addPanel(QWidget* panel, const QString& title, const ch
     dock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable
                       | QDockWidget::DockWidgetFloatable);
     dock->setWidget(panel);
+    // Painel com a moldura do tema (regra QWidget[artlabPanel="true"] do style.qss) e título temático.
+    panel->setProperty("artlabPanel", true);
+    panel->setAttribute(Qt::WA_StyledBackground, true);
+    titleBars_ << new DockTitleBar(dock);
     addDockWidget(area, dock);
     return dock;
 }
@@ -392,6 +416,129 @@ void MainWindow::createDocks()
     connect(toolOptionsPanel_, &ToolOptionsPanel::optionsChanged, canvas_, &CanvasView::setToolOptions);
     connect(canvas_, &CanvasView::floatingChanged, this, &MainWindow::updateUndoActions);
     canvas_->setToolOptions(toolOptionsPanel_->options());
+}
+
+void MainWindow::createThemeControls()
+{
+    // Ver › Tema e Ver › Efeitos.
+    viewMenu_->addSeparator();
+    QMenu* themeMenu = viewMenu_->addMenu(tr("Tema"));
+    themeGroup_ = new QActionGroup(this);
+    themeGroup_->setExclusive(true);
+    for (const Theme* t : themes_->themes()) {
+        QAction* a = themeMenu->addAction(t->name);
+        a->setObjectName(QStringLiteral("theme-") + t->id);
+        a->setToolTip(t->description);
+        a->setCheckable(true);
+        themeGroup_->addAction(a);
+        const QString id = t->id;
+        connect(a, &QAction::triggered, themes_, [this, id] { themes_->setTheme(id); });
+    }
+    QMenu* effectsMenu = viewMenu_->addMenu(tr("Efeitos"));
+    effectsGroup_ = new QActionGroup(this);
+    effectsGroup_->setExclusive(true);
+    const std::pair<EffectsLevel, QString> levels[] = {{EffectsLevel::Full, tr("Completos")},
+                                                       {EffectsLevel::Reduced, tr("Reduzidos")},
+                                                       {EffectsLevel::Off, tr("Desligados")}};
+    for (const auto& [level, text] : levels) {
+        QAction* a = effectsMenu->addAction(text);
+        a->setObjectName(QStringLiteral("effects-") + effectsLevelKey(level));
+        a->setCheckable(true);
+        effectsGroup_->addAction(a);
+        const EffectsLevel l = level;
+        connect(a, &QAction::triggered, themes_, [this, l] { themes_->setEffectsLevel(l); });
+    }
+
+    // Logo à esquerda e botão "Tema: …" à direita da barra de menus.
+    logo_ = new LogoWidget(menuBar());
+    menuBar()->setCornerWidget(logo_, Qt::TopLeftCorner);
+    themeButton_ = new QToolButton(menuBar());
+    themeButton_->setObjectName(QStringLiteral("themeButton"));
+    themeButton_->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    themeButton_->setPopupMode(QToolButton::InstantPopup);
+    themeButton_->setAutoRaise(true);
+    auto* buttonMenu = new QMenu(themeButton_);
+    buttonMenu->addActions(themeGroup_->actions());
+    themeButton_->setMenu(buttonMenu);
+    menuBar()->setCornerWidget(themeButton_, Qt::TopRightCorner);
+
+    connect(themes_, &ThemeManager::themeChanged, this, &MainWindow::applyTheme);
+    connect(themes_, &ThemeManager::effectsLevelChanged, this, &MainWindow::applyEffectsLevel);
+    connect(themes_, &ThemeManager::tick, this, [this](double seconds) {
+        canvas_->advanceEffects(seconds);
+        const qreal pulse = pulseIntensity(seconds, themes_->effectsLevel());
+        toolPulse_->setIntensity(pulse);
+        timelinePanel_->setPulse(pulse);
+    });
+    applyTheme(themes_->current());
+    applyEffectsLevel(themes_->effectsLevel());
+}
+
+void MainWindow::applyTheme(const Theme& theme)
+{
+    canvas_->setTheme(theme);
+    for (DockTitleBar* bar : std::as_const(titleBars_))
+        bar->setTheme(theme);
+    logo_->setTheme(theme);
+    themeButton_->setText(tr("Tema: %1").arg(theme.name));
+    // A QMenuBar só refaz a geometria dos cantos ao (re)definir o widget: o nome novo pode ser mais largo.
+    menuBar()->setCornerWidget(themeButton_, Qt::TopRightCorner);
+    toolPulse_->setColor(theme.color(QStringLiteral("accent")));
+    const QStringList& keys = toolIconKeys();
+    for (const auto& [tool, action] : std::as_const(toolActions_)) {
+        const QString key = keys.value(static_cast<int>(tool));
+        QIcon icon;
+        icon.addFile(theme.path(QStringLiteral("icons/%1.png").arg(key)));
+        icon.addFile(theme.path(QStringLiteral("icons/%1@2x.png").arg(key)));
+        action->setIcon(icon);
+    }
+    for (QAction* a : themeGroup_->actions())
+        a->setChecked(a->objectName() == QStringLiteral("theme-") + theme.id);
+}
+
+void MainWindow::applyEffectsLevel(EffectsLevel level)
+{
+    canvas_->setEffectsLevel(level);
+    for (QAction* a : effectsGroup_->actions())
+        a->setChecked(a->objectName() == QStringLiteral("effects-") + effectsLevelKey(level));
+    if (level == EffectsLevel::Off) { // brilho fixo, sem pulsar
+        toolPulse_->setIntensity(1.0);
+        timelinePanel_->setPulse(1.0);
+    }
+}
+
+void MainWindow::updateToolPulse()
+{
+    if (!toolPulse_)
+        return;
+    for (const auto& [tool, action] : std::as_const(toolActions_))
+        if (tool == canvas_->tool())
+            toolPulse_->setTarget(toolsBar_->widgetForAction(action));
+}
+
+void MainWindow::onPreferences()
+{
+    PreferencesDialog dialog(themes_, this);
+    execPreferences(dialog);
+}
+
+void MainWindow::changeEvent(QEvent* ev)
+{
+    QMainWindow::changeEvent(ev);
+    if (ev->type() == QEvent::WindowStateChange && themes_)
+        themes_->setPaused(isMinimized() || !isVisible());
+}
+
+void MainWindow::showEvent(QShowEvent* ev)
+{
+    QMainWindow::showEvent(ev);
+    themes_->setPaused(isMinimized());
+}
+
+void MainWindow::hideEvent(QHideEvent* ev)
+{
+    QMainWindow::hideEvent(ev);
+    themes_->setPaused(true);
 }
 
 void MainWindow::createStatusBar()
