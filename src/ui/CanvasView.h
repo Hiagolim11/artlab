@@ -116,7 +116,9 @@ protected:
 
 private:
     // O que o botão pressionado está fazendo.
-    enum class Drag { None, Stroke, Shape, Pick, SelectRect, PendingLift, MoveFloating, Ignore };
+    // PendingFill: balde pelo toque, que só preenche quando o dedo sai (o primeiro dedo de uma pinça
+    // não pode deixar um preenchimento).
+    enum class Drag { None, Stroke, Shape, Pick, SelectRect, PendingLift, PendingFill, MoveFloating, Ignore };
 
     bool touchEvent(QTouchEvent* ev);
     void applyGestures(const QList<GestureAction>& actions);
@@ -179,6 +181,7 @@ private:
     int wheelAccum_ = 0; // deltas da roda ainda abaixo de um passo (120)
 
     TouchGestures gestures_;
+    bool touchPress_ = false; // pressAt chamado por um dedo (ToolPress)
     int pinchZoomStart_ = 1;
     QPointF pinchAnchor_; // ponto do sprite (em pixels, fracionário) sob o centro dos dedos
 

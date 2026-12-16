@@ -636,6 +636,10 @@ void CanvasView::pressAt(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifi
         return;
     }
     case Tool::Bucket:
+        if (touchPress_) {
+            drag_ = Drag::PendingFill; // preenche em releaseButton
+            return;
+        }
         commitFloating();
         fillAt(*doc_, layer_, frame_, pixel, color, options_.fillTolerance, options_.fillContiguous);
         drag_ = Drag::Ignore;
@@ -726,6 +730,7 @@ void CanvasView::moveTo(QPointF pos, Qt::KeyboardModifiers /*mods*/)
         floating_->moveTo(floatStart_ + (pixel - dragStart_));
         break;
     case Drag::None:
+    case Drag::PendingFill:
     case Drag::Ignore:
         break;
     }
@@ -755,6 +760,11 @@ void CanvasView::releaseButton(Qt::MouseButton button, QPointF pos, Qt::Keyboard
         break;
     case Drag::PendingLift:
         doc_->setSelection(QRect()); // clique sem arrastar dentro da seleção desmarca
+        break;
+    case Drag::PendingFill:
+        commitFloating();
+        fillAt(*doc_, layer_, frame_, dragStart_, button == Qt::LeftButton ? primary_ : secondary_,
+               options_.fillTolerance, options_.fillContiguous);
         break;
     default:
         break;
@@ -883,7 +893,9 @@ void CanvasView::applyGestures(const QList<GestureAction>& actions)
         switch (a.kind) {
         case GestureAction::ToolPress:
             updateHover(a.pos);
+            touchPress_ = true;
             pressAt(a.pos, Qt::LeftButton, Qt::NoModifier, false);
+            touchPress_ = false;
             break;
         case GestureAction::ToolMove:
             moveTo(a.pos, Qt::NoModifier);

@@ -813,6 +813,24 @@ private slots:
         QCOMPARE(doc->undoStack().count(), 0);
     }
 
+    void touchBucketFillsOnLiftAndSecondFingerCancels()
+    {
+        view->setTool(Tool::Bucket);
+        // O primeiro dedo de uma pinça (ou de um toque de Desfazer) não pode preencher nada.
+        QTest::touchEvent(view.get(), touchScreen()).press(0, at({2, 2}));
+        QTest::touchEvent(view.get(), touchScreen()).stationary(0).press(1, at({10, 10}));
+        QTest::touchEvent(view.get(), touchScreen()).release(0, at({2, 2})).release(1, at({10, 10}));
+        QVERIFY(doc->sprite().cel(0, 0).isNull() || px(2, 2) == 0u);
+        QCOMPARE(doc->undoStack().count(), 0);
+        // Um dedo só: preenche ao soltar, onde encostou.
+        QTest::touchEvent(view.get(), touchScreen()).press(0, at({2, 2}));
+        QVERIFY(doc->sprite().cel(0, 0).isNull() || px(2, 2) == 0u);
+        QTest::touchEvent(view.get(), touchScreen()).release(0, at({2, 2}));
+        QCOMPARE(px(2, 2), primary);
+        QCOMPARE(px(15, 15), primary);
+        QCOMPARE(doc->undoStack().count(), 1);
+    }
+
     void twoFingerTapEmitsUndo()
     {
         QSignalSpy undo(view.get(), &CanvasView::undoRequested);
