@@ -31,6 +31,44 @@ class TstImport : public QObject
     }
 
 private slots:
+    void slicedFrameCountDropsTrailingEmpty()
+    {
+        QImage sheet(64, 16, QImage::Format_ARGB32);
+        sheet.fill(Qt::transparent);
+        sheet.setPixel(20, 5, red); // célula 1 de 4; 2 e 3 vazias
+        SliceOptions o;
+        QCOMPARE(slicedFrameCount(sheet, o), 2);
+        o.dropEmptyAtEnd = false;
+        QCOMPARE(slicedFrameCount(sheet, o), 4);
+        o.dropEmptyAtEnd = true;
+        sheet.fill(Qt::transparent);
+        QCOMPARE(slicedFrameCount(sheet, o), 1); // tudo vazio: fica um quadro
+        o.cellWidth = 100;
+        QCOMPARE(slicedFrameCount(sheet, o), 0);
+        const QString path = writePng(QStringLiteral("cont.png"), sheet);
+        QString error;
+        o.cellWidth = 16;
+        sheet.setPixel(20, 5, red);
+        QVERIFY(sheet.save(path));
+        auto sprite = importSpritesheet(path, o, &error);
+        QVERIFY2(sprite, qPrintable(error));
+        QCOMPARE(sprite->frameCount(), slicedFrameCount(sheet, o));
+    }
+
+    void loadImportImageReadsAndChecks()
+    {
+        QString error;
+        const QImage image = loadImportImage(writePng(QStringLiteral("li.png"), solid(QSize(3, 2), qRgb(9, 8, 7))), &error);
+        QCOMPARE(image.size(), QSize(3, 2));
+        QCOMPARE(image.format(), QImage::Format_ARGB32);
+        QCOMPARE(image.pixel(1, 1), qRgb(9, 8, 7));
+        QVERIFY(loadImportImage(writePng(QStringLiteral("grande.png"), solid(QSize(2049, 1), qRgb(1, 1, 1))), &error)
+                    .isNull());
+        QVERIFY(error.contains(QStringLiteral("2048")));
+        QVERIFY(loadImportImage(dir.filePath(QStringLiteral("nao-existe.png")), &error).isNull());
+        QVERIFY(error.contains(QStringLiteral("nao-existe.png")));
+    }
+
     void naturalOrder()
     {
         QStringList names{"f10", "f2", "F1", "f1b"};

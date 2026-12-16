@@ -48,7 +48,7 @@ SliceDialog::SliceDialog(const QImage& image, QWidget* parent)
     preview_ = new QLabel(this);
     preview_->setObjectName(QStringLiteral("slicePreview"));
     preview_->setAlignment(Qt::AlignCenter);
-    preview_->setMinimumSize(kPreviewSide, kPreviewSide);
+    preview_->setMinimumWidth(kPreviewSide);
 
     auto* form = new QFormLayout;
     form->addRow(tr("Largura da célula:"), cellWidth_);
@@ -73,6 +73,7 @@ SliceDialog::SliceDialog(const QImage& image, QWidget* parent)
 
     for (QSpinBox* s : {cellWidth_, cellHeight_, margin_, spacing_})
         connect(s, &QSpinBox::valueChanged, this, &SliceDialog::updateState);
+    connect(dropEmpty_, &QCheckBox::toggled, this, &SliceDialog::updateState);
     updateState();
 }
 
@@ -83,7 +84,7 @@ SliceOptions SliceDialog::options() const
 
 void SliceDialog::updateState()
 {
-    const int n = sliceCount(image_.size(), options());
+    const int n = slicedFrameCount(image_, options());
     count_->setText(n == 1 ? tr("1 quadro") : tr("%1 quadros").arg(n));
     ok_->setEnabled(n > 0);
     preview_->setPixmap(renderPreview());

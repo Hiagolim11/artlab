@@ -224,6 +224,17 @@ private slots:
         QVERIFY(!okButton(&d)->isEnabled());
     }
 
+    void sliceCountSkipsEmptyAtEnd()
+    {
+        QImage image(64, 16, QImage::Format_ARGB32);
+        image.fill(Qt::transparent);
+        image.setPixel(20, 5, qRgb(255, 0, 0));
+        SliceDialog d(image);
+        QCOMPARE(child<QLabel>(&d, "countLabel")->text(), QStringLiteral("2 quadros"));
+        child<QCheckBox>(&d, "dropEmptyCheck")->setChecked(false);
+        QCOMPARE(child<QLabel>(&d, "countLabel")->text(), QStringLiteral("4 quadros"));
+    }
+
     void sliceDefaultFitsSmallImage()
     {
         QImage image(10, 40, QImage::Format_ARGB32);
@@ -244,6 +255,35 @@ private slots:
         child<QSpinBox>(&d, "spacingSpin")->setValue(2);
         child<QCheckBox>(&d, "dropEmptyCheck")->setChecked(false);
         QCOMPARE(d.options(), (SliceOptions{8, 8, 1, 2, false}));
+    }
+
+    // Capturas dos dois diálogos (para conferir o visual): ARTLAB_SCREENSHOT_DIR=<pasta>.
+    void screenshot()
+    {
+        const QString dir = qEnvironmentVariable("ARTLAB_SCREENSHOT_DIR");
+        if (dir.isEmpty())
+            QSKIP("defina ARTLAB_SCREENSHOT_DIR=<pasta> para gerar as capturas");
+        auto sprite = makeSprite();
+        ExportRequest initial;
+        initial.path = QStringLiteral("/home/eu/sprites/heroi.png");
+        initial.options.scale = 4;
+        initial.sheet.layout = SheetLayout::Grid;
+        initial.sheet.columns = 3;
+        ExportDialog e(*sprite, initial);
+        e.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&e));
+        QVERIFY(e.grab().save(dir + QStringLiteral("/exportar.png")));
+
+        QImage sheet(96, 40, QImage::Format_ARGB32);
+        sheet.fill(Qt::transparent);
+        for (int i = 0; i < 5; ++i)
+            for (int y = 4; y < 14; ++y)
+                for (int x = 3 + i * 16; x < 13 + i * 16; ++x)
+                    sheet.setPixel(x, y + (i % 2) * 16, qRgb(0xf2, 0xa4 - i * 20, 0x3c));
+        SliceDialog s(sheet);
+        s.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&s));
+        QVERIFY(s.grab().save(dir + QStringLiteral("/fatiar.png")));
     }
 };
 

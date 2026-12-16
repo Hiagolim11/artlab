@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QImageReader>
+#include <QRect>
 
 #include <algorithm>
 #include <optional>
@@ -169,25 +170,65 @@ int sliceCount(QSize image, const SliceOptions& o)
     return fit(image.width(), o.cellWidth) * fit(image.height(), o.cellHeight);
 }
 
+QImage loadImportImage(const QString& path, QString* error)
+{
+    return loadImage(path, error).value_or(QImage());
+}
+
+namespace {
+
+// Células da grade, linha a linha.
+QList<QRect> sliceRects(QSize image, const SliceOptions& o)
+{
+    QList<QRect> rects;
+    const int count = sliceCount(image, o);
+    if (count == 0)
+        return rects;
+    const int columns = (image.width() - 2 * o.margin + o.spacing) / (o.cellWidth + o.spacing);
+    for (int i = 0; i < count; ++i)
+        rects.append(QRect(o.margin + (i % columns) * (o.cellWidth + o.spacing),
+                           o.margin + (i / columns) * (o.cellHeight + o.spacing), o.cellWidth, o.cellHeight));
+    return rects;
+}
+
+bool cellTransparent(const QImage& argb, const QRect& r)
+{
+    for (int y = r.top(); y <= r.bottom(); ++y) {
+        const auto* line = reinterpret_cast<const QRgb*>(argb.constScanLine(y));
+        for (int x = r.left(); x <= r.right(); ++x)
+            if (qAlpha(line[x]) != 0)
+                return false;
+    }
+    return true;
+}
+
+} // namespace
+
+int slicedFrameCount(const QImage& image, const SliceOptions& o)
+{
+    const QList<QRect> rects = sliceRects(image.size(), o);
+    qsizetype n = rects.size();
+    if (o.dropEmptyAtEnd && n > 1) {
+        const QImage argb = image.format() == QImage::Format_ARGB32 ? image : image.convertToFormat(QImage::Format_ARGB32);
+        while (n > 1 && cellTransparent(argb, rects.at(n - 1)))
+            --n;
+    }
+    return int(n);
+}
+
 std::unique_ptr<Sprite> importSpritesheet(const QString& path, const SliceOptions& o, QString* error)
 {
     const std::optional<QImage> image = loadImage(path, error);
     if (!image)
         return nullptr;
-    const int count = sliceCount(image->size(), o);
+    const int count = slicedFrameCount(*image, o);
     if (count == 0) {
         setError(error, tr("Nenhum quadro cabe na imagem com esse tamanho de célula."));
         return nullptr;
     }
-    const int columns = (image->width() - 2 * o.margin + o.spacing) / (o.cellWidth + o.spacing);
+    const QList<QRect> rects = sliceRects(image->size(), o);
     QList<QImage> frames;
-    for (int i = 0; i < count; ++i) {
-        const int x = o.margin + (i % columns) * (o.cellWidth + o.spacing);
-        const int y = o.margin + (i / columns) * (o.cellHeight + o.spacing);
-        frames.append(image->copy(x, y, o.cellWidth, o.cellHeight));
-    }
-    if (o.dropEmptyAtEnd)
-        while (frames.size() > 1 && fullyTransparent(frames.last()))
-            frames.removeLast();
+    for (int i = 0; i < count; ++i)
+        frames.append(image->copy(rects.at(i)));
     return spriteFromFrames(frames, error);
 }

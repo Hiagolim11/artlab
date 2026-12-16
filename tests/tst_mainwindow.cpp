@@ -8,22 +8,33 @@
 #include <QMenuBar>
 #include <QPushButton>
 #include <QSettings>
+#include <QImageReader>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSpinBox>
+#include <QStandardPaths>
+#include <QStatusBar>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QToolBar>
 
 #include "AnimationPlayer.h"
 #include "CanvasView.h"
 #include "ColorSwatches.h"
 #include "Document.h"
+#include "Export.h"
+#include "ExportDialog.h"
 #include "FrameOps.h"
+#include "Import.h"
 #include "LayerOps.h"
 #include "LayersPanel.h"
 #include "MainWindow.h"
 #include "NewSprite.h"
+#include "PaletteFiles.h"
 #include "PalettePanel.h"
 #include "PreviewPanel.h"
 #include "PxaFormat.h"
+#include "Recovery.h"
 #include "Sprite.h"
 #include "StrokeSession.h"
 #include "TimelinePanel.h"
@@ -86,6 +97,56 @@ void floatPixelTo44(MainWindow& w)
     QTest::mouseMove(w.canvas(), at(w, {4, 4}));
     QTest::mouseRelease(w.canvas(), Qt::LeftButton, {}, at(w, {4, 4}));
 }
+
+QString writePng(const QString& path, QSize size, QRgb color)
+{
+    QImage image(size, QImage::Format_ARGB32);
+    image.fill(color);
+    return image.save(path) ? path : QString();
+}
+
+QString recoveryPath(const QString& file)
+{
+    return RecoverySession::defaultDir() + QLatin1Char('/') + file;
+}
+
+// Arquivos de cópia (.pxa/.json) na pasta de recuperação.
+QStringList recoveryFiles()
+{
+    return QDir(RecoverySession::defaultDir()).entryList({QStringLiteral("*.pxa"), QStringLiteral("*.json")}, QDir::Files);
+}
+
+// Cópia deixada por uma sessão morta: projeto (ou lixo) + informações, sem trava.
+void writeOrphan(const QString& id, const QByteArray& pxa, const QString& original, const QDateTime& saved)
+{
+    QVERIFY(QDir().mkpath(RecoverySession::defaultDir()));
+    QFile project(recoveryPath(id + QStringLiteral(".pxa")));
+    QVERIFY(project.open(QIODevice::WriteOnly));
+    project.write(pxa);
+    project.close();
+    const QJsonObject info{{QStringLiteral("version"), 1},
+                           {QStringLiteral("original"), original},
+                           {QStringLiteral("name"), QFileInfo(original).fileName()},
+                           {QStringLiteral("saved"), saved.toUTC().toString(Qt::ISODate)}};
+    QFile json(recoveryPath(id + QStringLiteral(".json")));
+    QVERIFY(json.open(QIODevice::WriteOnly));
+    json.write(QJsonDocument(info).toJson());
+}
+
+// Bytes de um .pxa 4×4 com a cel (0,0) toda na cor dada.
+QByteArray pxaBytes(const QString& dir, QRgb color)
+{
+    auto sprite = Sprite::create(4, 4);
+    QImage cel(4, 4, QImage::Format_ARGB32);
+    cel.fill(color);
+    sprite->setCel(0, 0, cel);
+    const QString path = dir + QStringLiteral("/tmp-orfao.pxa");
+    QString error;
+    if (!savePxa(*sprite, path, &error))
+        return {};
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
 } // namespace
 
 class TstMainWindow : public QObject
@@ -108,11 +169,31 @@ class TstMainWindow : public QObject
         };
         w.showError = [this](const QString& m) { errors << m; };
         w.askSavePath = [](const QString&) { return QString(); };
+        w.askOpenPaths = [](const QString&, const QString&, bool) { return QStringList(); };
+        w.askSaveFile = [](const QString&, const QString&, const QString&) { return QString(); };
+        w.askExport = [](const ExportRequest&) { return std::optional<ExportRequest>(); };
+        w.askSlice = [](const QImage&) { return std::optional<SliceOptions>(); };
+        w.askRestore = [](const RecoveryEntry&) { return QMessageBox::Cancel; };
+    }
+
+    // Exporta pelo menu com o pedido dado (o resto vem do pedido inicial da janela).
+    void exportVia(MainWindow& w, ExportKind kind, const QString& path, ExportRequest* initial = nullptr)
+    {
+        w.askExport = [=](const ExportRequest& in) {
+            if (initial)
+                *initial = in;
+            ExportRequest r = in;
+            r.kind = kind;
+            r.path = path;
+            return std::optional<ExportRequest>(r);
+        };
+        findAction(&w, QStringLiteral("Exportar…"))->trigger();
     }
 
 private slots:
     void initTestCase()
     {
+        QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setOrganizationName(QStringLiteral("ArtLab-teste"));
         QCoreApplication::setApplicationName(QStringLiteral("ArtLab-teste"));
     }
@@ -120,6 +201,8 @@ private slots:
     {
         QSettings settings;
         settings.remove(QStringLiteral("janela"));
+        settings.remove(QStringLiteral("arquivos"));
+        QDir(RecoverySession::defaultDir()).removeRecursively();
     }
 
     void startsWithBlank32()
@@ -147,13 +230,24 @@ private slots:
                               "Espelhar vertical", "Girar 90° horário", "Girar 90° anti-horário", "Desligada", "8×8",
                               "16×16", "32×32", "64×64", "Novo quadro", "Duplicar quadro", "Apagar quadro",
                               "Quadro anterior", "Próximo quadro", "Tocar/Pausar", "Onion skin", "Quadros",
-                              "Prévia"})
+                              "Prévia", "Abrir recente", "Importar", "PNG…", "Sequência de PNGs…", "Spritesheet…",
+                              "Exportar…", "Importar paleta…", "Exportar paleta…", "Limpar lista",
+                              "Nenhum arquivo recente"})
             QVERIFY2(findAction(&w, QString::fromUtf8(t)), t);
         QStringList view;
         for (QAction* a : w.menuBar()->actions().last()->menu()->actions())
             if (!a->isSeparator())
                 view << a->text();
         QCOMPARE(view, (QStringList{"Ajustar à janela", "100%", "Grade de pixel", "Grade personalizada", "Painéis"}));
+        QStringList file;
+        for (QAction* a : w.menuBar()->actions().first()->menu()->actions())
+            file << (a->isSeparator() ? QStringLiteral("—") : a->text());
+        QCOMPARE(file, (QStringList{"Novo…", "Abrir…", "Abrir recente", "Salvar", "Salvar como…", "—", "Importar",
+                                    "Exportar…", "—", "Importar paleta…", "Exportar paleta…", "—", "Sair"}));
+        QStringList import;
+        for (QAction* a : findAction(&w, QStringLiteral("Importar"))->menu()->actions())
+            import << a->text();
+        QCOMPARE(import, (QStringList{"PNG…", "Sequência de PNGs…", "Spritesheet…"}));
     }
 
     void titleShowsModified()
@@ -347,6 +441,515 @@ private slots:
         QCOMPARE(shortcuts("Quadro anterior"), KS{QKeySequence(Qt::Key_Comma)});
         QCOMPARE(shortcuts("Próximo quadro"), KS{QKeySequence(Qt::Key_Period)});
         QCOMPARE(shortcuts("Tocar/Pausar"), (KS{QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)}));
+        QCOMPARE(shortcuts("Exportar…"), KS{QKeySequence(Qt::CTRL | Qt::Key_E)});
+    }
+
+    void exportSpritesheetFromMenu()
+    {
+        QTemporaryDir out;
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        findAction(&w, QStringLiteral("Novo quadro"))->trigger();
+        paint(*w.document(), {0, 0}, {3, 0});
+        ExportRequest initial;
+        exportVia(w, ExportKind::Spritesheet, out.filePath(QStringLiteral("s.png")), &initial);
+        QCOMPARE(initial.path, QDir::home().filePath(QStringLiteral("Sem título.png")));
+        QCOMPARE(initial.options, ExportOptions{});
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+        QCOMPARE(QImage(out.filePath(QStringLiteral("s.png"))).size(), QSize(64, 32));
+        QVERIFY(QFile::exists(out.filePath(QStringLiteral("s.json"))));
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Exportado: s.png"));
+
+        // O próximo pedido parte do último: pasta, tipo e escala; o intervalo volta a ser todo.
+        exportVia(w, ExportKind::Gif, out.filePath(QStringLiteral("x.gif")));
+        w.askExport = [&](const ExportRequest& in) {
+            initial = in;
+            ExportRequest r = in;
+            r.options.scale = 3;
+            r.options.lastFrame = 0;
+            return std::optional<ExportRequest>(r);
+        };
+        findAction(&w, QStringLiteral("Exportar…"))->trigger();
+        w.askExport = [&](const ExportRequest& in) {
+            initial = in;
+            return std::optional<ExportRequest>();
+        };
+        findAction(&w, QStringLiteral("Exportar…"))->trigger();
+        QCOMPARE(initial.kind, ExportKind::Gif);
+        QCOMPARE(initial.path, out.filePath(QStringLiteral("Sem título.gif")));
+        QCOMPARE(initial.options, (ExportOptions{3, true, 0, -1}));
+    }
+
+    void exportGifFromMenu()
+    {
+        QTemporaryDir out;
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        findAction(&w, QStringLiteral("Novo quadro"))->trigger();
+        paint(*w.document(), {0, 0}, {3, 0});
+        exportVia(w, ExportKind::Gif, out.filePath(QStringLiteral("a.gif")));
+        QVERIFY(errors.isEmpty());
+        QImageReader reader(out.filePath(QStringLiteral("a.gif")));
+        QCOMPARE(reader.imageCount(), 2);
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Exportado: a.gif"));
+    }
+
+    void exportPngSequenceFromMenu()
+    {
+        QTemporaryDir out;
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        findAction(&w, QStringLiteral("Novo quadro"))->trigger();
+        exportVia(w, ExportKind::PngSequence, out.filePath(QStringLiteral("q.png")));
+        QVERIFY(errors.isEmpty());
+        QVERIFY(QFile::exists(out.filePath(QStringLiteral("q_000.png"))));
+        QVERIFY(QFile::exists(out.filePath(QStringLiteral("q_001.png"))));
+        QVERIFY(!QFile::exists(out.filePath(QStringLiteral("q_002.png"))));
+    }
+
+    void exportErrorShowsMessage()
+    {
+        QTemporaryDir out;
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        Document* before = w.document();
+        exportVia(w, ExportKind::Spritesheet, out.filePath(QStringLiteral("nao/existe/x.png")));
+        QCOMPARE(errors.size(), 1);
+        QVERIFY(errors.first().contains(QStringLiteral("x.png")));
+        QCOMPARE(w.document(), before);
+        QVERIFY(QDir(out.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty());
+    }
+
+    void exportCancelDoesNothing()
+    {
+        QTemporaryDir out;
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        int calls = 0;
+        w.askExport = [&](const ExportRequest&) {
+            ++calls;
+            return std::optional<ExportRequest>();
+        };
+        findAction(&w, QStringLiteral("Exportar…"))->trigger();
+        QCOMPARE(calls, 1);
+        QVERIFY(errors.isEmpty());
+        QVERIFY(w.statusBar()->currentMessage().isEmpty());
+    }
+
+    void exportCommitsFloating()
+    {
+        QTemporaryDir out;
+        MainWindow w;
+        QVERIFY(showActive(w));
+        hook(w, QMessageBox::Discard);
+        floatPixelTo44(w);
+        QVERIFY(w.canvas()->hasFloating());
+        exportVia(w, ExportKind::PngSequence, out.filePath(QStringLiteral("f.png")));
+        QVERIFY(!w.canvas()->hasFloating());
+        QCOMPARE(QImage(out.filePath(QStringLiteral("f_000.png"))).pixel(4, 4), qRgba(255, 0, 0, 255));
+    }
+
+    void importPngCreatesDocument()
+    {
+        QTemporaryDir in;
+        const QString png = writePng(in.filePath(QStringLiteral("i.png")), {5, 3}, qRgb(10, 20, 30));
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        bool multiple = true;
+        w.askOpenPaths = [&](const QString&, const QString&, bool many) {
+            multiple = many;
+            return QStringList{png};
+        };
+        findAction(&w, QStringLiteral("PNG…"))->trigger();
+        QVERIFY(errors.isEmpty());
+        QVERIFY(!multiple);
+        QCOMPARE(w.document()->sprite().size(), QSize(5, 3));
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(2, 1), qRgb(10, 20, 30));
+        QVERIFY(w.document()->isModified());
+        QVERIFY(w.document()->filePath().isEmpty());
+        QCOMPARE(w.windowTitle(), QStringLiteral("Sem título[*] — ArtLab"));
+        QVERIFY(w.isWindowModified());
+        QCOMPARE(w.canvas()->document(), w.document());
+    }
+
+    void importSequenceFromMenu()
+    {
+        QTemporaryDir in;
+        const QStringList files{writePng(in.filePath(QStringLiteral("f10.png")), {4, 4}, qRgb(0, 0, 3)),
+                                writePng(in.filePath(QStringLiteral("f2.png")), {4, 4}, qRgb(0, 0, 2)),
+                                writePng(in.filePath(QStringLiteral("f1.png")), {4, 4}, qRgb(0, 0, 1))};
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        bool multiple = false;
+        w.askOpenPaths = [&](const QString&, const QString&, bool many) {
+            multiple = many;
+            return files;
+        };
+        findAction(&w, QStringLiteral("Sequência de PNGs…"))->trigger();
+        QVERIFY(errors.isEmpty());
+        QVERIFY(multiple);
+        const Sprite& sprite = w.document()->sprite();
+        QCOMPARE(sprite.frameCount(), 3);
+        for (int f = 0; f < 3; ++f)
+            QCOMPARE(sprite.cel(0, f).pixel(0, 0), qRgb(0, 0, f + 1));
+        QCOMPARE(w.previewPanel()->document(), w.document());
+    }
+
+    void importSpritesheetUsesSlice()
+    {
+        QTemporaryDir in;
+        QImage sheet(32, 16, QImage::Format_ARGB32);
+        sheet.fill(qRgb(255, 0, 0));
+        for (int y = 0; y < 16; ++y)
+            for (int x = 16; x < 32; ++x)
+                sheet.setPixel(x, y, qRgb(0, 0, 255));
+        const QString path = in.filePath(QStringLiteral("sheet.png"));
+        QVERIFY(sheet.save(path));
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        w.askOpenPaths = [&](const QString&, const QString&, bool) { return QStringList{path}; };
+        QSize seen;
+        w.askSlice = [&](const QImage& image) {
+            seen = image.size();
+            return std::optional<SliceOptions>(SliceOptions{16, 16, 0, 0, true});
+        };
+        findAction(&w, QStringLiteral("Spritesheet…"))->trigger();
+        QVERIFY(errors.isEmpty());
+        QCOMPARE(seen, QSize(32, 16));
+        QCOMPARE(w.document()->sprite().size(), QSize(16, 16));
+        QCOMPARE(w.document()->sprite().frameCount(), 2);
+        QCOMPARE(w.document()->sprite().cel(0, 1).pixel(0, 0), qRgb(0, 0, 255));
+    }
+
+    void importSpritesheetCancelAtSlice()
+    {
+        QTemporaryDir in;
+        const QString path = writePng(in.filePath(QStringLiteral("sheet.png")), {32, 16}, qRgb(1, 2, 3));
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        Document* before = w.document();
+        w.askOpenPaths = [&](const QString&, const QString&, bool) { return QStringList{path}; };
+        findAction(&w, QStringLiteral("Spritesheet…"))->trigger();
+        QCOMPARE(w.document(), before);
+        QVERIFY(errors.isEmpty());
+    }
+
+    void importErrorKeepsDocument()
+    {
+        QTemporaryDir in;
+        const QStringList files{writePng(in.filePath(QStringLiteral("a.png")), {4, 4}, qRgb(1, 1, 1)),
+                                writePng(in.filePath(QStringLiteral("b.png")), {5, 5}, qRgb(1, 1, 1))};
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        paint(*w.document(), {1, 1}, {1, 1});
+        Document* before = w.document();
+        w.askOpenPaths = [&](const QString&, const QString&, bool) { return files; };
+        findAction(&w, QStringLiteral("Sequência de PNGs…"))->trigger();
+        QCOMPARE(errors.size(), 1);
+        QCOMPARE(w.document(), before);
+        QCOMPARE(asked, 0); // o erro aparece antes de perguntar sobre as alterações
+    }
+
+    void importAsksToSaveChanges()
+    {
+        QTemporaryDir in;
+        const QString png = writePng(in.filePath(QStringLiteral("i.png")), {5, 3}, qRgb(10, 20, 30));
+        MainWindow w;
+        hook(w, QMessageBox::Cancel);
+        paint(*w.document(), {1, 1}, {1, 1});
+        Document* before = w.document();
+        w.askOpenPaths = [&](const QString&, const QString&, bool) { return QStringList{png}; };
+        findAction(&w, QStringLiteral("PNG…"))->trigger();
+        QCOMPARE(asked, 1);
+        QCOMPARE(w.document(), before);
+        QCOMPARE(w.document()->sprite().size(), QSize(32, 32));
+    }
+
+    void paletteImportExport()
+    {
+        QTemporaryDir in;
+        const QString hex = in.filePath(QStringLiteral("p.hex"));
+        {
+            QFile f(hex);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("ff0000\n00ff00\n");
+        }
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        const QList<QRgb> original = w.document()->sprite().palette().colors();
+        QString filter;
+        w.askOpenPaths = [&](const QString&, const QString& f, bool) {
+            filter = f;
+            return QStringList{hex};
+        };
+        findAction(&w, QStringLiteral("Importar paleta…"))->trigger();
+        QVERIFY(errors.isEmpty());
+        QVERIFY(filter.contains(QStringLiteral("*.gpl")) && filter.contains(QStringLiteral("*.hex")));
+        QCOMPARE(w.document()->sprite().palette().colors(), (QList<QRgb>{qRgb(255, 0, 0), qRgb(0, 255, 0)}));
+        QCOMPARE(w.document()->undoStack().count(), 1);
+        w.document()->undoStack().undo();
+        QCOMPARE(w.document()->sprite().palette().colors(), original);
+
+        QString suggested;
+        w.askSaveFile = [&](const QString&, const QString& s, const QString&) {
+            suggested = s;
+            return in.filePath(QStringLiteral("saida"));
+        };
+        findAction(&w, QStringLiteral("Exportar paleta…"))->trigger();
+        QVERIFY(errors.isEmpty());
+        QVERIFY(suggested.endsWith(QStringLiteral(".gpl")));
+        QString error;
+        QCOMPARE(loadPaletteFile(in.filePath(QStringLiteral("saida.gpl")), &error), original);
+    }
+
+    void paletteImportErrorShowsMessage()
+    {
+        QTemporaryDir in;
+        const QString bad = in.filePath(QStringLiteral("p.hex"));
+        {
+            QFile f(bad);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("isto nao e cor\n");
+        }
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        w.askOpenPaths = [&](const QString&, const QString&, bool) { return QStringList{bad}; };
+        findAction(&w, QStringLiteral("Importar paleta…"))->trigger();
+        QCOMPARE(errors.size(), 1);
+        QCOMPARE(w.document()->undoStack().count(), 0);
+    }
+
+    void recentFilesTrackOpenAndSave()
+    {
+        QTemporaryDir dir;
+        const QString a = dir.filePath(QStringLiteral("a.pxa"));
+        const QString b = dir.filePath(QStringLiteral("b.pxa"));
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        QVERIFY(w.saveTo(a));
+        QVERIFY(w.saveTo(b));
+        QCOMPARE(w.recentFiles(), (QStringList{b, a}));
+        QAction* first = findAction(&w, QStringLiteral("&1 b.pxa"));
+        QAction* second = findAction(&w, QStringLiteral("&2 a.pxa"));
+        QVERIFY(first && second);
+        QCOMPARE(second->toolTip(), QDir::toNativeSeparators(a));
+        QVERIFY(!findAction(&w, QStringLiteral("Nenhum arquivo recente")));
+        QVERIFY(findAction(&w, QStringLiteral("Limpar lista"))->isEnabled());
+        second->trigger();
+        QCOMPARE(w.document()->filePath(), a);
+        QCOMPARE(w.recentFiles(), (QStringList{a, b}));
+
+        // Sem repetição e no máximo 10; a lista vale para as outras janelas.
+        for (int i = 0; i < 12; ++i)
+            QVERIFY(w.saveTo(dir.filePath(QStringLiteral("n%1.pxa").arg(i))));
+        QCOMPARE(w.recentFiles().size(), 10);
+        QCOMPARE(w.recentFiles().first(), dir.filePath(QStringLiteral("n11.pxa")));
+        MainWindow other;
+        QCOMPARE(other.recentFiles(), w.recentFiles());
+    }
+
+    void recentMissingFileIsRemoved()
+    {
+        QTemporaryDir dir;
+        const QString a = dir.filePath(QStringLiteral("a.pxa"));
+        const QString b = dir.filePath(QStringLiteral("b.pxa"));
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        QVERIFY(w.saveTo(a));
+        QVERIFY(w.saveTo(b));
+        QVERIFY(QFile::remove(a));
+        findAction(&w, QStringLiteral("&2 a.pxa"))->trigger();
+        QCOMPARE(errors, QStringList{QStringLiteral("O arquivo \"a.pxa\" não existe mais.")});
+        QCOMPARE(w.recentFiles(), QStringList{b});
+        QCOMPARE(w.document()->filePath(), b);
+    }
+
+    void clearRecentList()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        QVERIFY(w.saveTo(dir.filePath(QStringLiteral("a.pxa"))));
+        findAction(&w, QStringLiteral("Limpar lista"))->trigger();
+        QVERIFY(w.recentFiles().isEmpty());
+        QAction* none = findAction(&w, QStringLiteral("Nenhum arquivo recente"));
+        QVERIFY(none);
+        QVERIFY(!none->isEnabled());
+        QVERIFY(!findAction(&w, QStringLiteral("Limpar lista"))->isEnabled());
+    }
+
+    void autosaveOnlyWhenChanged()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        auto* timer = w.findChild<QTimer*>(QStringLiteral("autosaveTimer"));
+        QVERIFY(timer);
+        QCOMPARE(timer->interval(), 120000);
+        QVERIFY(timer->isActive());
+
+        w.autosaveNow();
+        QVERIFY(recoveryFiles().isEmpty());
+        paint(*w.document(), {1, 1}, {2, 2});
+        w.autosaveNow();
+        const QStringList files = recoveryFiles();
+        QCOMPARE(files.size(), 2);
+        QString pxa;
+        for (const QString& f : files)
+            if (f.endsWith(QStringLiteral(".pxa")))
+                pxa = recoveryPath(f);
+        QString error;
+        auto copy = loadPxa(pxa, &error);
+        QVERIFY2(copy, qPrintable(error));
+        QCOMPARE(copy->cel(0, 0).pixel(1, 1), qRgba(255, 0, 0, 255));
+
+        // Sem mudança desde a última cópia: não grava de novo.
+        QVERIFY(QFile::remove(pxa));
+        w.autosaveNow();
+        QVERIFY(!QFile::exists(pxa));
+        // Desfazer também é mudança.
+        w.document()->undoStack().undo();
+        w.document()->undoStack().redo();
+        w.autosaveNow();
+        QVERIFY(QFile::exists(pxa));
+    }
+
+    void saveClearsRecovery()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        paint(*w.document(), {1, 1}, {2, 2});
+        w.autosaveNow();
+        QCOMPARE(recoveryFiles().size(), 2);
+        QVERIFY(w.saveTo(dir.filePath(QStringLiteral("x.pxa"))));
+        QVERIFY(recoveryFiles().isEmpty());
+        // Desfazer até o estado salvo também apaga a cópia.
+        paint(*w.document(), {3, 3}, {3, 3});
+        w.autosaveNow();
+        QCOMPARE(recoveryFiles().size(), 2);
+        w.document()->undoStack().undo();
+        QVERIFY(recoveryFiles().isEmpty());
+    }
+
+    void closeClearsRecovery()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        paint(*w.document(), {1, 1}, {2, 2});
+        w.autosaveNow();
+        QCOMPARE(recoveryFiles().size(), 2);
+        QVERIFY(w.close());
+        QVERIFY(recoveryFiles().isEmpty());
+    }
+
+    void closeCancelledKeepsRecovery()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Cancel);
+        paint(*w.document(), {1, 1}, {2, 2});
+        w.autosaveNow();
+        QVERIFY(!w.close());
+        QCOMPARE(recoveryFiles().size(), 2);
+    }
+
+    void offerRecoveryRestores()
+    {
+        QTemporaryDir dir;
+        writeOrphan(QStringLiteral("orfao"), pxaBytes(dir.path(), qRgb(0, 0, 255)), QStringLiteral("x/y.pxa"),
+                    QDateTime::currentDateTimeUtc());
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        RecoveryEntry seen;
+        w.askRestore = [&](const RecoveryEntry& e) {
+            seen = e;
+            return QMessageBox::Yes;
+        };
+        w.offerRecovery();
+        QCOMPARE(seen.id, QStringLiteral("orfao"));
+        QCOMPARE(seen.name, QStringLiteral("y.pxa"));
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(1, 1), qRgb(0, 0, 255));
+        QCOMPARE(w.document()->filePath(), QStringLiteral("x/y.pxa"));
+        QVERIFY(w.document()->isModified());
+        QCOMPARE(w.windowTitle(), QStringLiteral("y.pxa[*] — ArtLab"));
+        QVERIFY(!QFile::exists(recoveryPath(QStringLiteral("orfao.pxa"))));
+        QVERIFY(!QFile::exists(recoveryPath(QStringLiteral("orfao.json"))));
+    }
+
+    void offerRecoveryDiscardAndLater()
+    {
+        QTemporaryDir dir;
+        writeOrphan(QStringLiteral("um"), pxaBytes(dir.path(), qRgb(0, 0, 255)), QStringLiteral("x/um.pxa"),
+                    QDateTime::currentDateTimeUtc());
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        Document* before = w.document();
+        int calls = 0;
+        w.askRestore = [&](const RecoveryEntry&) {
+            ++calls;
+            return QMessageBox::Discard;
+        };
+        w.offerRecovery();
+        QCOMPARE(calls, 1);
+        QVERIFY(recoveryFiles().isEmpty());
+        QCOMPARE(w.document(), before);
+
+        writeOrphan(QStringLiteral("dois"), pxaBytes(dir.path(), qRgb(0, 0, 255)), QStringLiteral("x/dois.pxa"),
+                    QDateTime::currentDateTimeUtc());
+        w.askRestore = [&](const RecoveryEntry&) {
+            ++calls;
+            return QMessageBox::Cancel;
+        };
+        w.offerRecovery();
+        QCOMPARE(calls, 2);
+        QCOMPARE(recoveryFiles().size(), 2);
+        QCOMPARE(w.document(), before);
+    }
+
+    void offerRecoveryNothingToOffer()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        int calls = 0;
+        w.askRestore = [&](const RecoveryEntry&) {
+            ++calls;
+            return QMessageBox::Yes;
+        };
+        w.offerRecovery();
+        QCOMPARE(calls, 0);
+    }
+
+    void offerRecoveryCorruptFile()
+    {
+        writeOrphan(QStringLiteral("ruim"), QByteArray("lixo lixo lixo"), QStringLiteral("x/ruim.pxa"),
+                    QDateTime::currentDateTimeUtc());
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        Document* before = w.document();
+        w.askRestore = [](const RecoveryEntry&) { return QMessageBox::Yes; };
+        w.offerRecovery();
+        QCOMPARE(errors.size(), 1);
+        QVERIFY(errors.first().contains(QStringLiteral("ruim.pxa")));
+        QCOMPARE(w.document(), before);
+        QVERIFY(recoveryFiles().isEmpty());
+    }
+
+    void otherWindowIsNotOffered()
+    {
+        MainWindow first;
+        MainWindow second;
+        hook(first, QMessageBox::Discard);
+        hook(second, QMessageBox::Discard);
+        paint(*first.document(), {1, 1}, {2, 2});
+        first.autosaveNow();
+        QCOMPARE(recoveryFiles().size(), 2);
+        int calls = 0;
+        second.askRestore = [&](const RecoveryEntry&) {
+            ++calls;
+            return QMessageBox::Yes;
+        };
+        second.offerRecovery();
+        QCOMPARE(calls, 0);
+        QCOMPARE(recoveryFiles().size(), 2);
     }
 
     void toolActionsDriveCanvasAndFollowIt()
@@ -868,6 +1471,16 @@ private slots:
         w.timelinePanel()->setCurrentFrame(1);
         w.canvas()->zoomToFit();
         QVERIFY(w.grab().save(out));
+
+        // Exportações do mesmo sprite ao lado da captura.
+        const QString base = out.left(out.lastIndexOf(QLatin1Char('.')));
+        QString error;
+        ExportOptions options;
+        options.scale = 4;
+        QVERIFY2(exportSpritesheet(doc.sprite(), base + QStringLiteral("-sheet.png"), options,
+                                   SheetOptions{SheetLayout::Row, 4, 2}, &error),
+                 qPrintable(error));
+        QVERIFY2(exportGif(doc.sprite(), base + QStringLiteral(".gif"), options, &error), qPrintable(error));
     }
 };
 
