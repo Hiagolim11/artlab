@@ -5,3 +5,45 @@ feito em C++20 com Qt 6, com dois temas no estilo pixel art dark fantasy:
 **Cripta de Pedra** e **Grimório Sangrento**.
 
 - Design: [`docs/superpowers/specs/2026-12-16-artlab-design.md`](docs/superpowers/specs/2026-12-16-artlab-design.md)
+
+## Baixar e instalar
+
+As versões ficam na página **Releases** do repositório.
+
+- **Windows, instalador** — `ArtLab-<versão>-setup-x64.exe`. Instala só para o seu usuário
+  (sem pedir administrador), cria o atalho no menu Iniciar e faz os arquivos `.pxa` abrirem no ArtLab.
+- **Windows, portátil** — `ArtLab-<versão>-windows-x64.zip`. Descompacte em qualquer pasta e abra
+  `ArtLab\artlab.exe`. Não precisa instalar nada (o runtime do Visual C++ já vem junto).
+- **Linux** — `ArtLab-<versão>-x86_64.AppImage`. Dê permissão de execução e abra:
+  `chmod +x ArtLab-*.AppImage && ./ArtLab-*.AppImage`. Roda em distros com glibc 2.35 ou mais nova
+  (Ubuntu 22.04, Debian 12, Fedora 36 em diante).
+
+Para abrir um projeto direto: `artlab caminho/do/projeto.pxa`.
+
+## Compilar
+
+Precisa de CMake 3.25+, Ninja, um compilador C++20 (GCC 11+, MSVC 2022) e Qt 6.8.
+
+```bash
+export QT_ROOT=~/Qt/6.8.3/gcc_64      # pasta do Qt
+cmake --preset dev && cmake --build --preset dev && ctest --preset dev        # desenvolvimento
+cmake --preset release && cmake --build --preset release                      # versão otimizada
+```
+
+Pacotes na própria máquina:
+
+- Linux: `packaging/linux/make-appimage.sh build/release dist`
+- Windows (no prompt do MSVC, com o Inno Setup 6): `packaging/windows/make-packages.ps1 -BuildDir build/release -OutDir dist`
+
+## Gerar uma versão
+
+1. Suba a versão em `CMakeLists.txt` (`project(ArtLab VERSION x.y.z …)`) e faça o commit no `main`.
+2. Crie e envie a tag: `git tag vx.y.z && git push origin vx.y.z`.
+3. O workflow **Pacotes** compila, testa, monta os três pacotes, confere que cada um abre e publica a
+   release `ArtLab x.y.z` com eles. Se a tag não bater com a versão do `CMakeLists.txt`, nada é publicado.
+
+## Mac depois
+
+O código e o CMake já estão prontos para o Mac (`MACOSX_BUNDLE` e o deploy do Qt pelo `cmake --install`).
+Para publicar: descomentar a entrada `macOS` em `.github/workflows/package.yml`, gerar um `artlab.icns`,
+montar o `.dmg` e assinar/notarizar o app com uma conta de desenvolvedor da Apple.

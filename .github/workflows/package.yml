@@ -1,0 +1,167 @@
+name: Pacotes
+
+# Monta o zip e o instalador do Windows e o AppImage do Linux, testa se eles abrem (teste de fumaça)
+# e, numa tag v<versão>, publica tudo no GitHub Releases.
+# Roda em toda tag v*, em pushes que mexem no empacotamento e à mão (Actions › Pacotes › Run workflow).
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths:
+      - 'packaging/**'
+      - '.github/workflows/package.yml'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'src/app/**'
+      - 'resources/app/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-2022
+            qt_arch: win64_msvc2022_64
+          # Ubuntu 22.04: o AppImage roda em distros com glibc 2.35 ou mais nova.
+          - name: Linux
+            os: ubuntu-22.04
+            qt_arch: linux_gcc_64
+          # Mac (fora da v1). Para ligar: descomentar, gerar um artlab.icns, montar o .dmg a partir do
+          # cmake --install (que já roda o macdeployqt) e assinar/notarizar o app.
+          # - name: macOS
+          #   os: macos-14
+          #   qt_arch: clang_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag confere com a versão do projeto
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: cmake -DTAG=${{ github.ref_name }} -P packaging/check_version.cmake
+
+      - name: Instalar Qt 6.8.3
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: ${{ matrix.qt_arch }}
+          cache: true
+
+      - name: Dependências do Linux
+        if: runner.os == 'Linux'
+        run: >
+          sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon0
+          libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0
+          libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 xvfb
+
+      - name: Ninja (Windows)
+        if: runner.os == 'Windows'
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Ambiente MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Inno Setup (Windows)
+        if: runner.os == 'Windows'
+        run: choco install innosetup --no-progress -y
+
+      - name: Configurar
+        env:
+          QT_ROOT: ${{ env.QT_ROOT_DIR }}
+        run: cmake --preset release
+
+      - name: Compilar
+        run: cmake --build --preset release
+
+      - name: Testar
+        run: ctest --preset release --output-on-failure
+
+      - name: Empacotar (Linux)
+        if: runner.os == 'Linux'
+        env:
+          QT_ROOT: ${{ env.QT_ROOT_DIR }}
+        run: packaging/linux/make-appimage.sh build/release dist
+
+      - name: Empacotar (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: packaging/windows/make-packages.ps1 -BuildDir build/release -OutDir dist
+
+      # Fumaça: o pacote abre sozinho, sem achar o Qt instalado no runner.
+      - name: Fumaça (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          app=$(ls dist/ArtLab-*-x86_64.AppImage)
+          env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH \
+            xvfb-run -a "$app" --appimage-extract-and-run --smoke-test
+          echo "$app: ok"
+
+      - name: Fumaça (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive (Get-ChildItem dist/*-windows-x64.zip).FullName -DestinationPath smoke-zip
+          $app = Resolve-Path smoke-zip/ArtLab
+          foreach ($dll in 'artlab.exe', 'vcruntime140.dll', 'msvcp140.dll', 'Qt6Core.dll', 'Qt6Widgets.dll') {
+            if (-not (Test-Path (Join-Path $app $dll))) { throw "Falta $dll no zip." }
+          }
+          if (-not (Get-ChildItem $app -Recurse -Filter qwindows.dll)) { throw 'Falta o plugin qwindows.dll no zip.' }
+          if (-not (Test-Path (Join-Path $app 'licenses/TERCEIROS.txt'))) { throw 'Faltam as licenças no zip.' }
+
+          # Só o Windows no PATH: nada de Qt nem runtime do runner.
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Remove-Item Env:QT_PLUGIN_PATH, Env:QML2_IMPORT_PATH -ErrorAction SilentlyContinue
+          function Invoke-Smoke([string]$exe) {
+            $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "$exe --smoke-test saiu com $($p.ExitCode)." }
+            Write-Host "${exe}: ok"
+          }
+          Invoke-Smoke (Join-Path $app 'artlab.exe')
+
+          # Instalador: instala em silêncio numa pasta com espaço e abre o programa instalado.
+          $setup = (Get-ChildItem dist/*-setup-x64.exe).FullName
+          $dir = Join-Path $env:RUNNER_TEMP 'ArtLab instalado'
+          $p = Start-Process -FilePath $setup -Wait -PassThru `
+            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=`"$dir`""
+          if ($p.ExitCode -ne 0) { throw "O instalador saiu com $($p.ExitCode)." }
+          Invoke-Smoke (Join-Path $dir 'artlab.exe')
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artlab-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.exe
+            dist/*.AppImage
+          if-no-files-found: error
+
+  release:
+    name: Publicar release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Criar a release com os pacotes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "ArtLab ${GITHUB_REF_NAME#v}" --generate-notes
