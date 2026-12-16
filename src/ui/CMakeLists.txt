@@ -5,6 +5,7 @@ add_library(artlab_ui STATIC
     LayersPanel.cpp
     NewSpriteDialog.cpp
     PalettePanel.cpp
+    TimelinePanel.cpp
     ToolOptionsPanel.cpp
 )
 target_include_directories(artlab_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
