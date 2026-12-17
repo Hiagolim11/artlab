@@ -124,7 +124,7 @@ void Sprite::restoreLayers(std::vector<LayerData> layers)
 
 SpriteStructure Sprite::structureSnapshot() const
 {
-    return SpriteStructure{layersSnapshot(), frames_};
+    return SpriteStructure{layersSnapshot(), frames_, tags_};
 }
 
 void Sprite::restoreSized(QSize size, SpriteStructure structure)
@@ -138,5 +138,6 @@ void Sprite::restoreStructure(SpriteStructure structure)
 {
     Q_ASSERT(!structure.frames.empty());
     frames_ = std::move(structure.frames);
+    tags_ = std::move(structure.tags);
     restoreLayers(std::move(structure.layers));
 }
