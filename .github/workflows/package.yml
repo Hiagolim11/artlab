@@ -261,6 +261,14 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # O emulador cria uma partição de dados que pede ~7,4 GB livres (e ignora um tamanho menor que o da
+      # imagem); o runner às vezes tem menos. Ferramentas que este job não usa saem do disco.
+      - name: Liberar espaço em disco
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
       # Imagem x86_64 do Android 14: roda o APK arm64 pela tradução de ARM do próprio emulador.
       - name: Abrir o APK no emulador
         uses: reactivecircus/android-emulator-runner@v2
