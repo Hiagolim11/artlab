@@ -101,6 +101,15 @@ class TstCanvasView : public QObject
         view->installEventFilter(&rec);
     }
 
+    // Modo ladrilho com zoom 8 e o sprite (16×16) no meio: os 3×3 cabem nos 400×400 da vista.
+    void tileView(bool on = true)
+    {
+        view->setTiled(on);
+        view->view().setZoom(8);
+        view->view().setOffset(QPointF(136, 136));
+        view->update();
+    }
+
 private slots:
     void init()
     {
@@ -940,6 +949,68 @@ private slots:
         QCOMPARE(spy.count(), 1);
         drag(Qt::MiddleButton, {3, 3}, {6, 6});
         QCOMPARE(spy.count(), 1);
+    }
+
+    void tiledDrawsNeighbours()
+    {
+        setPixel(0, 0, primary);
+        tileView();
+        QVERIFY(view->isTiled());
+        QCOMPARE(screen({16, 0}), primary);   // vizinho da direita
+        QCOMPARE(screen({0, -16}), primary);  // vizinho de cima
+        QCOMPARE(screen({-16, -16}), primary); // canto
+        tileView(false);
+        QVERIFY(!view->isTiled());
+        QVERIFY(screen({16, 0}) != primary);
+    }
+
+    void tiledStrokeFromNeighbourWraps()
+    {
+        tileView();
+        view->setTool(Tool::Pencil);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({-1, 0}));
+        QCOMPARE(px(15, 0), primary);
+        drag(Qt::LeftButton, {14, 3}, {17, 3});
+        for (int x : {14, 15, 0, 1})
+            QCOMPARE(px(x, 3), primary);
+        QCOMPARE(px(2, 3), 0u);
+        QCOMPARE(screen({17, 3}), primary); // o vizinho foi repintado
+    }
+
+    void tiledPickAndFillUseWrappedPixel()
+    {
+        setPixel(0, 0, secondary);
+        tileView();
+        QSignalSpy picked(view.get(), &CanvasView::colorPicked);
+        view->setTool(Tool::Eyedropper);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({16, 0}));
+        QCOMPARE(picked.size(), 1);
+        QCOMPARE(picked.at(0).at(0).value<QRgb>(), secondary);
+        view->setTool(Tool::Bucket);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({-1, -1}));
+        QCOMPARE(px(15, 15), primary);
+        QCOMPARE(px(0, 0), secondary);
+    }
+
+    void tiledHoverReportsWrappedPixel()
+    {
+        tileView();
+        QSignalSpy spy(view.get(), &CanvasView::hoverPixelChanged);
+        QTest::mouseMove(view.get(), at({18, 1}));
+        QVERIFY(!spy.isEmpty());
+        QCOMPARE(spy.last().at(0).toPoint(), QPoint(2, 1));
+        QCOMPARE(spy.last().at(1).toBool(), true);
+    }
+
+    void tiledOffDiscardsOutside()
+    {
+        tileView(false);
+        view->setTool(Tool::Pencil);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({-1, 0}));
+        QCOMPARE(px(15, 0), 0u);
+        view->setTool(Tool::Bucket);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({-1, -1}));
+        QCOMPARE(px(15, 15), 0u);
     }
 };
 

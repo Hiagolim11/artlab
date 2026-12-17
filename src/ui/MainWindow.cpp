@@ -388,6 +388,12 @@ void MainWindow::createActions()
         gridGroup->addAction(g);
         connect(g, &QAction::triggered, canvas_, [this, cell] { canvas_->setCustomGrid(cell); });
     }
+    a = viewMenu_->addAction(tr("Modo ladrilho"));
+    a->setObjectName(QStringLiteral("tile-mode"));
+    a->setCheckable(true);
+    a->setChecked(canvas_->isTiled());
+    a->setToolTip(tr("Repete o quadro 3×3 e deixa os traços atravessarem as bordas"));
+    connect(a, &QAction::toggled, canvas_, &CanvasView::setTiled);
 
     swapAction_ = new QAction(tr("Trocar cores"), this);
     swapAction_->setShortcut(QKeySequence(Qt::Key_X));
