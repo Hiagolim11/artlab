@@ -274,6 +274,73 @@ private slots:
         QCOMPARE(d.options(), (SliceOptions{8, 8, 1, 2, false}));
     }
 
+    void framesComboListsTags()
+    {
+        auto sprite = makeSprite();
+        sprite->tags() = {FrameTag{QStringLiteral("andar"), 0, 1}, FrameTag{QStringLiteral("pular"), 2, 4}};
+        ExportRequest initial;
+        initial.path = QStringLiteral("a/x.png");
+        ExportDialog d(*sprite, initial);
+        auto* frames = child<QComboBox>(&d, "framesCombo");
+        QVERIFY(frames->isEnabled());
+        QStringList items;
+        for (int i = 0; i < frames->count(); ++i)
+            items.append(frames->itemText(i));
+        QCOMPARE(items, (QStringList{QStringLiteral("Intervalo"), QStringLiteral("Tag: andar (1–2)"),
+                                     QStringLiteral("Tag: pular (3–5)"), QStringLiteral("Cada tag num arquivo")}));
+        QCOMPARE(d.request().tag, -1);
+
+        frames->setCurrentIndex(2);
+        QCOMPARE(child<QSpinBox>(&d, "fromSpin")->value(), 3);
+        QCOMPARE(child<QSpinBox>(&d, "toSpin")->value(), 5);
+        QVERIFY(!child<QSpinBox>(&d, "fromSpin")->isEnabled());
+        QVERIFY(!child<QSpinBox>(&d, "toSpin")->isEnabled());
+        QCOMPARE(d.request().tag, 1);
+        QCOMPARE(d.request().options.firstFrame, 2);
+        QCOMPARE(d.request().options.lastFrame, 4);
+
+        frames->setCurrentIndex(3);
+        QCOMPARE(d.request().tag, kExportEachTag);
+        QVERIFY(!child<QSpinBox>(&d, "fromSpin")->isEnabled());
+        QVERIFY2(child<QLabel>(&d, "sizeLabel")->text().startsWith(QStringLiteral("2 arquivos")),
+                 qPrintable(child<QLabel>(&d, "sizeLabel")->text()));
+
+        frames->setCurrentIndex(0);
+        QCOMPARE(d.request().tag, -1);
+        QVERIFY(child<QSpinBox>(&d, "fromSpin")->isEnabled());
+        QVERIFY(child<QSpinBox>(&d, "toSpin")->isEnabled());
+    }
+
+    void framesComboWithoutTags()
+    {
+        auto sprite = makeSprite();
+        ExportRequest initial;
+        initial.path = QStringLiteral("a/x.png");
+        initial.tag = 3;
+        ExportDialog d(*sprite, initial);
+        auto* frames = child<QComboBox>(&d, "framesCombo");
+        QCOMPARE(frames->count(), 1);
+        QCOMPARE(frames->itemText(0), QStringLiteral("Intervalo"));
+        QVERIFY(!frames->isEnabled());
+        QCOMPARE(d.request().tag, -1);
+    }
+
+    void initialTagIsSelected()
+    {
+        auto sprite = makeSprite();
+        sprite->tags() = {FrameTag{QStringLiteral("andar"), 0, 1}, FrameTag{QStringLiteral("pular"), 2, 4}};
+        ExportRequest initial;
+        initial.path = QStringLiteral("a/x.png");
+        initial.tag = 1;
+        ExportDialog d(*sprite, initial);
+        QCOMPARE(child<QComboBox>(&d, "framesCombo")->currentIndex(), 2);
+        QCOMPARE(child<QSpinBox>(&d, "fromSpin")->value(), 3);
+        QCOMPARE(d.request().tag, 1);
+        initial.tag = kExportEachTag;
+        ExportDialog e(*sprite, initial);
+        QCOMPARE(child<QComboBox>(&e, "framesCombo")->currentIndex(), 3);
+    }
+
     // Capturas dos dois diálogos (para conferir o visual): ARTLAB_SCREENSHOT_DIR=<pasta>.
     void screenshot()
     {
@@ -281,8 +348,10 @@ private slots:
         if (dir.isEmpty())
             QSKIP("defina ARTLAB_SCREENSHOT_DIR=<pasta> para gerar as capturas");
         auto sprite = makeSprite();
+        sprite->tags() = {FrameTag{QStringLiteral("andar"), 0, 1}, FrameTag{QStringLiteral("pular"), 2, 4}};
         ExportRequest initial;
         initial.path = QStringLiteral("/home/eu/sprites/heroi.png");
+        initial.tag = kExportEachTag;
         initial.options.scale = 4;
         initial.sheet.layout = SheetLayout::Grid;
         initial.sheet.columns = 3;

@@ -1062,6 +1062,47 @@ private slots:
         QVERIFY(!QFile::exists(out.filePath(QStringLiteral("q_002.png"))));
     }
 
+    void exportEachTagFromMenu()
+    {
+        QTemporaryDir out;
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        findAction(&w, QStringLiteral("Novo quadro"))->trigger();
+        findAction(&w, QStringLiteral("Novo quadro"))->trigger();
+        w.document()->sprite().tags() = {FrameTag{QStringLiteral("andar"), 0, 1},
+                                         FrameTag{QStringLiteral("pular"), 2, 2}};
+        const QString base = out.filePath(QStringLiteral("heroi.png"));
+        w.askExport = [&](const ExportRequest& in) {
+            ExportRequest r = in;
+            r.kind = ExportKind::Spritesheet;
+            r.path = base;
+            r.tag = kExportEachTag;
+            return std::optional<ExportRequest>(r);
+        };
+        findAction(&w, QStringLiteral("Exportar…"))->trigger();
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+        QCOMPARE(QImage(out.filePath(QStringLiteral("heroi_andar.png"))).size(), QSize(64, 32));
+        QCOMPARE(QImage(out.filePath(QStringLiteral("heroi_pular.png"))).size(), QSize(32, 32));
+        QVERIFY(!QFile::exists(base));
+        QCOMPARE(w.statusBar()->currentMessage(),
+                 QStringLiteral("Exportado: 2 arquivos (heroi_andar.png … heroi_pular.png)"));
+
+        // A tag fica no próximo pedido.
+        ExportRequest initial;
+        w.askExport = [&](const ExportRequest& in) {
+            initial = in;
+            ExportRequest r = in;
+            r.path = base;
+            r.tag = 1;
+            return std::optional<ExportRequest>(r);
+        };
+        findAction(&w, QStringLiteral("Exportar…"))->trigger();
+        QCOMPARE(initial.tag, kExportEachTag);
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+        QCOMPARE(QImage(base).size(), QSize(32, 32));
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Exportado: heroi.png"));
+    }
+
     void exportErrorShowsMessage()
     {
         QTemporaryDir out;

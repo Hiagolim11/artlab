@@ -77,6 +77,17 @@ ExportDialog::ExportDialog(const Sprite& sprite, const ExportRequest& initial, Q
     visibleOnly_->setObjectName(QStringLiteral("visibleOnlyCheck"));
 
     const int frames = sprite.frameCount();
+    const auto& tags = sprite.tags();
+    frames_ = new QComboBox(this);
+    frames_->setObjectName(QStringLiteral("framesCombo"));
+    frames_->addItem(tr("Intervalo"));
+    for (const FrameTag& t : tags)
+        frames_->addItem(tr("Tag: %1 (%2–%3)").arg(t.name).arg(t.from + 1).arg(t.to + 1));
+    if (!tags.empty())
+        frames_->addItem(tr("Cada tag num arquivo"));
+    frames_->setEnabled(!tags.empty());
+    frames_->setToolTip(tr("Exporta o intervalo escolhido, só uma tag (no GIF, no sentido dela) ou cada tag num "
+                           "arquivo com o nome da tag"));
     from_ = new QSpinBox(this);
     from_->setObjectName(QStringLiteral("fromSpin"));
     from_->setRange(1, frames);
@@ -114,7 +125,8 @@ ExportDialog::ExportDialog(const Sprite& sprite, const ExportRequest& initial, Q
     form->addRow(tr("Arquivo:"), pathRow);
     form->addRow(tr("Escala:"), scale_);
     form->addRow(QString(), visibleOnly_);
-    form->addRow(tr("Quadros:"), rangeRow);
+    form->addRow(tr("Quadros:"), frames_);
+    form->addRow(QString(), rangeRow);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     buttons->setObjectName(QStringLiteral("buttons"));
@@ -139,12 +151,19 @@ ExportDialog::ExportDialog(const Sprite& sprite, const ExportRequest& initial, Q
     const int last = initial.options.lastFrame < 0 ? frames - 1 : std::clamp(initial.options.lastFrame, first, frames - 1);
     from_->setValue(first + 1);
     to_->setValue(last + 1);
+    const int tagCount = int(tags.size());
+    if (initial.tag >= 0 && initial.tag < tagCount)
+        frames_->setCurrentIndex(initial.tag + 1);
+    else if (initial.tag == kExportEachTag && tagCount > 0)
+        frames_->setCurrentIndex(tagCount + 1);
+    onFramesChanged();
     layout_->setCurrentIndex(int(initial.sheet.layout));
     columns_->setValue(initial.sheet.columns);
     spacing_->setValue(initial.sheet.spacing);
 
     connect(kind_, &QComboBox::currentIndexChanged, this, &ExportDialog::onKindChanged);
     connect(browseButton, &QPushButton::clicked, this, &ExportDialog::browse);
+    connect(frames_, &QComboBox::currentIndexChanged, this, &ExportDialog::onFramesChanged);
     connect(path_, &QLineEdit::textChanged, this, &ExportDialog::updateState);
     connect(from_, &QSpinBox::valueChanged, this, [this](int v) {
         if (to_->value() < v)
@@ -167,6 +186,16 @@ ExportKind ExportDialog::kind() const
     return ExportKind(std::max(kind_->currentIndex(), 0));
 }
 
+// Índice da tag escolhida, -1 (intervalo) ou kExportEachTag.
+int ExportDialog::selectedTag() const
+{
+    const int index = frames_->currentIndex();
+    const int tagCount = int(sprite_.tags().size());
+    if (index <= 0 || tagCount == 0)
+        return -1;
+    return index <= tagCount ? index - 1 : kExportEachTag;
+}
+
 ExportRequest ExportDialog::request() const
 {
     ExportRequest r;
@@ -179,12 +208,27 @@ ExportRequest ExportDialog::request() const
     r.sheet.layout = SheetLayout(std::max(layout_->currentIndex(), 0));
     r.sheet.columns = columns_->value();
     r.sheet.spacing = spacing_->value();
+    r.tag = selectedTag();
     return r;
 }
 
 void ExportDialog::onKindChanged()
 {
     path_->setText(withExtension(path_->text(), extensionFor(kind())));
+    updateState();
+}
+
+// Uma tag trava de/até no intervalo dela; cada tag também trava (cada arquivo usa a sua).
+void ExportDialog::onFramesChanged()
+{
+    const int tag = selectedTag();
+    if (tag >= 0) {
+        const FrameTag& t = sprite_.tags().at(size_t(tag));
+        from_->setValue(t.from + 1);
+        to_->setValue(t.to + 1);
+    }
+    from_->setEnabled(tag == -1);
+    to_->setEnabled(tag == -1);
     updateState();
 }
 
@@ -207,9 +251,28 @@ void ExportDialog::updateState()
     columns_->setEnabled(layout_->currentIndex() == int(SheetLayout::Grid));
 
     const ExportRequest r = request();
-    const QSize result = exportResultSize(sprite_, r.kind, r.options, r.sheet);
-    const bool tooLarge = !exportSizeError(sprite_, r.kind, r.options, r.sheet).isEmpty();
-    QString text = tr("Resultado: %1×%2 px").arg(result.width()).arg(result.height());
+    QString text;
+    bool tooLarge = false;
+    if (r.tag == kExportEachTag) {
+        // O maior resultado entre as tags; grande demais se alguma passa do limite.
+        QSize largest;
+        for (const FrameTag& t : sprite_.tags()) {
+            const ExportOptions options = tagExportOptions(r.options, t, r.kind);
+            const QSize size = exportResultSize(sprite_, r.kind, options, r.sheet);
+            if (qint64(size.width()) * size.height() > qint64(largest.width()) * largest.height())
+                largest = size;
+            tooLarge = tooLarge || !exportSizeError(sprite_, r.kind, options, r.sheet).isEmpty();
+        }
+        const int count = int(sprite_.tags().size());
+        const bool sequence = r.kind == ExportKind::PngSequence;
+        text = (count == 1 ? (sequence ? tr("1 sequência") : tr("1 arquivo"))
+                           : (sequence ? tr("%1 sequências") : tr("%1 arquivos")).arg(count))
+               + tr(" — o maior: %1×%2 px").arg(largest.width()).arg(largest.height());
+    } else {
+        const QSize result = exportResultSize(sprite_, r.kind, r.options, r.sheet);
+        tooLarge = !exportSizeError(sprite_, r.kind, r.options, r.sheet).isEmpty();
+        text = tr("Resultado: %1×%2 px").arg(result.width()).arg(result.height());
+    }
     if (tooLarge)
         text += tr(" — grande demais para exportar");
     size_->setText(text);
