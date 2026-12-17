@@ -49,6 +49,7 @@ void StrokeSession::addPoint(QPoint pixel)
         return *cel;
     };
 
+    const Ink ink = mode_ == Mode::Erase ? Ink::Normal : options_.ink;
     for (const QPoint& p : points) {
         if (pixelPerfect_) {
             if (const std::optional<QPoint> corner = filter_.add(p); corner && !before_.isNull()) {
@@ -64,10 +65,22 @@ void StrokeSession::addPoint(QPoint pixel)
             }
         }
         for (const QPoint& q : brushPixels({p}, options_.brush, options_.symmetry, sprite.size(), options_.wrap)) {
-            QImage& img = celForWriting();
-            if (img.pixel(q) == color_)
+            QRgb target = color_;
+            if (ink == Ink::Dither && !ditherHit(q))
                 continue;
-            img.setPixel(q, color_);
+            if (ink == Ink::Shade) {
+                // Parte da cor de antes do traço: cada pixel anda uma vez só, e cel vazia não muda.
+                const QImage& current = sprite.cel(layer_, frame_);
+                const QRgb original = !before_.isNull() ? before_.pixel(q) : current.isNull() ? 0u : current.pixel(q);
+                const std::optional<QRgb> shaded = shadeColor(original, sprite.palette().colors(), options_.shadeStep);
+                if (!shaded || current.pixel(q) == *shaded)
+                    continue;
+                target = *shaded;
+            }
+            QImage& img = celForWriting();
+            if (img.pixel(q) == target)
+                continue;
+            img.setPixel(q, target);
             changed |= QRect(q, QSize(1, 1));
         }
     }
@@ -97,8 +110,9 @@ bool StrokeSession::finish()
     if (!active_ || dirty_.isEmpty())
         return false;
     const QImage& cel = doc_.sprite().cel(layer_, frame_);
-    const QString text = mode_ == Mode::Erase ? QCoreApplication::translate("StrokeSession", "Apagar")
-                                              : QCoreApplication::translate("StrokeSession", "Pintar");
+    const QString text = mode_ == Mode::Erase       ? QCoreApplication::translate("StrokeSession", "Apagar")
+                         : options_.ink == Ink::Shade ? QCoreApplication::translate("StrokeSession", "Sombrear")
+                                                      : QCoreApplication::translate("StrokeSession", "Pintar");
     doc_.undoStack().push(
         new PaintCommand(&doc_, layer_, frame_, dirty_, before_.copy(dirty_), cel.copy(dirty_), text));
     return true;

@@ -328,6 +328,80 @@ private slots:
         QCOMPARE(doc->sprite().cel(0, 0).pixel(7, 7), red);
         QCOMPARE(doc->sprite().cel(0, 0).pixel(0, 0), red);
     }
+
+    void shadeStrokeShiftsOncePerStroke()
+    {
+        const QRgb A = qRgb(10, 10, 10), B = qRgb(100, 100, 100), C = qRgb(200, 200, 200), X = qRgb(1, 2, 3);
+        doc->sprite().palette().setColors({A, B, C});
+        QImage& cel = doc->sprite().ensureCel(0, 0);
+        cel.setPixel(0, 0, B);
+        cel.setPixel(1, 0, B);
+        cel.setPixel(2, 0, X);
+        StrokeOptions o;
+        o.ink = Ink::Shade;
+        o.shadeStep = -1;
+        {
+            StrokeSession s(*doc, 0, 0, red, StrokeSession::Mode::Paint, o);
+            s.addPoint({0, 0});
+            s.addPoint({3, 0});
+            s.addPoint({0, 0});
+            QVERIFY(s.finish());
+        }
+        const QImage& after = doc->sprite().cel(0, 0);
+        QCOMPARE(after.pixel(0, 0), A);
+        QCOMPARE(after.pixel(1, 0), A);
+        QCOMPARE(after.pixel(2, 0), X);
+        QCOMPARE(after.pixel(3, 0), 0u);
+        QCOMPARE(doc->undoStack().undoText(), QStringLiteral("Sombrear"));
+        doc->undoStack().undo();
+        QCOMPARE(doc->sprite().cel(0, 0).pixel(0, 0), B);
+        QCOMPARE(doc->sprite().cel(0, 0).pixel(1, 0), B);
+    }
+
+    void shadeOnEmptyCelDoesNothing()
+    {
+        doc->sprite().palette().setColors({qRgb(10, 10, 10), qRgb(100, 100, 100)});
+        StrokeOptions o;
+        o.ink = Ink::Shade;
+        StrokeSession s(*doc, 0, 0, red, StrokeSession::Mode::Paint, o);
+        s.addPoint({0, 0});
+        s.addPoint({5, 5});
+        QVERIFY(!s.finish());
+        QVERIFY(doc->sprite().cel(0, 0).isNull());
+        QCOMPARE(doc->undoStack().count(), 0);
+    }
+
+    void ditherStrokePaintsCheckerboard()
+    {
+        StrokeOptions o;
+        o.ink = Ink::Dither;
+        {
+            StrokeSession s(*doc, 0, 0, red, StrokeSession::Mode::Paint, o);
+            s.addPoint({0, 0});
+            s.addPoint({3, 0});
+            QVERIFY(s.finish());
+        }
+        const QImage& cel = doc->sprite().cel(0, 0);
+        QCOMPARE(cel.pixel(0, 0), red);
+        QCOMPARE(cel.pixel(2, 0), red);
+        QCOMPARE(cel.pixel(1, 0), 0u);
+        QCOMPARE(cel.pixel(3, 0), 0u);
+        QCOMPARE(doc->undoStack().undoText(), QStringLiteral("Pintar"));
+    }
+
+    void ditherFollowsImageWithMirror()
+    {
+        StrokeOptions o;
+        o.ink = Ink::Dither;
+        o.symmetry.horizontal = true;
+        {
+            StrokeSession s(*doc, 0, 0, red, StrokeSession::Mode::Paint, o);
+            s.addPoint({1, 1});
+            QVERIFY(s.finish());
+        }
+        QCOMPARE(doc->sprite().cel(0, 0).pixel(1, 1), red);
+        QCOMPARE(doc->sprite().cel(0, 0).pixel(6, 1), 0u);
+    }
 };
 
 

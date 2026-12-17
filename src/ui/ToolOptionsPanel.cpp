@@ -10,6 +10,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 
+#include <algorithm>
 #include <cmath>
 
 ToolOptionsPanel::ToolOptionsPanel(QWidget* parent)
@@ -24,6 +25,17 @@ ToolOptionsPanel::ToolOptionsPanel(QWidget* parent)
     tipCombo_->setObjectName(QStringLiteral("tipCombo"));
     tipCombo_->addItem(tr("Quadrada"));
     tipCombo_->addItem(tr("Redonda"));
+
+    inkCombo_ = new QComboBox(this);
+    inkCombo_->setObjectName(QStringLiteral("inkCombo"));
+    inkCombo_->addItem(tr("Normal"), int(Ink::Normal));
+    inkCombo_->addItem(tr("Sombrear"), int(Ink::Shade));
+    inkCombo_->addItem(tr("Pontilhado"), int(Ink::Dither));
+    inkCombo_->setItemData(1, tr("O lápis troca cada pixel pela cor vizinha na paleta: clique esquerdo anda para a "
+                                 "esquerda, direito para a direita"),
+                           Qt::ToolTipRole);
+    inkCombo_->setItemData(2, tr("O lápis só pinta as casas de um xadrez"), Qt::ToolTipRole);
+    inkCombo_->setToolTip(tr("Como o Lápis pinta"));
 
     pixelPerfectCheck_ = new QCheckBox(tr("Pixel-perfect"), this);
     pixelPerfectCheck_->setObjectName(QStringLiteral("pixelPerfectCheck"));
@@ -61,6 +73,7 @@ ToolOptionsPanel::ToolOptionsPanel(QWidget* parent)
     form->setContentsMargins(6, 6, 6, 6);
     form->addRow(tr("Tamanho"), sizeSpin_);
     form->addRow(tr("Ponta"), tipCombo_);
+    form->addRow(tr("Tinta"), inkCombo_);
     form->addRow(pixelPerfectCheck_);
     form->addRow(filledCheck_);
     form->addRow(contiguousCheck_);
@@ -72,6 +85,7 @@ ToolOptionsPanel::ToolOptionsPanel(QWidget* parent)
 
     connect(sizeSpin_, &QSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
     connect(tipCombo_, &QComboBox::currentIndexChanged, this, &ToolOptionsPanel::controlChanged);
+    connect(inkCombo_, &QComboBox::currentIndexChanged, this, &ToolOptionsPanel::controlChanged);
     connect(toleranceSpin_, &QSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
     connect(axisXSpin_, &QDoubleSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
     connect(axisYSpin_, &QDoubleSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
@@ -89,6 +103,7 @@ ToolOptions ToolOptionsPanel::options() const
     o.brush.size = sizeSpin_->value();
     o.brush.shape = tipCombo_->currentIndex() == 1 ? BrushShape::Round : BrushShape::Square;
     o.brush.pixelPerfect = pixelPerfectCheck_->isChecked();
+    o.ink = Ink(inkCombo_->currentData().toInt());
     o.shapeFilled = filledCheck_->isChecked();
     o.fillContiguous = contiguousCheck_->isChecked();
     o.fillTolerance = toleranceSpin_->value();
@@ -106,10 +121,11 @@ void ToolOptionsPanel::setOptions(const ToolOptions& o)
 {
     const QSignalBlocker b1(sizeSpin_), b2(tipCombo_), b3(pixelPerfectCheck_), b4(filledCheck_),
         b5(contiguousCheck_), b6(toleranceSpin_), b7(symmetryHCheck_), b8(symmetryVCheck_), b9(axisXSpin_),
-        b10(axisYSpin_);
+        b10(axisYSpin_), b11(inkCombo_);
     sizeSpin_->setValue(o.brush.size);
     tipCombo_->setCurrentIndex(o.brush.shape == BrushShape::Round ? 1 : 0);
     pixelPerfectCheck_->setChecked(o.brush.pixelPerfect);
+    inkCombo_->setCurrentIndex(std::max(inkCombo_->findData(int(o.ink)), 0));
     filledCheck_->setChecked(o.shapeFilled);
     contiguousCheck_->setChecked(o.fillContiguous);
     toleranceSpin_->setValue(o.fillTolerance);
