@@ -4,7 +4,6 @@
 #include "ThemeManager.h"
 #include "ThemeWidgets.h"
 
-#include "AndroidShare.h"
 #include "CanvasView.h"
 #include "DialogPresentation.h"
 #include "ColorSwatches.h"
@@ -46,7 +45,6 @@
 #include <QScrollArea>
 #include <QSettings>
 #include <QSignalBlocker>
-#include <QStandardPaths>
 #include <QStatusBar>
 #include <QTimer>
 #include <QToolBar>
@@ -115,10 +113,6 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     , options_(options)
 {
     setTouchUi(options_.touch);
-    // No Android a barra de menus nativa vira uma barra de ação ("ArtLab ⋮") por cima do app. Com a
-    // barra de menus dos widgets, o modo toque a esconde (o ☰ mostra os mesmos submenus).
-    if (options_.android)
-        QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
     askSaveChanges = [this](const QString& docName) {
         QMessageBox box(QMessageBox::Warning, tr("ArtLab"), tr("Salvar alterações em \"%1\"?").arg(docName),
                         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
@@ -147,10 +141,6 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     };
     askExport = [this](const ExportRequest& initial) -> std::optional<ExportRequest> {
         ExportDialog dialog(doc_->sprite(), initial, this);
-        if (exportMode_ == ExportMode::Share)
-            dialog.setShareMode(true);
-        else if (exportMode_ == ExportMode::FileAfter)
-            dialog.setFileChosenLater(true);
         if (execDialog(dialog) != QDialog::Accepted)
             return std::nullopt;
         return dialog.request();
@@ -186,7 +176,6 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     };
 
     execPreferences = [](PreferencesDialog& dialog) { return execDialog(dialog); };
-    shareFile = [](const QString& path, const QString& mime) { return shareFileWithAndroid(path, mime); };
     showAbout = [this](const QString& title, const QString& text) {
         QMessageBox box(QMessageBox::Information, title, text, QMessageBox::Ok, this);
         if (!windowIcon().isNull()) // como QMessageBox::about: o ícone do programa
@@ -194,8 +183,7 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
         execDialog(box);
     };
     // Tema salvo aplicado antes de criar os widgets; o relógio dos efeitos só anda com a janela à vista.
-    themes_ = new ThemeManager(this, ThemeManager::defaultUserDir(),
-                               options_.android ? EffectsLevel::Reduced : EffectsLevel::Full);
+    themes_ = new ThemeManager(this, ThemeManager::defaultUserDir());
     themes_->setPaused(true);
 
     canvas_ = new CanvasView(this);
@@ -229,9 +217,6 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     connect(canvas_, &CanvasView::undoRequested, this, &MainWindow::undo);
     connect(canvas_, &CanvasView::redoRequested, this, &MainWindow::redo);
     canvas_->setPenOnly(loadPenOnly());
-    // No Android o sistema pode encerrar o app em segundo plano sem aviso.
-    if (options_.android)
-        connect(qApp, &QGuiApplication::applicationStateChanged, this, &MainWindow::onApplicationStateChanged);
 
     setDocument(std::make_unique<Document>(createSprite(NewSpriteOptions{})));
     rebuildRecentMenu();
@@ -289,10 +274,6 @@ void MainWindow::createActions()
     importMenu->addAction(tr("Spritesheet…"), this, &MainWindow::onImportSpritesheet);
     a = file->addAction(tr("Exportar…"), this, &MainWindow::onExport);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
-    if (options_.android) {
-        a = file->addAction(tr("Compartilhar…"), this, &MainWindow::onShare);
-        a->setObjectName(QStringLiteral("share"));
-    }
     file->addSeparator();
     file->addAction(tr("Importar paleta…"), this, &MainWindow::onImportPalette);
     file->addAction(tr("Exportar paleta…"), this, &MainWindow::onExportPalette);
@@ -582,8 +563,7 @@ void MainWindow::createHelpMenu()
             tr("Feito com Qt %1 (LGPLv3).").arg(QLatin1String(qVersion())),
             tr("Fontes Pixelify Sans, Jacquard 24 e Jacquarda Bastarda 9 (SIL Open Font License 1.1)."),
             tr("Compressão: miniz (MIT)."),
-            options_.android ? tr("As licenças completas estão em Ajuda › Licenças…")
-                             : tr("As licenças completas acompanham o programa, na pasta licenses."),
+            tr("As licenças completas acompanham o programa, na pasta licenses."),
         };
         showAbout(tr("Sobre o ArtLab"), lines.join(QLatin1Char('\n')));
     });
@@ -1098,16 +1078,10 @@ ExportRequest MainWindow::initialExportRequest() const
 void MainWindow::onExport()
 {
     canvas_->finishInteraction();
-    exportMode_ = options_.android ? ExportMode::FileAfter : ExportMode::Path;
     const std::optional<ExportRequest> request = askExport(initialExportRequest());
-    exportMode_ = ExportMode::Path;
     if (!request)
         return;
     lastExport_ = *request;
-    if (options_.android) {
-        exportToChosenFile(*request);
-        return;
-    }
 
     const Sprite& sprite = doc_->sprite();
     QString error;
@@ -1137,75 +1111,6 @@ void MainWindow::onExport()
 }
 
 // ---- Paletas ----
-
-// Android: tudo em memória. Um arquivo vai direto para o arquivo escolhido no seletor; vários
-// (folha + .json, PNGs soltos) vão juntos num .zip.
-void MainWindow::exportToChosenFile(const ExportRequest& request)
-{
-    const QString base = documentBaseName();
-    QString error;
-    QList<ExportFile> files =
-        renderExportFiles(doc_->sprite(), request.kind, request.options, request.sheet, base, &error);
-    if (files.isEmpty()) {
-        showError(error);
-        return;
-    }
-    const bool zip = files.size() > 1;
-    const QString filter = zip                                 ? tr("Arquivo zip (*.zip)")
-                           : request.kind == ExportKind::Gif ? tr("GIF animado (*.gif)")
-                                                             : pngFilter();
-    const QString path = askSaveFile(tr("Exportar"),
-                                     QDir(documentFolder()).filePath(zip ? base + QStringLiteral(".zip")
-                                                                         : files.first().name),
-                                     filter);
-    if (path.isEmpty())
-        return;
-    // Dentro do .zip os nomes seguem o nome escolhido (o .json da folha cita o .png pelo nome).
-    const QString chosenBase = QFileInfo(displayFileName(path)).completeBaseName();
-    if (zip && !chosenBase.isEmpty() && chosenBase != base)
-        files = renderExportFiles(doc_->sprite(), request.kind, request.options, request.sheet, chosenBase, &error);
-    const QByteArray bytes = zip ? zipExportFiles(files) : files.first().bytes;
-    if (bytes.isEmpty() || !writeFileSafely(path, bytes, &error)) {
-        showError(error.isEmpty() ? tr("Não foi possível gravar \"%1\".").arg(displayFileName(path)) : error);
-        return;
-    }
-    lastExport_->path = path;
-    statusBar()->showMessage(tr("Exportado: %1").arg(displayFileName(path)), kStatusMs);
-}
-
-// Compartilhar (Android): gera o arquivo (vários → .zip) na pasta de cache share/ e entrega ao sistema.
-void MainWindow::onShare()
-{
-    canvas_->finishInteraction();
-    exportMode_ = ExportMode::Share;
-    const std::optional<ExportRequest> request = askExport(initialExportRequest());
-    exportMode_ = ExportMode::Path;
-    if (!request)
-        return;
-    const QString lastPath = lastExport_ ? lastExport_->path : QString();
-    lastExport_ = *request;
-    lastExport_->path = lastPath; // compartilhar não muda a pasta de exportação
-
-    const QString base = documentBaseName();
-    QString error;
-    const QList<ExportFile> files =
-        renderExportFiles(doc_->sprite(), request->kind, request->options, request->sheet, base, &error);
-    if (files.isEmpty()) {
-        showError(error);
-        return;
-    }
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/share");
-    QDir(dir).removeRecursively(); // só o último compartilhado fica no cache
-    const bool zip = files.size() > 1;
-    const QString path = QDir(dir).filePath(zip ? base + QStringLiteral(".zip") : files.first().name);
-    const QByteArray bytes = zip ? zipExportFiles(files) : files.first().bytes;
-    if (!QDir().mkpath(dir) || bytes.isEmpty() || !writeFileSafely(path, bytes, &error)) {
-        showError(error.isEmpty() ? tr("Não foi possível gravar \"%1\".").arg(QFileInfo(path).fileName()) : error);
-        return;
-    }
-    if (!shareFile(path, shareMimeType(path)))
-        showError(tr("Não foi possível abrir o Compartilhar do sistema."));
-}
 
 void MainWindow::onImportPalette()
 {
@@ -1290,14 +1195,8 @@ void MainWindow::rebuildRecentMenu()
 
 void MainWindow::openRecent(const QString& path)
 {
-    // Uma URI content: (Android) pode ter perdido a permissão de leitura: só abrindo de novo pelo seletor.
-    const bool content = isContentUri(path);
-    QFile probe(path);
-    const bool readable = content ? probe.open(QIODevice::ReadOnly) : QFileInfo::exists(path);
-    probe.close();
-    if (!readable) {
-        showError(content ? tr("Não consegui abrir. Abra de novo por Abrir…")
-                          : tr("O arquivo \"%1\" não existe mais.").arg(QFileInfo(path).fileName()));
+    if (!QFileInfo::exists(path)) {
+        showError(tr("O arquivo \"%1\" não existe mais.").arg(QFileInfo(path).fileName()));
         QStringList files = recentFiles();
         files.removeAll(path);
         setRecentFiles(files);
@@ -1449,9 +1348,8 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* ev)
 
 void MainWindow::keyPressEvent(QKeyEvent* ev)
 {
-    // Voltar (modo toque ou Android): fecha o painel aberto; senão fecha a janela, que pergunta sobre
-    // alterações. Sem aceitar a tecla, o Android encerraria o app sem perguntar.
-    if (ev->key() == Qt::Key_Back && (shell_ || options_.android)) {
+    // Voltar (modo toque): fecha o painel aberto; senão fecha a janela, que pergunta sobre alterações.
+    if (ev->key() == Qt::Key_Back && shell_) {
         ev->accept();
         if (!ev->isAutoRepeat() && !(shell_ && shell_->handleBack()))
             close();
@@ -1462,21 +1360,9 @@ void MainWindow::keyPressEvent(QKeyEvent* ev)
 
 void MainWindow::keyReleaseEvent(QKeyEvent* ev)
 {
-    if (ev->key() == Qt::Key_Back && (shell_ || options_.android)) {
+    if (ev->key() == Qt::Key_Back && shell_) {
         ev->accept();
         return;
     }
     QMainWindow::keyReleaseEvent(ev);
-}
-
-void MainWindow::onApplicationStateChanged(Qt::ApplicationState state)
-{
-    if (state == Qt::ApplicationActive) {
-        themes_->setPaused(!isVisible() || isMinimized());
-        return;
-    }
-    // Em segundo plano o sistema pode encerrar o app sem aviso: a cópia de recuperação vai agora.
-    autosaveNow();
-    setPlaying(false);
-    themes_->setPaused(true);
 }

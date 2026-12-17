@@ -60,11 +60,10 @@ QIcon pixelIcon(const char* const* art, bool mirrored, QColor color)
     return icon;
 }
 
-// Rolagem com o dedo nas faixas (só no Android: no desktop o mouse e a roda já rolam).
+// Rolagem com o dedo nas faixas (tela de toque). O mouse não arrasta: ele já rola com a roda e a barra.
 void enableKineticScroll(QScrollArea* area)
 {
-    if (isAndroid())
-        QScroller::grabGesture(area->viewport(), QScroller::LeftMouseButtonGesture);
+    QScroller::grabGesture(area->viewport(), QScroller::TouchGesture);
 }
 
 } // namespace

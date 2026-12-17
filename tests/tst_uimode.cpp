@@ -22,11 +22,11 @@ private slots:
 
     void init() { QSettings().clear(); }
 
-    void defaultIsAutomatic() { QCOMPARE(loadInterfaceMode(), InterfaceMode::Automatic); }
+    void defaultIsClassic() { QCOMPARE(loadInterfaceMode(), InterfaceMode::Classic); }
 
     void saveAndLoadRoundTrip()
     {
-        for (InterfaceMode mode : {InterfaceMode::Touch, InterfaceMode::Classic, InterfaceMode::Automatic}) {
+        for (InterfaceMode mode : {InterfaceMode::Touch, InterfaceMode::Classic}) {
             saveInterfaceMode(mode);
             QCOMPARE(loadInterfaceMode(), mode);
         }
@@ -35,15 +35,10 @@ private slots:
         saveInterfaceMode(InterfaceMode::Classic);
         QCOMPARE(QSettings().value(QStringLiteral("interface/modo")).toString(), QStringLiteral("classica"));
         QSettings().setValue(QStringLiteral("interface/modo"), QStringLiteral("lixo"));
-        QCOMPARE(loadInterfaceMode(), InterfaceMode::Automatic);
-    }
-
-    void resolveTouchTable()
-    {
-        QVERIFY(resolveTouch(InterfaceMode::Automatic, true));
-        QVERIFY(!resolveTouch(InterfaceMode::Automatic, false));
-        QVERIFY(!resolveTouch(InterfaceMode::Classic, true));
-        QVERIFY(resolveTouch(InterfaceMode::Touch, false));
+        QCOMPARE(loadInterfaceMode(), InterfaceMode::Classic);
+        // A antiga "Automática" (era toque só no Android) abre a janela clássica.
+        QSettings().setValue(QStringLiteral("interface/modo"), QStringLiteral("automatica"));
+        QCOMPARE(loadInterfaceMode(), InterfaceMode::Classic);
     }
 
     void penOnlyDefaultsFalse()
@@ -59,7 +54,8 @@ private slots:
         saveInterfaceMode(InterfaceMode::Touch);
         const MainWindowOptions o = MainWindowOptions::fromSettings();
         QVERIFY(o.touch);
-        QCOMPARE(o.android, isAndroid());
+        saveInterfaceMode(InterfaceMode::Classic);
+        QVERIFY(!MainWindowOptions::fromSettings().touch);
     }
 
     void mainWindowKeepsOptions()
@@ -68,19 +64,9 @@ private slots:
         touch.touch = true;
         MainWindow w(nullptr, touch);
         QVERIFY(w.options().touch);
-        QVERIFY(!w.options().android);
         QVERIFY(touchUi());
         QCOMPARE(w.themes()->effectsLevel(), EffectsLevel::Full);
         setTouchUi(false);
-    }
-
-    void androidStartsWithReducedEffects()
-    {
-        MainWindowOptions android;
-        android.android = true;
-        MainWindow w(nullptr, android);
-        QCOMPARE(w.themes()->effectsLevel(), EffectsLevel::Reduced);
-        QVERIFY(!touchUi());
     }
 
     void touchUiIsGlobal()

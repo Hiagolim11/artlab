@@ -18,7 +18,7 @@ class ThemeManager : public QObject
     Q_OBJECT
 public:
     // Registra as fontes, carrega os temas e aplica o tema salvo (Cripta se não existir mais).
-    // defaultLevel: nível dos efeitos sem preferência salva (o Android começa em Reduzidos).
+    // defaultLevel: nível dos efeitos sem preferência salva.
     explicit ThemeManager(QObject* parent = nullptr, const QString& userDir = defaultUserDir(),
                           EffectsLevel defaultLevel = EffectsLevel::Full);
     ~ThemeManager() override;

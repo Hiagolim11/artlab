@@ -21,15 +21,7 @@ bool gTouchUi = false;
 
 QString modeKey(InterfaceMode mode)
 {
-    switch (mode) {
-    case InterfaceMode::Classic:
-        return QStringLiteral("classica");
-    case InterfaceMode::Touch:
-        return QStringLiteral("toque");
-    case InterfaceMode::Automatic:
-        break;
-    }
-    return QStringLiteral("automatica");
+    return mode == InterfaceMode::Touch ? QStringLiteral("toque") : QStringLiteral("classica");
 }
 
 } // namespace
@@ -37,10 +29,7 @@ QString modeKey(InterfaceMode mode)
 InterfaceMode loadInterfaceMode()
 {
     const QString key = QSettings().value(kModeKey).toString();
-    for (InterfaceMode mode : {InterfaceMode::Classic, InterfaceMode::Touch})
-        if (key == modeKey(mode))
-            return mode;
-    return InterfaceMode::Automatic;
+    return key == modeKey(InterfaceMode::Touch) ? InterfaceMode::Touch : InterfaceMode::Classic;
 }
 
 void saveInterfaceMode(InterfaceMode mode)
@@ -58,28 +47,6 @@ void savePenOnly(bool on)
     QSettings().setValue(kPenOnlyKey, on);
 }
 
-bool isAndroid()
-{
-#ifdef Q_OS_ANDROID
-    return true;
-#else
-    return false;
-#endif
-}
-
-bool resolveTouch(InterfaceMode mode, bool android)
-{
-    switch (mode) {
-    case InterfaceMode::Classic:
-        return false;
-    case InterfaceMode::Touch:
-        return true;
-    case InterfaceMode::Automatic:
-        break;
-    }
-    return android;
-}
-
 bool touchUi()
 {
     return gTouchUi;
@@ -93,8 +60,7 @@ void setTouchUi(bool on)
 MainWindowOptions MainWindowOptions::fromSettings()
 {
     MainWindowOptions o;
-    o.android = isAndroid();
-    o.touch = resolveTouch(loadInterfaceMode(), o.android);
+    o.touch = loadInterfaceMode() == InterfaceMode::Touch;
     return o;
 }
 

@@ -8,7 +8,6 @@
 #include "Export.h"
 #include "Sprite.h"
 
-#include <miniz.h>
 
 class TstExport : public QObject
 {
@@ -254,71 +253,6 @@ private slots:
         QVERIFY(!exportPngSequence(*s, png, opts(), &error));
         QVERIFY(!error.isEmpty());
         QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("nao-existe"))));
-    }
-    void renderSheetGivesPngAndJson()
-    {
-        QString error;
-        const QList<ExportFile> files = renderExportFiles(*s, ExportKind::Spritesheet, opts(2), sheet(SheetLayout::Row),
-                                                          QStringLiteral("herói"), &error);
-        QVERIFY2(error.isEmpty(), qPrintable(error));
-        QCOMPARE(files.size(), 2);
-        QCOMPARE(files.at(0).name, QStringLiteral("herói.png"));
-        QCOMPARE(files.at(1).name, QStringLiteral("herói.json"));
-        QVERIFY(files.at(1).bytes.contains(QStringLiteral("\"herói.png\"").toUtf8()));
-        const QImage image = QImage::fromData(files.at(0).bytes, "png");
-        QCOMPARE(image.size(), exportResultSize(*s, ExportKind::Spritesheet, opts(2), sheet(SheetLayout::Row)));
-    }
-
-    void renderGifGivesOneFile()
-    {
-        QString error;
-        const QList<ExportFile> files = renderExportFiles(*s, ExportKind::Gif, opts(), SheetOptions{},
-                                                          QStringLiteral("anim"), &error);
-        QCOMPARE(files.size(), 1);
-        QCOMPARE(files.at(0).name, QStringLiteral("anim.gif"));
-        QVERIFY(files.at(0).bytes.startsWith("GIF89a"));
-    }
-
-    void renderSequenceNames()
-    {
-        QString error;
-        const QList<ExportFile> files = renderExportFiles(*s, ExportKind::PngSequence, opts(), SheetOptions{},
-                                                          QStringLiteral("base"), &error);
-        QCOMPARE(files.size(), 3);
-        QCOMPARE(files.at(0).name, QStringLiteral("base_000.png"));
-        QCOMPARE(files.at(1).name, QStringLiteral("base_001.png"));
-        QCOMPARE(files.at(2).name, QStringLiteral("base_002.png"));
-        QCOMPARE(QImage::fromData(files.at(2).bytes, "png").pixel(0, 0), blue);
-    }
-
-    void renderTooLargeFails()
-    {
-        auto big = Sprite::create(1024, 1024);
-        QVERIFY(big);
-        QString error;
-        const QList<ExportFile> files = renderExportFiles(*big, ExportKind::Spritesheet, opts(10),
-                                                          sheet(SheetLayout::Row), QStringLiteral("grande"), &error);
-        QVERIFY(files.isEmpty());
-        QVERIFY(error.contains(QStringLiteral("grande demais")));
-    }
-
-    void zipHoldsAllFiles()
-    {
-        const QList<ExportFile> files = {{QStringLiteral("herói.png"), QByteArray("png-bytes")},
-                                         {QStringLiteral("herói.json"), QByteArray("{}")}};
-        const QByteArray zipBytes = zipExportFiles(files);
-        QVERIFY(!zipBytes.isEmpty());
-        mz_zip_archive zip{};
-        QVERIFY(mz_zip_reader_init_mem(&zip, zipBytes.constData(), size_t(zipBytes.size()), 0));
-        QCOMPARE(int(mz_zip_reader_get_num_files(&zip)), 2);
-        for (const ExportFile& file : files) {
-            size_t size = 0;
-            void* data = mz_zip_reader_extract_file_to_heap(&zip, file.name.toUtf8().constData(), &size, 0);
-            QVERIFY2(data, qPrintable(file.name));
-            QCOMPARE(QByteArray(static_cast<const char*>(data), qsizetype(size)), file.bytes);
-            mz_free(data);
-        }
-        mz_zip_reader_end(&zip);
     }
 };
 

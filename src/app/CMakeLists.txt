@@ -1,7 +1,3 @@
-if(ANDROID)
-    # Caminhos do Android nas propriedades do alvo: a regra nova do Qt (pede JSON válido).
-    qt_policy(SET QTP0002 NEW)
-endif()
 qt_add_executable(artlab main.cpp)
 target_link_libraries(artlab PRIVATE artlab_ui)
 set_target_properties(artlab PROPERTIES WIN32_EXECUTABLE ON)
@@ -22,20 +18,6 @@ set_target_properties(artlab PROPERTIES
     MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.hiagolim11.artlab"
     MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}")
-
-if(ANDROID)
-    # APK: o projeto Android (manifesto, ícones, Gradle) está em packaging/android.
-    include("${CMAKE_SOURCE_DIR}/packaging/android/version_code.cmake")
-    artlab_android_version_code("${PROJECT_VERSION}" ARTLAB_ANDROID_VERSION_CODE)
-    set_target_properties(artlab PROPERTIES
-        QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_SOURCE_DIR}/packaging/android"
-        QT_ANDROID_PACKAGE_NAME "io.github.hiagolim11.artlab"
-        QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
-        QT_ANDROID_VERSION_CODE "${ARTLAB_ANDROID_VERSION_CODE}"
-        QT_ANDROID_MIN_SDK_VERSION 28
-        QT_ANDROID_TARGET_SDK_VERSION 34)
-    return()
-endif()
 
 # ---- Instalação (base do zip, do instalador e do AppImage) ----
 install(TARGETS artlab

@@ -70,19 +70,5 @@ bool exportPngSequence(const Sprite& sprite, const QString& basePath, const Expo
 // GIF animado com as durações dos quadros, loop infinito e transparência.
 bool exportGif(const Sprite& sprite, const QString& path, const ExportOptions& options, QString* error);
 
-// Exportação em memória (para juntar num .zip ou compartilhar): os arquivos com os nomes que teriam
-// numa pasta. Spritesheet → <base>.png e <base>.json (o JSON aponta para <base>.png); Gif → <base>.gif;
-// PngSequence → <base>_000.png… Grande demais (exportSizeError): lista vazia e a mensagem em error.
-struct ExportFile
-{
-    QString name;
-    QByteArray bytes;
-};
-QList<ExportFile> renderExportFiles(const Sprite& sprite, ExportKind kind, const ExportOptions& options,
-                                    const SheetOptions& sheet, const QString& baseName, QString* error);
-// Um .zip com os arquivos na raiz (nomes em UTF-8); vazio se não deu para montar.
-QByteArray zipExportFiles(const QList<ExportFile>& files);
-
-// Uso interno das exportações (e do GIF): grava bytes com segurança (writeFileBytes; URI content:
-// do Android grava direto).
+// Uso interno das exportações (e do GIF): grava bytes com segurança (writeFileBytes).
 bool writeFileSafely(const QString& path, const QByteArray& bytes, QString* error);

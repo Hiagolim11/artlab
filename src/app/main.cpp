@@ -37,7 +37,6 @@ int main(int argc, char* argv[])
 
     if (options.smokeTest) {
         // Teste de fumaça dos pacotes: só prova que o programa abre com o que foi empacotado.
-        // A linha "artlab-smoke: ok" é o que a fumaça do emulador Android procura no logcat.
         QTimer::singleShot(1000, &app, [&window] {
             const bool ok = window.isVisible();
             if (ok)
