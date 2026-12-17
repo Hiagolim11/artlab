@@ -4,6 +4,7 @@
 #include "CanvasOps.h"
 #include "ExportDialog.h"
 #include "Import.h"
+#include "Outline.h"
 #include "Recovery.h"
 #include "TagDialog.h"
 #include "UiMode.h"
@@ -91,6 +92,8 @@ public:
     std::function<std::optional<QSize>(QSize current)> askSpriteSize;
     // Quadro › Nova tag… e clique numa tag da timeline (nullopt = cancelou).
     std::function<std::optional<TagDialogResult>(const FrameTag& initial, bool editing)> askTag;
+    // Imagem › Contorno… (recebe a cor principal; nullopt = cancelou).
+    std::function<std::optional<OutlineOptions>(QRgb color)> askOutline;
     // Yes = restaurar, Discard = descartar, outro = perguntar de novo da próxima vez.
     std::function<QMessageBox::StandardButton(const RecoveryEntry& entry)> askRestore;
     // Projeto acima do limite de pixels ao abrir: true = abrir mesmo assim.
@@ -136,6 +139,7 @@ private:
     void deselect();
     void flip(Qt::Orientation orientation);
     void rotate(bool clockwise);
+    void onOutline();
     void onCanvasSize();
     void onSpriteSize();
     void newTag();          // nos quadros selecionados da timeline
