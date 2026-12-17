@@ -24,6 +24,8 @@ add_library(artlab_ui STATIC
     TouchColorDialog.cpp
     DialogPresentation.cpp
     LicensesDialog.cpp
+    CanvasSizeDialog.cpp
+    SpriteSizeDialog.cpp
 )
 target_include_directories(artlab_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(artlab_ui PUBLIC artlab_core Qt6::Widgets)
