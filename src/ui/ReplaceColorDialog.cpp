@@ -25,7 +25,8 @@ ReplaceColorDialog::ReplaceColorDialog(QRgb from, QRgb to, QWidget* parent)
 
     tolerance_ = new QSpinBox(this);
     tolerance_->setObjectName(QStringLiteral("replaceTolerance"));
-    tolerance_->setRange(0, 255);
+    tolerance_->setRange(0, 100);
+    tolerance_->setSuffix(QStringLiteral("%"));
     tolerance_->setToolTip(tr("0 troca só a cor exata; mais alto pega também as cores parecidas"));
 
     scope_ = new QComboBox(this);

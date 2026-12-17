@@ -23,23 +23,30 @@ class TstColorReplace : public QObject
 private slots:
     void exactMatchOnly()
     {
-        QVERIFY(colorMatches(R, R, 0));
-        QVERIFY(!colorMatches(qRgba(254, 0, 0, 255), R, 0));
+        QImage img(2, 1, QImage::Format_ARGB32);
+        img.setPixel(0, 0, R);
+        img.setPixel(1, 0, qRgba(254, 0, 0, 255));
+        QCOMPARE(replaceColorIn(img, img.rect(), R, B, 0), 1);
+        QCOMPARE(img.pixel(1, 0), qRgba(254, 0, 0, 255));
     }
 
-    void toleranceUsesLargestChannelDifference()
+    void toleranceIsPercentLikeTheBucket()
     {
-        const QRgb p = qRgba(250, 5, 0, 255);
-        QVERIFY(colorMatches(p, R, 5));
-        QVERIFY(!colorMatches(p, R, 4));
-        QVERIFY(!colorMatches(qRgba(255, 0, 0, 250), R, 4));
+        // 2% → diferença de canal até round(2 × 255 / 100) = 5; 1% → 3.
+        QImage img(1, 1, QImage::Format_ARGB32);
+        img.setPixel(0, 0, qRgba(250, 5, 0, 255));
+        QCOMPARE(replaceColorIn(img, img.rect(), R, B, 1), 0);
+        QCOMPARE(replaceColorIn(img, img.rect(), R, B, 2), 1);
     }
 
     void transparentMatchesAnyAlphaZero()
     {
-        QVERIFY(colorMatches(qRgba(9, 9, 9, 0), qRgba(0, 0, 0, 0), 0));
-        QVERIFY(colorMatches(qRgba(9, 9, 9, 0), qRgba(50, 0, 0, 0), 0));
-        QVERIFY(!colorMatches(R, qRgba(0, 0, 0, 0), 0));
+        QImage img(2, 1, QImage::Format_ARGB32);
+        img.setPixel(0, 0, qRgba(9, 9, 9, 0));
+        img.setPixel(1, 0, R);
+        QCOMPARE(replaceColorIn(img, img.rect(), qRgba(50, 0, 0, 0), B, 0), 1);
+        QCOMPARE(img.pixel(0, 0), B);
+        QCOMPARE(img.pixel(1, 0), R);
     }
 
     void replaceCountsAndLimitsToArea()

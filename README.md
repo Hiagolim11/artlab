@@ -37,7 +37,7 @@ o OpenSSL do sistema (já vem nas distros comuns).
 
 **Imagem › Trocar cor…** (Shift+R) troca uma cor por outra: só na cel atual, em todos os quadros da
 camada ou no sprite todo, e só dentro da seleção se houver uma. A **Tolerância** pega também as cores
-parecidas (0 = só a cor exata). Camadas ocultas ou travadas ficam como estão.
+parecidas (em %, como no Balde; 0 = só a cor exata). Camadas ocultas ou travadas ficam como estão.
 
 ## Compilar
 
