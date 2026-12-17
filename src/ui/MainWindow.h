@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 
+class LospecFetcher;
 class CanvasView;
 class ColorSwatches;
 class Document;
@@ -60,6 +61,7 @@ public:
     LayersPanel* layersPanel() const { return layersPanel_; }
     ToolOptionsPanel* toolOptionsPanel() const { return toolOptionsPanel_; }
     TimelinePanel* timelinePanel() const { return timelinePanel_; }
+    LospecFetcher* lospecFetcher() const { return lospec_; }
     PreviewPanel* previewPanel() const { return previewPanel_; }
     // Tema e efeitos (Ver › Tema, Ver › Efeitos, Editar › Preferências…).
     ThemeManager* themes() const { return themes_; }
@@ -92,6 +94,8 @@ public:
     std::function<std::optional<QSize>(QSize current)> askSpriteSize;
     // Quadro › Nova tag… e clique numa tag da timeline (nullopt = cancelou).
     std::function<std::optional<TagDialogResult>(const FrameTag& initial, bool editing)> askTag;
+    // Arquivo › Importar paleta do Lospec…: o nome da paleta ("" = cancelou).
+    std::function<QString()> askLospecSlug;
     // Imagem › Contorno… (recebe a cor principal; nullopt = cancelou).
     std::function<std::optional<OutlineOptions>(QRgb color)> askOutline;
     // Yes = restaurar, Discard = descartar, outro = perguntar de novo da próxima vez.
@@ -166,6 +170,7 @@ private:
     void onExport();
     ExportRequest initialExportRequest() const;
     void onImportPalette();
+    void onImportLospec();
     void onExportPalette();
     void addRecentFile(const QString& path);
     void setRecentFiles(const QStringList& files);
@@ -190,6 +195,7 @@ private:
     LayersPanel* layersPanel_ = nullptr;
     ToolOptionsPanel* toolOptionsPanel_ = nullptr;
     TimelinePanel* timelinePanel_ = nullptr;
+    LospecFetcher* lospec_ = nullptr;
     PreviewPanel* previewPanel_ = nullptr;
     AnimationPlayer player_;
     QAction* playAction_ = nullptr;

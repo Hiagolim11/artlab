@@ -23,6 +23,8 @@
 #include "RegionOps.h"
 #include "CanvasSizeDialog.h"
 #include "SliceDialog.h"
+#include "LospecDialog.h"
+#include "LospecFetcher.h"
 #include "OutlineDialog.h"
 #include "SpriteSizeDialog.h"
 #include "Sprite.h"
@@ -166,6 +168,24 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
             return std::nullopt;
         return dialog.size();
     };
+    askLospecSlug = [this] {
+        LospecDialog dialog(this);
+        return execDialog(dialog) == QDialog::Accepted ? dialog.slug() : QString();
+    };
+    lospec_ = new LospecFetcher(this);
+    connect(lospec_, &LospecFetcher::finished, this, [this](const LospecPalette& palette) {
+        canvas_->finishInteraction();
+        setPaletteColors(*doc_, palette.colors, tr("Importar paleta do Lospec"));
+        const QString name = palette.name.isEmpty() ? lospec_->slug() : palette.name;
+        const qsizetype n = palette.colors.size();
+        statusBar()->showMessage(n == 1 ? tr("Paleta \"%1\" importada (1 cor)").arg(name)
+                                        : tr("Paleta \"%1\" importada (%2 cores)").arg(name).arg(n),
+                                 kStatusMs);
+    });
+    connect(lospec_, &LospecFetcher::failed, this, [this](const QString& message) {
+        statusBar()->clearMessage();
+        showError(message);
+    });
     askOutline = [this](QRgb color) -> std::optional<OutlineOptions> {
         OutlineDialog dialog(color, this);
         if (execDialog(dialog) != QDialog::Accepted)
@@ -303,6 +323,8 @@ void MainWindow::createActions()
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
     file->addSeparator();
     file->addAction(tr("Importar paleta…"), this, &MainWindow::onImportPalette);
+    a = file->addAction(tr("Importar paleta do Lospec…"), this, &MainWindow::onImportLospec);
+    a->setObjectName(QStringLiteral("lospec-palette"));
     file->addAction(tr("Exportar paleta…"), this, &MainWindow::onExportPalette);
     file->addSeparator();
     a = file->addAction(tr("Sair"), this, &QWidget::close);
@@ -727,6 +749,10 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
     if (recovery_)
         recovery_->clear(); // a cópia era do documento que sai
     ++changeSerial_;
+    if (lospec_ && lospec_->isBusy()) { // a paleta pedida era para o documento que sai
+        lospec_->abort();
+        statusBar()->clearMessage();
+    }
     std::unique_ptr<Document> old = std::move(doc_);
     releaseDocument(old.get()); // o que sai não mexe mais no título nem na recuperação
     doc_ = std::move(doc);
@@ -1242,6 +1268,15 @@ void MainWindow::onImportPalette()
     }
     canvas_->finishInteraction();
     setPaletteColors(*doc_, colors, tr("Importar paleta"));
+}
+
+void MainWindow::onImportLospec()
+{
+    const QString slug = askLospecSlug();
+    if (slug.isEmpty())
+        return;
+    statusBar()->showMessage(tr("Baixando a paleta \"%1\" do Lospec…").arg(slug));
+    lospec_->fetch(slug);
 }
 
 void MainWindow::onExportPalette()

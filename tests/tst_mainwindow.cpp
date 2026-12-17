@@ -36,6 +36,7 @@
 #include "Import.h"
 #include "LayerOps.h"
 #include "LayersPanel.h"
+#include "LospecFetcher.h"
 #include "MainWindow.h"
 #include "NewSprite.h"
 #include "PaletteFiles.h"
@@ -56,6 +57,7 @@
 #include "ToolOptionsPanel.h"
 #include "TouchShell.h"
 #include "UiMode.h"
+#include "TestHttpServer.h"
 
 namespace {
 void paint(Document& doc, QPoint from, QPoint to, QRgb color = qRgba(255, 0, 0, 255))
@@ -787,7 +789,8 @@ private slots:
         for (QAction* a : w.menuBar()->actions().first()->menu()->actions())
             file << (a->isSeparator() ? QStringLiteral("—") : a->text());
         QCOMPARE(file, (QStringList{"Novo…", "Abrir…", "Abrir recente", "Salvar", "Salvar como…", "—", "Importar",
-                                    "Exportar…", "—", "Importar paleta…", "Exportar paleta…", "—", "Sair"}));
+                                    "Exportar…", "—", "Importar paleta…", "Importar paleta do Lospec…",
+                                    "Exportar paleta…", "—", "Sair"}));
         QStringList importItems;
         for (QAction* a : findAction(&w, QStringLiteral("Importar"))->menu()->actions())
             importItems << a->text();
@@ -2041,6 +2044,70 @@ private slots:
         w.askOutline = [](QRgb) { return std::optional<OutlineOptions>(); };
         a->trigger();
         QCOMPARE(w.document()->undoStack().count(), steps);
+    }
+
+    void lospecImportReplacesPalette()
+    {
+        TestHttpServer server;
+        QVERIFY(server.listen());
+        server.body = "{\"name\":\"PICO-8\",\"colors\":[\"000000\",\"1D2B53\"]}";
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        w.lospecFetcher()->setBaseUrl(server.base());
+        w.askLospecSlug = [] { return QStringLiteral("pico-8"); };
+        auto* a = w.findChild<QAction*>(QStringLiteral("lospec-palette"));
+        QVERIFY(a);
+        QCOMPARE(a->text(), QStringLiteral("Importar paleta do Lospec…"));
+        bool inFile = false;
+        for (QAction* m : w.menuBar()->actions())
+            if (m->text() == QStringLiteral("Arquivo") && m->menu()->actions().contains(a))
+                inFile = true;
+        QVERIFY(inFile);
+        a->trigger();
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("Baixando")));
+        QTRY_COMPARE_WITH_TIMEOUT(w.document()->sprite().palette().colors(),
+                                  (QList<QRgb>{0xff000000u, 0xff1d2b53u}), 5000);
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Importar paleta do Lospec"));
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Paleta \"PICO-8\" importada (2 cores)"));
+        QVERIFY(errors.isEmpty());
+        QCOMPARE(server.paths, QStringList{QStringLiteral("/p/pico-8.json")});
+    }
+
+    void lospecErrorShown()
+    {
+        TestHttpServer server;
+        QVERIFY(server.listen());
+        server.status = 404;
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        const QList<QRgb> before = w.document()->sprite().palette().colors();
+        w.lospecFetcher()->setBaseUrl(server.base());
+        w.askLospecSlug = [] { return QStringLiteral("nada"); };
+        w.findChild<QAction*>(QStringLiteral("lospec-palette"))->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(errors.size(), 1, 5000);
+        QCOMPARE(errors.first(), QStringLiteral("Não achei a paleta \"nada\" no Lospec."));
+        QCOMPARE(w.document()->sprite().palette().colors(), before);
+        // Cancelar o diálogo não pede nada.
+        w.askLospecSlug = [] { return QString(); };
+        w.findChild<QAction*>(QStringLiteral("lospec-palette"))->trigger();
+        QVERIFY(!w.lospecFetcher()->isBusy());
+    }
+
+    void lospecCancelledByNewDocument()
+    {
+        TestHttpServer server;
+        QVERIFY(server.listen());
+        server.respond = false;
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        w.lospecFetcher()->setBaseUrl(server.base());
+        w.askLospecSlug = [] { return QStringLiteral("pico-8"); };
+        w.findChild<QAction*>(QStringLiteral("lospec-palette"))->trigger();
+        QVERIFY(w.lospecFetcher()->isBusy());
+        QVERIFY(w.newSprite(NewSpriteOptions{}));
+        QVERIFY(!w.lospecFetcher()->isBusy());
+        QTest::qWait(200);
+        QVERIFY(errors.isEmpty());
     }
 
     void statusBarShowsSizeZoomAndPosition()
