@@ -144,6 +144,7 @@ private:
     void deleteSelection();
     void selectAll();
     void deselect();
+    void invertSelection();
     void flip(Qt::Orientation orientation);
     void rotate(bool clockwise);
     void onOutline();

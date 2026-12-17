@@ -3,6 +3,7 @@
 #include <QImage>
 #include <QPoint>
 #include <QRect>
+#include <QRegion>
 
 #include <memory>
 
@@ -14,8 +15,8 @@ class Document;
 class FloatingSelection
 {
 public:
-    // Levanta a seleção (ou a cel inteira, sem seleção). nullptr se a camada não pode ser editada
-    // ou a cel é nula.
+    // Levanta a seleção (ou a cel inteira, sem seleção): só os pixels do formato saem do lugar, e a
+    // seleção acompanha o conteúdo. nullptr se a camada não pode ser editada ou a cel é nula.
     static std::unique_ptr<FloatingSelection> lift(Document& doc, int layer, int frame);
     // Cola `image` com o canto em topLeft. nullptr se a camada não pode ser editada ou a imagem é nula.
     static std::unique_ptr<FloatingSelection> paste(Document& doc, int layer, int frame, const QImage& image,
@@ -49,5 +50,6 @@ private:
     QImage content_;
     QRect source_;    // de onde o conteúdo foi levantado (vazio ao colar)
     QPoint pos_;
-    QRect selectionBefore_;
+    QRegion selectionBefore_;
+    QRegion shape_; // formato do conteúdo, com o canto do conteúdo em (0,0)
 };

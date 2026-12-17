@@ -235,6 +235,58 @@ def move_icon():
 
 ICONS["move"] = move_icon()
 
+def outlined_icon(cells):
+    """cells: {(x, y): papel}. O contorno "o" sai sozinho nas casas vazias encostadas (4 lados)."""
+    rows = [["."] * 16 for _ in range(16)]
+    for (x, y), ch in cells.items():
+        rows[y][x] = ch
+    for y in range(16):
+        for x in range(16):
+            if rows[y][x] == "." and any((x + dx, y + dy) in cells
+                                         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                rows[y][x] = "o"
+    return rows
+
+
+def wand_icon():
+    """Varinha na diagonal com ponta de metal e uma estrela brilhando."""
+    cells = {}
+    for t in range(7):
+        y = 13 - t
+        tip = t >= 5
+        cells[(2 + t, y)] = "M" if tip else "W"
+        cells[(3 + t, y)] = "m" if tip else "w"
+    rows = outlined_icon(cells)
+    star = {(12, 3): "l", (12, 2): "a", (12, 4): "a", (11, 3): "a", (13, 3): "a",
+            (12, 1): "A", (12, 5): "A", (10, 3): "A", (14, 3): "A", (8, 2): "l", (14, 7): "l"}
+    for (x, y), ch in star.items():
+        rows[y][x] = ch
+    return ["".join(r) for r in rows]
+
+
+def lasso_icon():
+    """Laço de corda: argola em cima e a ponta descendo até o nó."""
+    cells = {}
+    cx, cy, rx, ry = 8.5, 5.5, 5.6, 3.6
+    for y in range(16):
+        for x in range(16):
+            d = ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2
+            if 0.52 <= d <= 1.0:
+                cells[(x, y)] = "w" if y + 0.5 < cy else "W"
+    for (x, y) in ((5, 9), (4, 10), (4, 11), (3, 12), (3, 13)):
+        cells[(x, y)] = "w"
+    cells[(2, 14)] = "a"
+    cells[(3, 14)] = "A"
+    rows = outlined_icon(cells)
+    for (x, y) in ((7, 2), (8, 2)):
+        if rows[y][x] == "w":
+            rows[y][x] = "l"
+    return ["".join(r) for r in rows]
+
+
+ICONS["wand"] = wand_icon()
+ICONS["lasso"] = lasso_icon()
+
 SKULL = [
     "..oooooo..",
     ".obbbbbbo.",
@@ -248,7 +300,8 @@ SKULL = [
     "..........",
 ]
 
-TOOL_KEYS = ["pencil", "eraser", "bucket", "line", "rectangle", "ellipse", "select", "move", "eyedropper"]
+TOOL_KEYS = ["pencil", "eraser", "bucket", "line", "rectangle", "ellipse", "select", "move", "eyedropper",
+             "wand", "lasso"]
 
 # ---------------------------------------------------------------------------
 

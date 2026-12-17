@@ -73,6 +73,28 @@ class TstCanvasView : public QObject
         view->setDocument(doc.get());
     }
     QRgb screen(QPoint pixel) const { return view->grab().toImage().pixel(at(pixel)); }
+    // Arrasto passando por vários pixels, com teclas apertadas desde o clique.
+    void dragPath(const QVector<QPoint>& pixels, Qt::KeyboardModifiers mods = {})
+    {
+        QTest::mousePress(view.get(), Qt::LeftButton, mods, at(pixels.front()));
+        for (qsizetype i = 1; i < pixels.size(); ++i)
+            QTest::mouseMove(view.get(), at(pixels[i]));
+        QTest::mouseRelease(view.get(), Qt::LeftButton, mods, at(pixels.back()));
+    }
+    void block(QPoint topLeft, QRgb c)
+    {
+        for (int dy = 0; dy < 2; ++dy)
+            for (int dx = 0; dx < 2; ++dx)
+                setPixel(topLeft.x() + dx, topLeft.y() + dy, c);
+    }
+    static bool differsNear(const QImage& a, const QImage& b, QPoint p)
+    {
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx)
+                if (a.pixel(p + QPoint(dx, dy)) != b.pixel(p + QPoint(dx, dy)))
+                    return true;
+        return false;
+    }
     QRect spriteOnScreen() const
     {
         return view->view().pixelRectToWidget(QRect(0, 0, 16, 16)).toAlignedRect();
@@ -509,7 +531,7 @@ private slots:
     {
         view->setTool(Tool::Select);
         drag(Qt::LeftButton, {2, 2}, {5, 4});
-        QCOMPARE(doc->selection(), QRect(2, 2, 4, 3));
+        QCOMPARE(doc->selection(), QRegion(2, 2, 4, 3));
         QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({10, 10}));
         QVERIFY(doc->selection().isEmpty());
         QCOMPARE(doc->undoStack().count(), 0);
@@ -524,7 +546,7 @@ private slots:
         QVERIFY(view->hasFloating());
         QCOMPARE(px(4, 2), primary);
         QCOMPARE(px(2, 2), 0u);
-        QCOMPARE(doc->selection(), QRect(4, 2, 1, 1));
+        QCOMPARE(doc->selection(), QRegion(4, 2, 1, 1));
     }
 
     void moveSelectionThenEnterCommits()
@@ -923,11 +945,11 @@ private slots:
         doc->setSelection(QRect(1, 1, 2, 2));
         QTest::mousePress(view.get(), Qt::LeftButton, {}, at({6, 6}));
         QTest::mouseMove(view.get(), at({9, 9}));
-        QCOMPARE(doc->selection(), QRect(6, 6, 4, 4));
+        QCOMPARE(doc->selection(), QRegion(6, 6, 4, 4));
         view->cancelInteraction();
-        QCOMPARE(doc->selection(), QRect(1, 1, 2, 2));
+        QCOMPARE(doc->selection(), QRegion(1, 1, 2, 2));
         QTest::mouseRelease(view.get(), Qt::LeftButton, {}, at({9, 9}));
-        QCOMPARE(doc->selection(), QRect(1, 1, 2, 2));
+        QCOMPARE(doc->selection(), QRegion(1, 1, 2, 2));
 
         view->setTool(Tool::Pencil);
         doc->setSelection(QRect());
@@ -1059,6 +1081,75 @@ private slots:
         drag(Qt::LeftButton, {0, 5}, {3, 5});
         for (int x = 0; x <= 3; ++x)
             QCOMPARE(px(x, 5), primary);
+    }
+    void wandClickSelectsColor()
+    {
+        block({1, 1}, primary);
+        view->setTool(Tool::MagicWand);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({1, 1}));
+        QCOMPARE(doc->selection(), QRegion(1, 1, 2, 2));
+        QCOMPARE(doc->undoStack().count(), 0);
+    }
+
+    void wandShiftAddsAltSubtracts()
+    {
+        block({1, 1}, primary);
+        block({6, 6}, primary);
+        view->setTool(Tool::MagicWand);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({1, 1}));
+        QTest::mouseClick(view.get(), Qt::LeftButton, Qt::ShiftModifier, at({6, 6}));
+        QCOMPARE(doc->selection(), QRegion(1, 1, 2, 2) + QRegion(6, 6, 2, 2));
+        QTest::mouseClick(view.get(), Qt::LeftButton, Qt::AltModifier, at({1, 1}));
+        QCOMPARE(doc->selection(), QRegion(6, 6, 2, 2));
+    }
+
+    void lassoDragSelectsInside()
+    {
+        view->setTool(Tool::Lasso);
+        QTest::mousePress(view.get(), Qt::LeftButton, {}, at({1, 1}));
+        for (const QPoint& p : {QPoint(8, 1), QPoint(8, 8), QPoint(1, 8)})
+            QTest::mouseMove(view.get(), at(p));
+        QVERIFY(view->lassoPreview().size() >= 2);
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, at({1, 8}));
+        QVERIFY(view->lassoPreview().isEmpty());
+        QVERIFY(doc->selection().contains(QPoint(4, 4)));
+        QVERIFY(doc->selection().contains(QPoint(1, 1)));
+        QVERIFY(!doc->selection().contains(QPoint(9, 9)));
+        QCOMPARE(doc->undoStack().count(), 0);
+    }
+
+    void lassoClickDeselects()
+    {
+        doc->setSelection(QRect(0, 0, 4, 4));
+        view->setTool(Tool::Lasso);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({10, 10}));
+        QVERIFY(doc->selection().isEmpty());
+    }
+
+    void rectSelectShiftAddsAltSubtracts()
+    {
+        setPixel(1, 1, secondary);
+        QSignalSpy picked(view.get(), &CanvasView::colorPicked);
+        view->setTool(Tool::Select);
+        dragPath({{1, 1}, {4, 4}});
+        dragPath({{3, 3}, {6, 6}}, Qt::ShiftModifier); // começa dentro da seleção: soma, não levanta
+        QVERIFY(!view->hasFloating());
+        QCOMPARE(doc->selection(), QRegion(1, 1, 4, 4) + QRegion(3, 3, 4, 4));
+        dragPath({{1, 1}, {2, 2}}, Qt::AltModifier);
+        QCOMPARE(doc->selection(), QRegion(1, 1, 4, 4).united(QRegion(3, 3, 4, 4)).subtracted(QRegion(1, 1, 2, 2)));
+        QCOMPARE(picked.count(), 0); // Alt na seleção não é conta-gotas
+    }
+
+    void selectionOutlineFollowsShape()
+    {
+        const QImage plain = view->grab().toImage();
+        // L: barra x 2–3, y 2–7, e pé x 4–7, y 6–7.
+        doc->setSelection(QRegion(2, 2, 2, 6) + QRegion(4, 6, 4, 2));
+        const QImage marked = view->grab().toImage();
+        const QRectF inner = view->view().pixelRectToWidget(QRect(5, 6, 1, 1)); // quina de dentro do L
+        const QRectF corner = view->view().pixelRectToWidget(QRect(7, 2, 1, 1)); // canto que ficou de fora
+        QVERIFY(differsNear(plain, marked, QPoint(int(inner.center().x()), int(inner.top()))));
+        QVERIFY(!differsNear(plain, marked, QPoint(int(corner.center().x()), int(corner.top()))));
     }
 };
 

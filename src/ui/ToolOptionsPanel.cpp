@@ -47,11 +47,13 @@ ToolOptionsPanel::ToolOptionsPanel(QWidget* parent)
     contiguousCheck_ = new QCheckBox(tr("Contíguo"), this);
     contiguousCheck_->setObjectName(QStringLiteral("contiguousCheck"));
     contiguousCheck_->setChecked(true);
+    contiguousCheck_->setToolTip(tr("Balde e varinha mágica: só a área encostada no pixel clicado"));
 
     toleranceSpin_ = new QSpinBox(this);
     toleranceSpin_->setObjectName(QStringLiteral("toleranceSpin"));
     toleranceSpin_->setRange(0, 100);
     toleranceSpin_->setSuffix(QStringLiteral("%"));
+    toleranceSpin_->setToolTip(tr("Balde e varinha mágica: quanto a cor pode variar e ainda contar"));
 
     symmetryHCheck_ = new QCheckBox(tr("Espelhar ↔"), this);
     symmetryHCheck_->setObjectName(QStringLiteral("symmetryHCheck"));

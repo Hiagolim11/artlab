@@ -35,7 +35,7 @@ bool colorsMatch(QRgb a, QRgb b, int tolerancePercent)
     return matchWithin(a, b, threshold(tolerancePercent));
 }
 
-QRect floodFill(QImage& image, QPoint seed, QRgb color, int tolerancePercent, bool contiguous)
+std::vector<uint8_t> fillMask(const QImage& image, QPoint seed, int tolerancePercent, bool contiguous)
 {
     if (!image.rect().contains(seed))
         return {};
@@ -44,62 +44,74 @@ QRect floodFill(QImage& image, QPoint seed, QRgb color, int tolerancePercent, bo
     const int h = image.height();
     const int limit = threshold(tolerancePercent);
     const QRgb target = image.pixel(seed);
-    auto row = [&image](int y) { return reinterpret_cast<QRgb*>(image.scanLine(y)); };
-
-    int minX = w, minY = h, maxX = -1, maxY = -1;
-    auto paint = [&](QRgb* line, int x, int y) {
-        if (line[x] == color)
-            return;
-        line[x] = color;
-        minX = std::min(minX, x);
-        maxX = std::max(maxX, x);
-        minY = std::min(minY, y);
-        maxY = std::max(maxY, y);
-    };
+    auto row = [&image](int y) { return reinterpret_cast<const QRgb*>(image.constScanLine(y)); };
+    std::vector<uint8_t> mask(size_t(w) * size_t(h), 0);
 
     if (!contiguous) {
         for (int y = 0; y < h; ++y) {
-            QRgb* line = row(y);
+            const QRgb* line = row(y);
             for (int x = 0; x < w; ++x)
-                if (matchWithin(line[x], target, limit))
-                    paint(line, x, y);
+                mask[size_t(y) * w + x] = matchWithin(line[x], target, limit) ? 1 : 0;
         }
-    } else {
-        // Preenchimento por linhas com pilha explícita; `visited` evita voltar a pixels já
-        // pintados quando a cor nova também combina com a de referência.
-        std::vector<uint8_t> visited(size_t(w) * size_t(h), 0);
-        auto open = [&](int x, int y, const QRgb* line) {
-            return !visited[size_t(y) * w + x] && matchWithin(line[x], target, limit);
-        };
-        std::vector<QPoint> stack{seed};
-        while (!stack.empty()) {
-            const QPoint p = stack.back();
-            stack.pop_back();
-            QRgb* line = row(p.y());
-            if (!open(p.x(), p.y(), line))
+        return mask;
+    }
+    // Por linhas, com pilha explícita (sem recursão).
+    auto open = [&](int x, int y, const QRgb* line) {
+        return !mask[size_t(y) * w + x] && matchWithin(line[x], target, limit);
+    };
+    std::vector<QPoint> stack{seed};
+    while (!stack.empty()) {
+        const QPoint p = stack.back();
+        stack.pop_back();
+        const QRgb* line = row(p.y());
+        if (!open(p.x(), p.y(), line))
+            continue;
+        int left = p.x();
+        while (left > 0 && open(left - 1, p.y(), line))
+            --left;
+        int right = p.x();
+        while (right < w - 1 && open(right + 1, p.y(), line))
+            ++right;
+        for (int x = left; x <= right; ++x)
+            mask[size_t(p.y()) * w + x] = 1;
+        for (int ny : {p.y() - 1, p.y() + 1}) {
+            if (ny < 0 || ny >= h)
                 continue;
-            int left = p.x();
-            while (left > 0 && open(left - 1, p.y(), line))
-                --left;
-            int right = p.x();
-            while (right < w - 1 && open(right + 1, p.y(), line))
-                ++right;
+            const QRgb* next = row(ny);
+            bool inRun = false;
             for (int x = left; x <= right; ++x) {
-                visited[size_t(p.y()) * w + x] = 1;
-                paint(line, x, p.y());
+                const bool o = open(x, ny, next);
+                if (o && !inRun)
+                    stack.push_back({x, ny});
+                inRun = o;
             }
-            for (int ny : {p.y() - 1, p.y() + 1}) {
-                if (ny < 0 || ny >= h)
-                    continue;
-                const QRgb* next = row(ny);
-                bool inRun = false;
-                for (int x = left; x <= right; ++x) {
-                    const bool o = open(x, ny, next);
-                    if (o && !inRun)
-                        stack.push_back({x, ny});
-                    inRun = o;
-                }
-            }
+        }
+    }
+    return mask;
+}
+
+QRect floodFill(QImage& image, QPoint seed, QRgb color, int tolerancePercent, bool contiguous)
+{
+    const std::vector<uint8_t> mask = fillMask(image, seed, tolerancePercent, contiguous);
+    if (mask.empty())
+        return {};
+    const int w = image.width();
+    int minX = w, minY = image.height(), maxX = -1, maxY = -1;
+    for (int y = 0; y < image.height(); ++y) {
+        const uint8_t* m = mask.data() + size_t(y) * w;
+        QRgb* line = nullptr;
+        for (int x = 0; x < w; ++x) {
+            if (!m[x])
+                continue;
+            if (!line)
+                line = reinterpret_cast<QRgb*>(image.scanLine(y)); // só destaca a imagem se for pintar
+            if (line[x] == color)
+                continue;
+            line[x] = color;
+            minX = std::min(minX, x);
+            maxX = std::max(maxX, x);
+            minY = std::min(minY, y);
+            maxY = std::max(maxY, y);
         }
     }
     if (maxX < 0)

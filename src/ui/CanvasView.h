@@ -12,6 +12,8 @@
 #include <QRgb>
 #include <QWidget>
 
+#include "SelectionShapes.h"
+
 #include <memory>
 
 class Document;
@@ -20,7 +22,8 @@ class FloatingSelection;
 class ShapeSession;
 class StrokeSession;
 
-enum class Tool { Pencil, Eraser, Bucket, Line, Rectangle, Ellipse, Select, Move, Eyedropper };
+// A ordem escolhe o ícone em toolIconKeys(): novas ferramentas entram no fim.
+enum class Tool { Pencil, Eraser, Bucket, Line, Rectangle, Ellipse, Select, Move, Eyedropper, MagicWand, Lasso };
 
 // Área de desenho: mostra o quadro atual ampliado sem suavização, com o onion skin por baixo,
 // e recebe as ferramentas (mouse, mesa digitalizadora ou toque), zoom pela roda e arrasto da vista.
@@ -60,6 +63,8 @@ public:
     bool isTiled() const { return tiled_; }
 
     bool hasFloating() const { return floating_ != nullptr; }
+    // Pontos do laço sendo arrastado (vazio fora do arrasto).
+    QVector<QPoint> lassoPreview() const { return lassoPoints_; }
     void commitFloating();
     void cancelFloating();
     // Confirma traço, forma ou conteúdo solto em andamento.
@@ -122,7 +127,7 @@ private:
     // O que o botão pressionado está fazendo.
     // PendingFill: balde pelo toque, que só preenche quando o dedo sai (o primeiro dedo de uma pinça
     // não pode deixar um preenchimento).
-    enum class Drag { None, Stroke, Shape, Pick, SelectRect, PendingLift, PendingFill, MoveFloating, Ignore };
+    enum class Drag { None, Stroke, Shape, Pick, SelectRect, Lasso, PendingLift, PendingFill, MoveFloating, Ignore };
 
     bool touchEvent(QTouchEvent* ev);
     void applyGestures(const QList<GestureAction>& actions);
@@ -185,8 +190,13 @@ private:
     QPoint dragStart_;   // pixel onde o botão desceu
     QPoint dragLast_;    // último pixel do arrasto
     QPoint floatStart_;  // posição do conteúdo solto no início do arrasto
-    QRect selectionBefore_;
+    QRegion selectionBefore_;
     bool selectionMoved_ = false;
+    SelectionMode selectMode_ = SelectionMode::Replace; // Shift soma, Alt tira (na hora do clique)
+    QVector<QPoint> lassoPoints_;
+    // Contorno tracejado da seleção, refeito só quando a seleção muda.
+    QRegion outlineFor_;
+    RegionOutline outline_;
     bool shapeConstrain_ = false;
     std::unique_ptr<StrokeSession> stroke_;
     std::unique_ptr<ShapeSession> shape_;

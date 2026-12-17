@@ -6,6 +6,7 @@
 #include "Document.h"
 #include "PaintCommand.h"
 #include "RegionOps.h"
+#include "SelectionShapes.h"
 #include "Sprite.h"
 
 FloatingSelection::FloatingSelection(Document& doc, int layer, int frame)
@@ -22,15 +23,19 @@ std::unique_ptr<FloatingSelection> FloatingSelection::lift(Document& doc, int la
     if (!sprite.isEditable(layer, frame) || sprite.cel(layer, frame).isNull())
         return nullptr;
     std::unique_ptr<FloatingSelection> f(new FloatingSelection(doc, layer, frame));
-    const QRect area = doc.selection().isEmpty() ? QRect(QPoint(0, 0), sprite.size()) : doc.selection();
+    const QRegion region = doc.selection().isEmpty() ? QRegion(QRect(QPoint(0, 0), sprite.size())) : doc.selection();
+    const QRect area = region.boundingRect();
     f->original_ = sprite.cel(layer, frame);
-    f->content_ = f->original_.copy(area);
+    f->content_ = maskedCopy(f->original_, region);
     f->base_ = f->original_;
-    QImage hole(area.size(), QImage::Format_ARGB32);
-    hole.fill(0);
-    copyPixels(f->base_, hole, area.topLeft());
+    for (const QRect& r : region) {
+        QImage hole(r.size(), QImage::Format_ARGB32);
+        hole.fill(0);
+        copyPixels(f->base_, hole, r.topLeft());
+    }
     f->source_ = area;
     f->pos_ = area.topLeft();
+    f->shape_ = region.translated(-area.topLeft());
     f->trackSelection_ = !doc.selection().isEmpty();
     f->render(area);
     return f;
@@ -54,6 +59,7 @@ std::unique_ptr<FloatingSelection> FloatingSelection::paste(Document& doc, int l
     f->base_ = f->original_;
     f->content_ = image.convertToFormat(QImage::Format_ARGB32);
     f->pos_ = topLeft;
+    f->shape_ = QRegion(f->content_.rect());
     f->trackSelection_ = true;
     f->render(QRect());
     return f;
@@ -79,7 +85,7 @@ void FloatingSelection::render(const QRect& previous)
         p.drawImage(pos_, content_);
     }
     if (trackSelection_)
-        doc_.setSelection(rect());
+        doc_.setSelection(shape_.translated(pos_)); // recortada ao sprite; a original fica em shape_
     const QRect changed = old | now;
     if (!changed.isEmpty())
         doc_.notifyPixelsChanged(layer_, frame_, changed);
@@ -101,7 +107,7 @@ bool FloatingSelection::commit()
     done_ = true;
     const QRect bounds(QPoint(0, 0), doc_.sprite().size());
     const QImage after = doc_.sprite().cel(layer_, frame_);
-    const QRect selectionAfter = doc_.selection();
+    const QRegion selectionAfter = doc_.selection();
     // A cel volta ao original e o comando, ao ser empilhado, reaplica o resultado.
     copyPixels(doc_.sprite().ensureCel(layer_, frame_), original_, QPoint(0, 0));
     doc_.setSelection(selectionBefore_);
