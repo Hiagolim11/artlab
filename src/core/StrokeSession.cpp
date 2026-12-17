@@ -53,7 +53,7 @@ void StrokeSession::addPoint(QPoint pixel)
         if (pixelPerfect_) {
             if (const std::optional<QPoint> corner = filter_.add(p); corner && !before_.isNull()) {
                 // Desfaz o canto em "L": o pixel (e as cópias espelhadas) volta ao que era antes do traço.
-                for (const QPoint& q : brushPixels({*corner}, options_.brush, options_.symmetry, sprite.size())) {
+                for (const QPoint& q : brushPixels({*corner}, options_.brush, options_.symmetry, sprite.size(), options_.wrap)) {
                     QImage& img = celForWriting();
                     const QRgb original = before_.pixel(q);
                     if (img.pixel(q) != original) {
@@ -63,7 +63,7 @@ void StrokeSession::addPoint(QPoint pixel)
                 }
             }
         }
-        for (const QPoint& q : brushPixels({p}, options_.brush, options_.symmetry, sprite.size())) {
+        for (const QPoint& q : brushPixels({p}, options_.brush, options_.symmetry, sprite.size(), options_.wrap)) {
             QImage& img = celForWriting();
             if (img.pixel(q) == color_)
                 continue;

@@ -113,6 +113,39 @@ private slots:
         QCOMPARE(img.pixel(14, 1), qRgba(0, 0, 255, 255));
         QCOMPARE(img.pixel(13, 1), qRgba(0, 0, 255, 255));
     }
+
+    void wrapPixelFolds()
+    {
+        QCOMPARE(wrapPixel({-1, 8}, {8, 8}), QPoint(7, 0));
+        QCOMPARE(wrapPixel({17, -9}, {8, 8}), QPoint(1, 7));
+        QCOMPARE(wrapPixel({3, 4}, {8, 8}), QPoint(3, 4));
+    }
+
+    void brushPixelsWrapsAtCorner()
+    {
+        BrushOptions b;
+        b.size = 3;
+        const QList<QPoint> clipped = brushPixels({{0, 0}}, b, {}, {8, 8});
+        QCOMPARE(clipped.size(), 4);
+        const QList<QPoint> wrapped = brushPixels({{0, 0}}, b, {}, {8, 8}, true);
+        const QSet<QPoint> set(wrapped.cbegin(), wrapped.cend());
+        QCOMPARE(set.size(), 9);
+        for (const QPoint& p : {QPoint(7, 7), QPoint(7, 0), QPoint(0, 7), QPoint(1, 1)})
+            QVERIFY(set.contains(p));
+        for (const QPoint& p : set)
+            QVERIFY(QRect(0, 0, 8, 8).contains(p));
+    }
+
+    void bigBrushWrapsInsideSmallSprite()
+    {
+        BrushOptions b;
+        b.size = 32;
+        const QList<QPoint> wrapped = brushPixels({{3, 3}}, b, {}, {8, 8}, true);
+        const QSet<QPoint> set(wrapped.cbegin(), wrapped.cend());
+        QCOMPARE(set.size(), 64);
+        for (const QPoint& p : set)
+            QVERIFY(QRect(0, 0, 8, 8).contains(p));
+    }
 };
 
 QTEST_MAIN(TstBrush)

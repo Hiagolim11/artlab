@@ -780,7 +780,7 @@ private slots:
         for (QAction* a : findAction(&w, QStringLiteral("Ver"))->menu()->actions())
             if (!a->isSeparator())
                 view << a->text();
-        QCOMPARE(view, (QStringList{"Ajustar à janela", "100%", "Grade de pixel", "Grade personalizada", "Painéis",
+        QCOMPARE(view, (QStringList{"Ajustar à janela", "100%", "Grade de pixel", "Grade personalizada", "Modo ladrilho", "Painéis",
                                     "Tema", "Efeitos"}));
         QStringList file;
         for (QAction* a : w.menuBar()->actions().first()->menu()->actions())
@@ -1988,6 +1988,26 @@ private slots:
         QCOMPARE(int(w.document()->sprite().tags().size()), 1);
         QCOMPARE(w.document()->sprite().tags()[0].name, QStringLiteral("idle"));
         QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Apagar tag"));
+    }
+
+    void tileModeActionTogglesCanvas()
+    {
+        MainWindow w;
+        auto* a = w.findChild<QAction*>(QStringLiteral("tile-mode"));
+        QVERIFY(a);
+        QCOMPARE(a->text(), QStringLiteral("Modo ladrilho"));
+        QVERIFY(a->isCheckable());
+        QVERIFY(!a->isChecked());
+        QVERIFY(!w.canvas()->isTiled());
+        bool inView = false;
+        for (QAction* m : w.menuBar()->actions())
+            if (m->text() == QStringLiteral("Ver") && m->menu()->actions().contains(a))
+                inView = true;
+        QVERIFY(inView);
+        a->trigger();
+        QVERIFY(w.canvas()->isTiled());
+        a->trigger();
+        QVERIFY(!w.canvas()->isTiled());
     }
 
     void statusBarShowsSizeZoomAndPosition()

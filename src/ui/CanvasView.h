@@ -54,6 +54,10 @@ public:
     // Grade personalizada: 0 = desligada; senão, o tamanho da célula em pixels do sprite.
     void setCustomGrid(int cell);
     int customGrid() const { return customGrid_; }
+    // Modo ladrilho: o quadro repetido 3×3 em volta do sprite; traços e formas atravessam as bordas,
+    // e balde e conta-gotas num vizinho agem no pixel correspondente.
+    void setTiled(bool on);
+    bool isTiled() const { return tiled_; }
 
     bool hasFloating() const { return floating_ != nullptr; }
     void commitFloating();
@@ -142,6 +146,9 @@ private:
     void updateCursor();
     QSize spriteSize() const;
     QRect hoverWidgetRect() const;
+    QRectF drawingRect() const;         // na tela: o sprite, ou os 3×3 no modo ladrilho
+    QPoint toolPixel(QPoint p) const;   // dobrado para dentro do sprite no modo ladrilho
+    void updatePixels(const QRect& r);  // repinta a área (e as cópias dos vizinhos no modo ladrilho)
     bool showsBrushFootprint() const;
     const QImage& composite();
     // Silhuetas do onion skin do quadro atual (refeitas só quando algo muda).
@@ -158,6 +165,7 @@ private:
     int layer_ = 0;
     int frame_ = 0;
     bool gridVisible_ = true;
+    bool tiled_ = false;
     int customGrid_ = 0;
     bool fitPending_ = false;
     // Vista do último "ajustar" (ao abrir ou pelo menu). Enquanto a vista for essa, mudar o tamanho

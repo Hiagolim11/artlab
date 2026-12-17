@@ -375,7 +375,7 @@ void CanvasView::onPixelsChanged(int /*layer*/, int frame, const QRect& rect)
     // Recompõe só a área alterada; o composto inteiro só quando ainda não existe.
     if (!compositeDirty_ && !composite_.isNull())
         compositeRegion(composite_, doc_->sprite(), frame_, rect);
-    update(view_.pixelRectToWidget(rect).toAlignedRect().adjusted(-1, -1, 1, 1));
+    updatePixels(rect);
 }
 
 void CanvasView::clampIndices()
@@ -413,6 +413,42 @@ bool CanvasView::showsBrushFootprint() const
     return tool_ == Tool::Pencil || tool_ == Tool::Eraser;
 }
 
+void CanvasView::setTiled(bool on)
+{
+    if (tiled_ == on)
+        return;
+    tiled_ = on;
+    update();
+}
+
+QRectF CanvasView::drawingRect() const
+{
+    if (!doc_)
+        return QRectF();
+    const QSize s = spriteSize();
+    const QRect area = tiled_ ? QRect(-s.width(), -s.height(), 3 * s.width(), 3 * s.height()) : QRect(QPoint(0, 0), s);
+    return view_.pixelRectToWidget(area);
+}
+
+QPoint CanvasView::toolPixel(QPoint p) const
+{
+    return tiled_ && doc_ ? wrapPixel(p, spriteSize()) : p;
+}
+
+void CanvasView::updatePixels(const QRect& r)
+{
+    if (!tiled_) {
+        update(view_.pixelRectToWidget(r).toAlignedRect().adjusted(-1, -1, 1, 1));
+        return;
+    }
+    const QSize s = spriteSize();
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx)
+            update(view_.pixelRectToWidget(r.translated(dx * s.width(), dy * s.height()))
+                       .toAlignedRect()
+                       .adjusted(-1, -1, 1, 1));
+}
+
 QRect CanvasView::hoverWidgetRect() const
 {
     const int n = showsBrushFootprint() ? options_.brush.size : 1;
@@ -439,7 +475,7 @@ void CanvasView::advanceEffects(double seconds)
         return;
     QRegion outside(rect());
     if (doc_)
-        outside -= view_.pixelRectToWidget(QRect(QPoint(0, 0), spriteSize())).toAlignedRect();
+        outside -= drawingRect().toAlignedRect();
     if (!outside.isEmpty())
         update(outside);
 }
@@ -450,10 +486,28 @@ void CanvasView::paintEvent(QPaintEvent* ev)
     const QRegion region = ev->region();
     const QSize sprite = spriteSize();
     const QRectF spriteRect = doc_ ? view_.pixelRectToWidget(QRect(QPoint(0, 0), sprite)) : QRectF();
-    // Fundo e efeitos só fora do sprite; o recorte do sistema limita à região pedida.
-    backdrop_.paint(p, rect(), spriteRect, effectsTime_);
+    // Fundo e efeitos só fora do sprite (dos 3×3 no modo ladrilho); o recorte do sistema limita à região pedida.
+    backdrop_.paint(p, rect(), drawingRect(), effectsTime_);
     if (!doc_)
         return;
+
+    if (tiled_) {
+        // Vizinhos: só xadrez e o quadro composto, sem onion skin, grade nem eixos.
+        p.setRenderHint(QPainter::SmoothPixmapTransform, false);
+        p.setBrushOrigin(0, 0);
+        const QRectF source(QPointF(0, 0), QSizeF(sprite));
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (dx == 0 && dy == 0)
+                    continue;
+                const QRectF tile = spriteRect.translated(dx * spriteRect.width(), dy * spriteRect.height());
+                if (!region.intersects(tile.toAlignedRect()))
+                    continue;
+                p.fillRect(tile, checkerBrush());
+                p.drawImage(tile, composite(), source);
+            }
+        }
+    }
 
     // Um tick dos efeitos não toca o sprite: nada de recompor a imagem.
     const QRectF visible = region.intersects(spriteRect.toAlignedRect())
@@ -560,7 +614,9 @@ void CanvasView::showEvent(QShowEvent* ev)
 void CanvasView::updateHover(QPointF pos)
 {
     const QPoint pixel = view_.widgetToPixel(pos);
-    const bool inside = doc_ && QRect(QPoint(0, 0), spriteSize()).contains(pixel);
+    const QSize s = spriteSize();
+    const QRect area = tiled_ ? QRect(-s.width(), -s.height(), 3 * s.width(), 3 * s.height()) : QRect(QPoint(0, 0), s);
+    const bool inside = doc_ && area.contains(pixel);
     if (hasHover_ && pixel == hoverPixel_ && inside == hoverInside_)
         return;
     if (hasHover_)
@@ -569,7 +625,7 @@ void CanvasView::updateHover(QPointF pos)
     hoverPixel_ = pixel;
     hoverInside_ = inside;
     update(hoverWidgetRect());
-    emit hoverPixelChanged(pixel, inside);
+    emit hoverPixelChanged(inside ? toolPixel(pixel) : pixel, inside);
 }
 
 void CanvasView::clearHover()
@@ -595,7 +651,7 @@ void CanvasView::updateCursor()
 
 void CanvasView::pick(QPoint pixel, bool primary)
 {
-    if (const auto c = colorAt(doc_->sprite(), frame_, pixel))
+    if (const auto c = colorAt(doc_->sprite(), frame_, toolPixel(pixel)))
         emit colorPicked(*c, primary);
 }
 
@@ -646,7 +702,7 @@ void CanvasView::pressAt(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifi
         commitFloating();
         const auto mode = tool == Tool::Eraser ? StrokeSession::Mode::Erase : StrokeSession::Mode::Paint;
         auto stroke = std::make_unique<StrokeSession>(*doc_, layer_, frame_, color, mode,
-                                                      StrokeOptions{options_.brush, options_.symmetry});
+                                                      StrokeOptions{options_.brush, options_.symmetry, tiled_});
         if (!stroke->isActive())
             return;
         stroke_ = std::move(stroke);
@@ -660,7 +716,7 @@ void CanvasView::pressAt(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifi
             return;
         }
         commitFloating();
-        fillAt(*doc_, layer_, frame_, pixel, color, options_.fillTolerance, options_.fillContiguous);
+        fillAt(*doc_, layer_, frame_, toolPixel(pixel), color, options_.fillTolerance, options_.fillContiguous);
         drag_ = Drag::Ignore;
         return;
     case Tool::Line:
@@ -670,7 +726,7 @@ void CanvasView::pressAt(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifi
         ShapeOptions so;
         so.kind = tool == Tool::Line ? ShapeKind::Line : tool == Tool::Rectangle ? ShapeKind::Rectangle : ShapeKind::Ellipse;
         so.filled = options_.shapeFilled;
-        so.stroke = StrokeOptions{options_.brush, options_.symmetry};
+        so.stroke = StrokeOptions{options_.brush, options_.symmetry, tiled_};
         auto shape = std::make_unique<ShapeSession>(*doc_, layer_, frame_, color, so);
         if (!shape->isActive())
             return;
@@ -782,7 +838,7 @@ void CanvasView::releaseButton(Qt::MouseButton button, QPointF pos, Qt::Keyboard
         break;
     case Drag::PendingFill:
         commitFloating();
-        fillAt(*doc_, layer_, frame_, dragStart_, button == Qt::LeftButton ? primary_ : secondary_,
+        fillAt(*doc_, layer_, frame_, toolPixel(dragStart_), button == Qt::LeftButton ? primary_ : secondary_,
                options_.fillTolerance, options_.fillContiguous);
         break;
     default:
