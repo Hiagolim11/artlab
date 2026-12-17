@@ -663,7 +663,7 @@ private slots:
         MainWindow w;
         QList<qint64> keys;
         for (const char* name : {"Lápis", "Borracha", "Balde", "Linha", "Retângulo", "Elipse", "Seleção", "Mover",
-                                 "Conta-gotas"}) {
+                                 "Conta-gotas", "Varinha mágica", "Laço"}) {
             QAction* a = findAction(&w, QString::fromUtf8(name));
             QVERIFY2(a && !a->icon().isNull(), name);
             keys << a->icon().cacheKey();
@@ -791,6 +791,11 @@ private slots:
         QCOMPARE(file, (QStringList{"Novo…", "Abrir…", "Abrir recente", "Salvar", "Salvar como…", "—", "Importar",
                                     "Exportar…", "—", "Importar paleta…", "Importar paleta do Lospec…",
                                     "Exportar paleta…", "—", "Sair"}));
+        QStringList edit;
+        for (QAction* a : findAction(&w, QStringLiteral("Editar"))->menu()->actions())
+            edit << (a->isSeparator() ? QStringLiteral("—") : a->text());
+        QCOMPARE(edit, (QStringList{"Desfazer", "Refazer", "—", "Recortar", "Copiar", "Colar", "Apagar", "—",
+                                    "Selecionar tudo", "Desmarcar", "Inverter seleção", "—", "Preferências…"}));
         QStringList importItems;
         for (QAction* a : findAction(&w, QStringLiteral("Importar"))->menu()->actions())
             importItems << a->text();
@@ -975,6 +980,9 @@ private slots:
         QCOMPARE(shortcuts("Retângulo"), KS{QKeySequence(Qt::Key_U)});
         QCOMPARE(shortcuts("Elipse"), KS{QKeySequence(Qt::SHIFT | Qt::Key_U)});
         QCOMPARE(shortcuts("Seleção"), KS{QKeySequence(Qt::Key_M)});
+        QCOMPARE(shortcuts("Varinha mágica"), KS{QKeySequence(Qt::Key_W)});
+        QCOMPARE(shortcuts("Laço"), KS{QKeySequence(Qt::Key_Q)});
+        QCOMPARE(shortcuts("Inverter seleção"), KS{QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I)});
         QCOMPARE(shortcuts("Mover"), KS{QKeySequence(Qt::Key_V)});
         QCOMPARE(shortcuts("Conta-gotas"), KS{QKeySequence(Qt::Key_I)});
         QCOMPARE(shortcuts("Recortar"), KS{QKeySequence(Qt::CTRL | Qt::Key_X)});
@@ -1545,6 +1553,45 @@ private slots:
         second.offerRecovery();
         QCOMPARE(calls, 0);
         QCOMPARE(recoveryFiles().size(), 2);
+    }
+
+    void selectionToolsFollowSelectInToolbar()
+    {
+        MainWindow w;
+        QVERIFY(showActive(w));
+        auto* tools = w.findChild<QToolBar*>(QStringLiteral("toolsToolBar"));
+        QStringList names;
+        for (QAction* a : tools->actions())
+            if (!a->isSeparator() && !a->text().isEmpty())
+                names << a->text();
+        const qsizetype at = names.indexOf(QStringLiteral("Seleção"));
+        QVERIFY(at >= 0);
+        QCOMPARE(names.mid(at, 4), (QStringList{"Seleção", "Varinha mágica", "Laço", "Mover"}));
+        QCOMPARE(findAction(&w, QStringLiteral("Seleção"))->toolTip(),
+                 QStringLiteral("Seleção retangular (M) — Shift soma, Alt tira"));
+        QTest::keyClick(&w, Qt::Key_W);
+        QCOMPARE(w.canvas()->tool(), Tool::MagicWand);
+        QTest::keyClick(&w, Qt::Key_Q);
+        QCOMPARE(w.canvas()->tool(), Tool::Lasso);
+        QVERIFY(findAction(&w, QStringLiteral("Laço"))->isChecked());
+    }
+
+    void invertSelection()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        QAction* invert = w.findChild<QAction*>(QStringLiteral("invert-selection"));
+        QVERIFY(invert);
+        const QSize size = w.document()->sprite().size();
+        w.document()->setSelection(QRect(0, 0, 4, 4));
+        invert->trigger();
+        QVERIFY(!w.document()->selection().contains(QPoint(0, 0)));
+        QVERIFY(w.document()->selection().contains(QPoint(10, 10)));
+        w.document()->setSelection(QRegion());
+        invert->trigger();
+        QCOMPARE(w.document()->selection(), QRegion(QRect(QPoint(0, 0), size)));
+        invert->trigger();
+        QVERIFY(w.document()->selection().isEmpty());
     }
 
     void toolActionsDriveCanvasAndFollowIt()

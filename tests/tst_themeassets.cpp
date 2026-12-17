@@ -58,7 +58,7 @@ private slots:
             row(QStringLiteral("button.png"), QSize(24, 24));
             row(QStringLiteral("skull.png"), QSize(20, 20));
             for (const char* key : {"pencil", "eraser", "bucket", "line", "rectangle", "ellipse", "select", "move",
-                                    "eyedropper"}) {
+                                    "eyedropper", "wand", "lasso"}) {
                 row(QStringLiteral("icons/%1.png").arg(QLatin1String(key)), QSize(32, 32));
                 row(QStringLiteral("icons/%1@2x.png").arg(QLatin1String(key)), QSize(64, 64));
             }

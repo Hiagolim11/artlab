@@ -356,6 +356,9 @@ void MainWindow::createActions()
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_A));
     a = edit->addAction(tr("Desmarcar"), this, &MainWindow::deselect);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
+    a = edit->addAction(tr("Inverter seleção"), this, &MainWindow::invertSelection);
+    a->setObjectName(QStringLiteral("invert-selection"));
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
     edit->addSeparator();
     a = edit->addAction(tr("Preferências…"), this, &MainWindow::onPreferences);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Comma));
@@ -471,7 +474,9 @@ void MainWindow::createToolBar()
         {Tool::Line, tr("Linha"), QKeySequence(Qt::Key_L), tr("Linha (L) — Shift trava o ângulo")},
         {Tool::Rectangle, tr("Retângulo"), QKeySequence(Qt::Key_U), tr("Retângulo (U) — Shift = quadrado")},
         {Tool::Ellipse, tr("Elipse"), QKeySequence(Qt::SHIFT | Qt::Key_U), tr("Elipse (Shift+U) — Shift = círculo")},
-        {Tool::Select, tr("Seleção"), QKeySequence(Qt::Key_M), tr("Seleção retangular (M)")},
+        {Tool::Select, tr("Seleção"), QKeySequence(Qt::Key_M), tr("Seleção retangular (M) — Shift soma, Alt tira")},
+        {Tool::MagicWand, tr("Varinha mágica"), QKeySequence(Qt::Key_W), tr("Varinha mágica (W) — Shift soma, Alt tira")},
+        {Tool::Lasso, tr("Laço"), QKeySequence(Qt::Key_Q), tr("Laço (Q) — Shift soma, Alt tira")},
         {Tool::Move, tr("Mover"), QKeySequence(Qt::Key_V), tr("Mover (V) — Enter confirma, Esc cancela")},
         {Tool::Eyedropper, tr("Conta-gotas"), QKeySequence(Qt::Key_I), tr("Conta-gotas (I) — ou Alt nas ferramentas de desenho")},
     };
@@ -925,6 +930,14 @@ void MainWindow::deselect()
 {
     canvas_->finishInteraction();
     doc_->setSelection(QRect());
+}
+
+void MainWindow::invertSelection()
+{
+    canvas_->finishInteraction();
+    const QRect all(QPoint(0, 0), doc_->sprite().size());
+    const QRegion current = doc_->selection();
+    doc_->setSelection(current.isEmpty() ? QRegion(all) : QRegion(all).subtracted(current));
 }
 
 void MainWindow::flip(Qt::Orientation orientation)

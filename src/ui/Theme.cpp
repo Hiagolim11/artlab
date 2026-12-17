@@ -97,7 +97,8 @@ const QStringList& toolIconKeys()
 {
     static const QStringList keys{QStringLiteral("pencil"),    QStringLiteral("eraser"),  QStringLiteral("bucket"),
                                   QStringLiteral("line"),      QStringLiteral("rectangle"), QStringLiteral("ellipse"),
-                                  QStringLiteral("select"),    QStringLiteral("move"),    QStringLiteral("eyedropper")};
+                                  QStringLiteral("select"),    QStringLiteral("move"),    QStringLiteral("eyedropper"),
+                                  QStringLiteral("wand"),      QStringLiteral("lasso")};
     return keys;
 }
 

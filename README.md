@@ -33,6 +33,14 @@ e a pinça amplia.
 (`pico-8`, `sweetie-16`). Precisa de internet e só o nome da paleta é enviado. No Linux, o download usa
 o OpenSSL do sistema (já vem nas distros comuns).
 
+### Seleção
+
+Além da **Seleção** retangular (M), a **Varinha mágica** (W) seleciona com um clique a área da cor
+clicada (usa **Contíguo** e **Tolerância**, como o Balde) e o **Laço** (Q) seleciona o que você
+contornar à mão. Com **Shift** a seleção nova soma à atual; com **Alt**, tira. **Editar › Inverter
+seleção** (Ctrl+Shift+I) troca o que está dentro pelo que está fora. Copiar, recortar, apagar, mover,
+espelhar, girar, contorno e trocar cor respeitam o formato da seleção.
+
 ### Trocar cor
 
 **Imagem › Trocar cor…** (Shift+R) troca uma cor por outra: só na cel atual, em todos os quadros da
