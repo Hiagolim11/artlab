@@ -107,7 +107,7 @@ PalettePanel::PalettePanel(QWidget* parent)
     : QWidget(parent)
 {
     if (touchUi())
-        cell_ = kTouchTarget;
+        cell_ = kTouchPaletteCell;
     askColor = [this](QRgb c) { return pickColor(c, this, tr("Editar cor")); };
 
     grid_ = new PaletteGrid(this);
@@ -126,21 +126,22 @@ PalettePanel::PalettePanel(QWidget* parent)
     connect(addButton_, &QPushButton::clicked, this, &PalettePanel::addColor);
     connect(removeButton_, &QPushButton::clicked, this, &PalettePanel::removeColor);
 
-    auto* buttons = new QHBoxLayout;
-    buttons->addWidget(addButton_);
-    buttons->addWidget(removeButton_);
+    buttonsLayout_ = new QBoxLayout(QBoxLayout::LeftToRight);
+    buttonsLayout_->addWidget(addButton_);
+    buttonsLayout_->addWidget(removeButton_);
     layout_ = new QBoxLayout(QBoxLayout::TopToBottom, this);
     layout_->setContentsMargins(4, 4, 4, 4);
     layout_->addWidget(scroll, 1);
-    layout_->addLayout(buttons);
+    layout_->addLayout(buttonsLayout_);
+    layout_->setAlignment(buttonsLayout_, Qt::AlignCenter); // + e − juntos, mesmo numa área alta
     if (touchUi()) {
-        // "+" e "−" quadrados; numa faixa baixa ficam ao lado das cores.
+        // A faixa da TouchShell já tem margem; "+" e "−" curtos (ver resizeEvent).
+        layout_->setContentsMargins(0, 0, 0, 0);
         addButton_->setText(QStringLiteral("+"));
         removeButton_->setText(QStringLiteral("−"));
-        for (QPushButton* b : {addButton_, removeButton_}) {
+        for (QPushButton* b : {addButton_, removeButton_})
             b->setAccessibleName(b->toolTip());
-            b->setFixedSize(kTouchTarget, kTouchTarget);
-        }
+        arrangeTouchButtons(false);
     }
 
     refresh();
@@ -151,9 +152,21 @@ void PalettePanel::resizeEvent(QResizeEvent* ev)
     QWidget::resizeEvent(ev);
     if (!touchUi())
         return;
-    // Faixa baixa (celular em pé): botões ao lado; coluna ou área alta: botões embaixo.
-    const bool low = height() < 2 * kTouchTarget + 3 * kTouchSpacing;
-    layout_->setDirection(low ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    // Mais largo que alto (faixa do celular em pé): botões empilhados ao lado das cores; coluna estreita:
+    // botões embaixo. Pela proporção, não por uma altura mínima: a área rolável dá ao painel a altura
+    // mínima do arranjo atual, e "alto demais" prendia os botões embaixo, fora da faixa.
+    arrangeTouchButtons(width() > height());
+}
+
+void PalettePanel::arrangeTouchButtons(bool beside)
+{
+    layout_->setDirection(beside ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    buttonsLayout_->setDirection(beside ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    buttonsLayout_->setSpacing(beside ? 0 : kTouchSpacing);
+    // Ao lado: duas alturas de célula (as duas linhas da faixa); embaixo: alvos de toque inteiros.
+    const QSize size = beside ? QSize(kTouchTarget - kTouchSpacing, kTouchPaletteCell) : QSize(kTouchTarget, kTouchTarget);
+    for (QPushButton* b : {addButton_, removeButton_})
+        b->setFixedSize(size);
 }
 
 void PalettePanel::setDocument(Document* doc)

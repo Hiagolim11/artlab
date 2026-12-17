@@ -113,7 +113,10 @@ void enlargeForTouch(QWidget* root)
 QString touchStyleSheet()
 {
     // min-height é a altura do conteúdo: 36 + a borda de 6 px do botão dos temas, em cima e embaixo = 48.
-    return QStringLiteral("\nQPushButton { min-height: %1px; }\nQMenu::item { min-height: %2px; }\n")
+    // + e − da paleta: a altura vem do painel (uma célula ao lado das cores, ou 48 embaixo).
+    return QStringLiteral("\nQPushButton { min-height: %1px; }\nQMenu::item { min-height: %2px; }\n"
+                          "QPushButton#addColorButton, QPushButton#removeColorButton { min-height: %3px; padding: 0px; }\n")
         .arg(kTouchTarget - 12)
-        .arg(kTouchTarget);
+        .arg(kTouchTarget)
+        .arg(kTouchPaletteCell - 12);
 }
