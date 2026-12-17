@@ -341,6 +341,38 @@ private slots:
         QCOMPARE(child<QComboBox>(&e, "framesCombo")->currentIndex(), 3);
     }
 
+    void eachTagSizeOnTinySprite()
+    {
+        auto sprite = Sprite::create(1, 1);
+        sprite->tags() = {FrameTag{QStringLiteral("a"), 0, 0}};
+        ExportRequest initial;
+        initial.path = QStringLiteral("a/x.png");
+        initial.tag = kExportEachTag;
+        ExportDialog d(*sprite, initial);
+        QCOMPARE(child<QLabel>(&d, "sizeLabel")->text(), QStringLiteral("1 arquivo — o maior: 1×1 px"));
+    }
+
+    void gifTagSizeCountsPingPong()
+    {
+        // 640×640 por quadro: 400 quadros cabem no limite do GIF, os 798 do vai e volta não.
+        auto sprite = Sprite::create(64, 64);
+        while (sprite->frameCount() < 400)
+            sprite->addFrame();
+        FrameTag tag{QStringLiteral("vai"), 0, 399};
+        tag.direction = TagDirection::PingPong;
+        sprite->tags() = {tag};
+        ExportRequest initial;
+        initial.kind = ExportKind::Gif;
+        initial.path = QStringLiteral("a/x.gif");
+        initial.options.scale = 10;
+        ExportDialog d(*sprite, initial);
+        QVERIFY(okButton(&d)->isEnabled());
+        child<QComboBox>(&d, "framesCombo")->setCurrentIndex(1);
+        QVERIFY2(child<QLabel>(&d, "sizeLabel")->text().contains(QStringLiteral("grande demais")),
+                 qPrintable(child<QLabel>(&d, "sizeLabel")->text()));
+        QVERIFY(!okButton(&d)->isEnabled());
+    }
+
     // Capturas dos dois diálogos (para conferir o visual): ARTLAB_SCREENSHOT_DIR=<pasta>.
     void screenshot()
     {

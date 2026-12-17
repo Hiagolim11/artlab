@@ -255,7 +255,7 @@ void ExportDialog::updateState()
     bool tooLarge = false;
     if (r.tag == kExportEachTag) {
         // O maior resultado entre as tags; grande demais se alguma passa do limite.
-        QSize largest;
+        QSize largest(0, 0);
         for (const FrameTag& t : sprite_.tags()) {
             const ExportOptions options = tagExportOptions(r.options, t, r.kind);
             const QSize size = exportResultSize(sprite_, r.kind, options, r.sheet);
@@ -269,8 +269,11 @@ void ExportDialog::updateState()
                            : (sequence ? tr("%1 sequências") : tr("%1 arquivos")).arg(count))
                + tr(" — o maior: %1×%2 px").arg(largest.width()).arg(largest.height());
     } else {
-        const QSize result = exportResultSize(sprite_, r.kind, r.options, r.sheet);
-        tooLarge = !exportSizeError(sprite_, r.kind, r.options, r.sheet).isEmpty();
+        // Uma tag exporta como a janela fará (no GIF, com os quadros no sentido dela).
+        const ExportOptions options =
+            r.tag >= 0 ? tagExportOptions(r.options, sprite_.tags().at(size_t(r.tag)), r.kind) : r.options;
+        const QSize result = exportResultSize(sprite_, r.kind, options, r.sheet);
+        tooLarge = !exportSizeError(sprite_, r.kind, options, r.sheet).isEmpty();
         text = tr("Resultado: %1×%2 px").arg(result.width()).arg(result.height());
     }
     if (tooLarge)
