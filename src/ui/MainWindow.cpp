@@ -26,6 +26,7 @@
 #include "LospecDialog.h"
 #include "LospecFetcher.h"
 #include "OutlineDialog.h"
+#include "ReplaceColorDialog.h"
 #include "SpriteSizeDialog.h"
 #include "Sprite.h"
 #include "TimelinePanel.h"
@@ -188,6 +189,12 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     });
     askOutline = [this](QRgb color) -> std::optional<OutlineOptions> {
         OutlineDialog dialog(color, this);
+        if (execDialog(dialog) != QDialog::Accepted)
+            return std::nullopt;
+        return dialog.options();
+    };
+    askReplaceColor = [this](QRgb from, QRgb to) -> std::optional<ColorReplaceOptions> {
+        ReplaceColorDialog dialog(from, to, this);
         if (execDialog(dialog) != QDialog::Accepted)
             return std::nullopt;
         return dialog.options();
@@ -364,6 +371,9 @@ void MainWindow::createActions()
     a = image->addAction(tr("Contorno…"), this, &MainWindow::onOutline);
     a->setObjectName(QStringLiteral("outline"));
     a->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_O));
+    a = image->addAction(tr("Trocar cor…"), this, &MainWindow::onReplaceColor);
+    a->setObjectName(QStringLiteral("replace-color"));
+    a->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_R));
     image->addSeparator();
     a = image->addAction(tr("Tamanho da tela…"), this, &MainWindow::onCanvasSize);
     a->setObjectName(QStringLiteral("canvas-size"));
@@ -934,6 +944,19 @@ void MainWindow::onOutline()
     canvas_->finishInteraction();
     if (const auto o = askOutline(swatches_->primary()))
         outlineSelection(*doc_, canvas_->currentLayer(), canvas_->currentFrame(), *o);
+}
+
+void MainWindow::onReplaceColor()
+{
+    canvas_->finishInteraction();
+    const auto o = askReplaceColor(swatches_->primary(), swatches_->secondary());
+    if (!o)
+        return;
+    const int n = replaceColor(*doc_, canvas_->currentLayer(), canvas_->currentFrame(), *o);
+    statusBar()->showMessage(n == 0   ? tr("Nenhum pixel com essa cor.")
+                             : n == 1 ? tr("1 pixel trocado")
+                                      : tr("%1 pixels trocados").arg(n),
+                             kStatusMs);
 }
 
 void MainWindow::updateTitle()

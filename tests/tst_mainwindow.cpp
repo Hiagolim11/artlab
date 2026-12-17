@@ -2046,6 +2046,63 @@ private slots:
         QCOMPARE(w.document()->undoStack().count(), steps);
     }
 
+    void replaceColorActionRecolors()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        auto* a = w.findChild<QAction*>(QStringLiteral("replace-color"));
+        QVERIFY(a);
+        QCOMPARE(a->text(), QStringLiteral("Trocar cor…"));
+        QCOMPARE(a->shortcut(), QKeySequence(Qt::SHIFT | Qt::Key_R));
+        QMenu* image = nullptr;
+        for (QAction* m : w.menuBar()->actions())
+            if (m->text() == QStringLiteral("Imagem"))
+                image = m->menu();
+        QVERIFY(image);
+        const QList<QAction*> items = image->actions();
+        const int at = items.indexOf(a);
+        QVERIFY(at > 0);
+        QCOMPARE(items.at(at - 1)->objectName(), QStringLiteral("outline"));
+
+        const QRgb R = qRgba(255, 0, 0, 255);
+        const QRgb B = qRgba(0, 0, 255, 255);
+        Sprite& s = w.document()->sprite();
+        s.addFrame();
+        w.document()->notifyFramesChanged();
+        s.ensureCel(0, 0).setPixel(1, 1, R);
+        s.ensureCel(0, 1).setPixel(2, 2, R);
+        QRgb askedFrom = 0, askedTo = 0;
+        w.askReplaceColor = [&](QRgb from, QRgb to) {
+            askedFrom = from;
+            askedTo = to;
+            ColorReplaceOptions o;
+            o.from = R;
+            o.to = B;
+            o.scope = ReplaceScope::Layer;
+            return std::optional<ColorReplaceOptions>(o);
+        };
+        const int steps = w.document()->undoStack().count();
+        a->trigger();
+        auto* swatches = w.findChild<ColorSwatches*>();
+        QCOMPARE(askedFrom, swatches->primary());
+        QCOMPARE(askedTo, swatches->secondary());
+        QCOMPARE(s.cel(0, 0).pixel(1, 1), B);
+        QCOMPARE(s.cel(0, 1).pixel(2, 2), B);
+        QCOMPARE(w.document()->undoStack().count(), steps + 1);
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Trocar cor"));
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("2 pixels trocados"));
+
+        a->trigger(); // não sobrou vermelho
+        QCOMPARE(w.document()->undoStack().count(), steps + 1);
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Nenhum pixel com essa cor."));
+
+        w.askReplaceColor = [](QRgb, QRgb) { return std::optional<ColorReplaceOptions>(); };
+        w.statusBar()->clearMessage();
+        a->trigger();
+        QCOMPARE(w.document()->undoStack().count(), steps + 1);
+        QVERIFY(w.statusBar()->currentMessage().isEmpty());
+    }
+
     void lospecImportReplacesPalette()
     {
         TestHttpServer server;

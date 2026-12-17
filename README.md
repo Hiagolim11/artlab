@@ -33,6 +33,12 @@ e a pinça amplia.
 (`pico-8`, `sweetie-16`). Precisa de internet e só o nome da paleta é enviado. No Linux, o download usa
 o OpenSSL do sistema (já vem nas distros comuns).
 
+### Trocar cor
+
+**Imagem › Trocar cor…** (Shift+R) troca uma cor por outra: só na cel atual, em todos os quadros da
+camada ou no sprite todo, e só dentro da seleção se houver uma. A **Tolerância** pega também as cores
+parecidas (0 = só a cor exata). Camadas ocultas ou travadas ficam como estão.
+
 ## Compilar
 
 Precisa de CMake 3.25+, Ninja, um compilador C++20 (GCC 11+, MSVC 2022) e Qt 6.8.

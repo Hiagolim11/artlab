@@ -1,5 +1,6 @@
 #include "RegionOps.h"
 
+#include "ColorReplace.h"
 #include "Outline.h"
 
 #include <QCoreApplication>
@@ -147,4 +148,43 @@ bool outlineSelection(Document& doc, int layer, int frame, const OutlineOptions&
         return false;
     const QImage after = outlined(before, area, o);
     return pushRegionEdit(doc, layer, frame, before, after, area, doc.selection(), doc.selection(), tr("Contorno"));
+}
+
+int replaceColor(Document& doc, int layer, int frame, const ColorReplaceOptions& o)
+{
+    const Sprite& s = doc.sprite();
+    if (layer < 0 || layer >= s.layerCount() || frame < 0 || frame >= s.frameCount())
+        return 0;
+    const QRect area = regionOf(doc).intersected(spriteRect(doc));
+    if (area.isEmpty())
+        return 0;
+
+    const int firstLayer = o.scope == ReplaceScope::Sprite ? 0 : layer;
+    const int lastLayer = o.scope == ReplaceScope::Sprite ? s.layerCount() - 1 : layer;
+    const int firstFrame = o.scope == ReplaceScope::Cel ? frame : 0;
+    const int lastFrame = o.scope == ReplaceScope::Cel ? frame : s.frameCount() - 1;
+
+    const QString text = tr("Trocar cor");
+    auto* cmd = new QUndoCommand(text);
+    int total = 0;
+    for (int l = firstLayer; l <= lastLayer; ++l) {
+        for (int f = firstFrame; f <= lastFrame; ++f) {
+            if (!s.isEditable(l, f) || s.cel(l, f).isNull())
+                continue;
+            const QImage before = s.cel(l, f);
+            QImage after = before.copy();
+            const int n = replaceColorIn(after, area, o.from, o.to, o.tolerance);
+            if (n == 0)
+                continue;
+            const QRect changed = diffRect(before, after, area);
+            new PaintCommand(&doc, l, f, changed, before.copy(changed), after.copy(changed), text, cmd);
+            total += n;
+        }
+    }
+    if (total == 0) {
+        delete cmd;
+        return 0;
+    }
+    doc.undoStack().push(cmd);
+    return total;
 }
