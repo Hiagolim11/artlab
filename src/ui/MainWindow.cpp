@@ -21,7 +21,9 @@
 #include "PreviewPanel.h"
 #include "PxaFormat.h"
 #include "RegionOps.h"
+#include "CanvasSizeDialog.h"
 #include "SliceDialog.h"
+#include "SpriteSizeDialog.h"
 #include "Sprite.h"
 #include "TimelinePanel.h"
 #include "ToolOptionsPanel.h"
@@ -150,6 +152,18 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
         if (execDialog(dialog) != QDialog::Accepted)
             return std::nullopt;
         return dialog.options();
+    };
+    askCanvasSize = [this](QSize current) -> std::optional<std::pair<QSize, CanvasAnchor>> {
+        CanvasSizeDialog dialog(current, this);
+        if (execDialog(dialog) != QDialog::Accepted)
+            return std::nullopt;
+        return std::make_pair(dialog.size(), dialog.anchor());
+    };
+    askSpriteSize = [this](QSize current) -> std::optional<QSize> {
+        SpriteSizeDialog dialog(current, this);
+        if (execDialog(dialog) != QDialog::Accepted)
+            return std::nullopt;
+        return dialog.size();
     };
     askOpenLarge = [this](const QString& fileName) {
         QMessageBox box(QMessageBox::Warning, tr("ArtLab"),
@@ -312,6 +326,13 @@ void MainWindow::createActions()
     image->addSeparator();
     image->addAction(tr("Girar 90° horário"), this, [this] { rotate(true); });
     image->addAction(tr("Girar 90° anti-horário"), this, [this] { rotate(false); });
+    image->addSeparator();
+    a = image->addAction(tr("Tamanho da tela…"), this, &MainWindow::onCanvasSize);
+    a->setObjectName(QStringLiteral("canvas-size"));
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C));
+    a = image->addAction(tr("Redimensionar sprite…"), this, &MainWindow::onSpriteSize);
+    a->setObjectName(QStringLiteral("sprite-size"));
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_I));
 
     QMenu* frame = menuBar()->addMenu(tr("Quadro"));
     frame->addAction(tr("Novo quadro"), this, [this] { newFrame(false); });
@@ -691,6 +712,10 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
         updateFrameLabel();
     });
     connect(doc_.get(), &Document::onionChanged, this, &MainWindow::syncOnionAction);
+    connect(doc_.get(), &Document::sizeChanged, this, [this] {
+        updateSizeLabel();
+        toolOptionsPanel_->setSpriteSize(doc_->sprite().size());
+    });
     syncOnionAction();
     updateFrameLabel();
     toolOptionsPanel_->setSpriteSize(doc_->sprite().size());
@@ -854,6 +879,24 @@ void MainWindow::updateTitle()
     setWindowModified(doc_->isModified());
     if (shell_)
         shell_->setTitle(doc_->isModified() ? doc_->displayName() + QStringLiteral("•") : doc_->displayName());
+}
+
+void MainWindow::onCanvasSize()
+{
+    canvas_->finishInteraction();
+    const auto answer = askCanvasSize(doc_->sprite().size());
+    QString error;
+    if (answer && !resizeCanvas(*doc_, answer->first, answer->second, &error) && !error.isEmpty())
+        showError(error);
+}
+
+void MainWindow::onSpriteSize()
+{
+    canvas_->finishInteraction();
+    const std::optional<QSize> size = askSpriteSize(doc_->sprite().size());
+    QString error;
+    if (size && !scaleSprite(*doc_, *size, &error) && !error.isEmpty())
+        showError(error);
 }
 
 void MainWindow::updateSizeLabel()

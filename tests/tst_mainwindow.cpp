@@ -26,6 +26,7 @@
 #include <miniz.h>
 
 #include "AnimationPlayer.h"
+#include "CanvasOps.h"
 #include "CanvasView.h"
 #include "ColorSwatches.h"
 #include "Document.h"
@@ -1823,6 +1824,74 @@ private slots:
         QVERIFY(undo && undo->isEnabled());
         undo->trigger();
         QCOMPARE(w.document()->sprite().cel(0, 0).pixel(4, 4), 0u);
+    }
+
+    void sizeActionsInImageMenu()
+    {
+        MainWindow w;
+        auto* canvasSize = w.findChild<QAction*>(QStringLiteral("canvas-size"));
+        auto* spriteSize = w.findChild<QAction*>(QStringLiteral("sprite-size"));
+        QVERIFY(canvasSize && spriteSize);
+        QCOMPARE(canvasSize->text(), QStringLiteral("Tamanho da tela…"));
+        QCOMPARE(spriteSize->text(), QStringLiteral("Redimensionar sprite…"));
+        QMenu* image = nullptr;
+        for (QAction* a : w.menuBar()->actions())
+            if (a->text() == QStringLiteral("Imagem"))
+                image = a->menu();
+        QVERIFY(image);
+        QVERIFY(image->actions().contains(canvasSize));
+        QVERIFY(image->actions().contains(spriteSize));
+    }
+
+    void canvasSizeActionResizes()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        QSize asked;
+        w.askCanvasSize = [&](QSize current) {
+            asked = current;
+            return std::optional<std::pair<QSize, CanvasAnchor>>({QSize(48, 40), CanvasAnchor{0, 0}});
+        };
+        w.findChild<QAction*>(QStringLiteral("canvas-size"))->trigger();
+        QCOMPARE(asked, QSize(32, 32));
+        QCOMPARE(w.document()->sprite().size(), QSize(48, 40));
+        auto* size = w.findChild<QLabel*>(QStringLiteral("sizeLabel"));
+        QCOMPARE(size->text(), QStringLiteral("48×40 px"));
+        w.document()->undoStack().undo();
+        QCOMPARE(w.document()->sprite().size(), QSize(32, 32));
+        QCOMPARE(size->text(), QStringLiteral("32×32 px"));
+        QVERIFY(errors.isEmpty());
+    }
+
+    void spriteSizeActionScales()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        w.askSpriteSize = [](QSize) { return std::optional<QSize>(QSize(64, 64)); };
+        w.findChild<QAction*>(QStringLiteral("sprite-size"))->trigger();
+        QCOMPARE(w.document()->sprite().size(), QSize(64, 64));
+        QCOMPARE(w.document()->undoStack().count(), 1);
+        w.askSpriteSize = [](QSize) { return std::optional<QSize>(); };
+        w.findChild<QAction*>(QStringLiteral("sprite-size"))->trigger();
+        QCOMPARE(w.document()->undoStack().count(), 1);
+        QVERIFY(errors.isEmpty());
+    }
+
+    void canvasSizeErrorShown()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        Sprite& s = w.document()->sprite();
+        for (int f = 1; f < 65; ++f)
+            s.addFrame();
+        for (int f = 0; f < 65; ++f)
+            s.ensureCel(0, f);
+        w.askCanvasSize = [](QSize) {
+            return std::optional<std::pair<QSize, CanvasAnchor>>({QSize(2048, 2048), CanvasAnchor{}});
+        };
+        w.findChild<QAction*>(QStringLiteral("canvas-size"))->trigger();
+        QCOMPARE(errors.size(), 1);
+        QCOMPARE(s.size(), QSize(32, 32));
     }
 
     void statusBarShowsSizeZoomAndPosition()
