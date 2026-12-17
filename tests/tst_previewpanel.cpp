@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include <QComboBox>
 #include <QPushButton>
 #include <QSpinBox>
 
@@ -8,6 +9,7 @@
 #include "FrameOps.h"
 #include "PreviewPanel.h"
 #include "Sprite.h"
+#include "Tags.h"
 
 class TstPreviewPanel : public QObject
 {
@@ -28,6 +30,30 @@ class TstPreviewPanel : public QObject
                 if ((img.pixel(x, y) & 0xffffff) == (c & 0xffffff))
                     ++n;
         return n;
+    }
+
+    // Documento novo com n quadros de 100 ms, já na prévia.
+    void useFrames(int n)
+    {
+        auto sprite = Sprite::create(4, 4);
+        for (int f = 1; f < n; ++f)
+            sprite->addFrame();
+        panel->setDocument(nullptr); // solta o documento antigo antes de destruí-lo
+        doc = std::make_unique<Document>(std::move(sprite));
+        t = 0;
+        panel->setDocument(doc.get());
+    }
+    static FrameTag tag(const char* name, int from, int to, TagDirection d = TagDirection::Forward)
+    {
+        return FrameTag{QString::fromLatin1(name), from, to, qRgb(1, 2, 3), d};
+    }
+    QStringList comboItems() const
+    {
+        auto* combo = panel->findChild<QComboBox*>(QStringLiteral("previewTagCombo"));
+        QStringList items;
+        for (int i = 0; combo && i < combo->count(); ++i)
+            items << combo->itemText(i);
+        return items;
     }
 
 private slots:
@@ -153,6 +179,67 @@ private slots:
         panel->setDocument(doc.get());
         QCOMPARE(panel->shownFrame(), 0);
         QCOMPARE(countOnScreen(colors[0]), 4);
+    }
+    void comboListsTags()
+    {
+        useFrames(6);
+        QCOMPARE(comboItems(), QStringList{QStringLiteral("Tudo")});
+        QCOMPARE(addTag(*doc, tag("walk", 3, 4)), 0);
+        QCOMPARE(addTag(*doc, tag("idle", 0, 1)), 0);
+        QCOMPARE(comboItems(), (QStringList{QStringLiteral("Tudo"), QStringLiteral("idle"), QStringLiteral("walk")}));
+    }
+
+    void playsOnlyChosenTag()
+    {
+        useFrames(6);
+        addTag(*doc, tag("walk", 2, 4, TagDirection::Reverse));
+        panel->setTag(0);
+        QCOMPARE(panel->tag(), 0);
+        QCOMPARE(panel->findChild<QComboBox*>(QStringLiteral("previewTagCombo"))->currentIndex(), 1);
+        QCOMPARE(panel->shownFrame(), 4);
+        for (int f : {3, 2, 4}) {
+            t += 100;
+            panel->player().tick();
+            QCOMPARE(panel->shownFrame(), f);
+        }
+    }
+
+    void comboChoosesTag()
+    {
+        useFrames(6);
+        addTag(*doc, tag("walk", 2, 4));
+        panel->findChild<QComboBox*>(QStringLiteral("previewTagCombo"))->setCurrentIndex(1);
+        QCOMPARE(panel->tag(), 0);
+        QCOMPARE(panel->sequence(), (QList<int>{2, 3, 4}));
+    }
+
+    void pingPongSequence()
+    {
+        useFrames(6);
+        addTag(*doc, tag("bob", 1, 3, TagDirection::PingPong));
+        panel->setTag(0);
+        QCOMPARE(panel->sequence(), (QList<int>{1, 2, 3, 2}));
+    }
+
+    void removedTagFallsBackToAll()
+    {
+        useFrames(6);
+        addTag(*doc, tag("walk", 2, 4));
+        panel->setTag(0);
+        QVERIFY(removeTag(*doc, 0));
+        QCOMPARE(panel->tag(), -1);
+        QCOMPARE(panel->findChild<QComboBox*>(QStringLiteral("previewTagCombo"))->currentIndex(), 0);
+        QCOMPARE(panel->sequence().size(), 6);
+    }
+
+    void chosenTagFollowsReorder()
+    {
+        useFrames(6);
+        addTag(*doc, tag("walk", 3, 4));
+        panel->setTag(0);
+        addTag(*doc, tag("idle", 0, 1)); // entra antes: "walk" vira a tag 1
+        QCOMPARE(panel->tag(), 1);
+        QCOMPARE(panel->sequence(), (QList<int>{3, 4}));
     }
 };
 
