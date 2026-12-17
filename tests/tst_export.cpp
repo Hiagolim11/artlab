@@ -294,6 +294,95 @@ private slots:
         QVERIFY(!error.isEmpty());
         QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("nao-existe"))));
     }
+    void tagFileNameKeepsLettersOnly()
+    {
+        QCOMPARE(tagFileName(QStringLiteral("Correr rápido!")), QStringLiteral("Correr_rápido"));
+        QCOMPARE(tagFileName(QStringLiteral("a/b:c")), QStringLiteral("a_b_c"));
+        QCOMPARE(tagFileName(QStringLiteral("../x")), QStringLiteral("x"));
+        QCOMPARE(tagFileName(QStringLiteral("  ")), QStringLiteral("tag"));
+    }
+
+    void tagExportPathsAreUnique()
+    {
+        auto sp = Sprite::create(4, 4);
+        while (sp->frameCount() < 3)
+            sp->addFrame();
+        sp->tags() = {FrameTag{QStringLiteral("andar"), 0, 0}, FrameTag{QStringLiteral("andar"), 1, 1},
+                      FrameTag{QStringLiteral("pular"), 2, 2}};
+        const QString base = dir.filePath(QStringLiteral("heroi.gif"));
+        QCOMPARE(tagExportPaths(*sp, base),
+                 (QStringList{dir.filePath(QStringLiteral("heroi_andar.gif")),
+                              dir.filePath(QStringLiteral("heroi_andar_2.gif")),
+                              dir.filePath(QStringLiteral("heroi_pular.gif"))}));
+    }
+
+    void gifTagFollowsDirection()
+    {
+        auto sp = Sprite::create(4, 4);
+        while (sp->frameCount() < 4)
+            sp->addFrame();
+        FrameTag ping{QStringLiteral("p"), 1, 3};
+        ping.direction = TagDirection::PingPong;
+        QCOMPARE(exportFrameList(*sp, tagExportOptions(opts(), ping, ExportKind::Gif)), (QList<int>{1, 2, 3, 2}));
+        QCOMPARE(exportFrameList(*sp, tagExportOptions(opts(), ping, ExportKind::Spritesheet)), (QList<int>{1, 2, 3}));
+        FrameTag back{QStringLiteral("r"), 0, 2};
+        back.direction = TagDirection::Reverse;
+        QCOMPARE(exportFrameList(*sp, tagExportOptions(opts(), back, ExportKind::Gif)), (QList<int>{2, 1, 0}));
+        FrameTag one{QStringLiteral("u"), 1, 1};
+        one.direction = TagDirection::PingPong;
+        QCOMPARE(exportFrameList(*sp, tagExportOptions(opts(), one, ExportKind::Gif)), (QList<int>{1}));
+    }
+
+    void exportTagsWritesOneSheetPerTag()
+    {
+        auto sp = Sprite::create(4, 4);
+        while (sp->frameCount() < 4)
+            sp->addFrame();
+        sp->tags() = {FrameTag{QStringLiteral("A"), 0, 1}, FrameTag{QStringLiteral("B"), 2, 3}};
+        QStringList written;
+        QString error;
+        QVERIFY2(exportTags(*sp, ExportKind::Spritesheet, dir.filePath(QStringLiteral("heroi.png")), opts(),
+                            sheet(SheetLayout::Row), &written, &error),
+                 qPrintable(error));
+        QCOMPARE(written, (QStringList{dir.filePath(QStringLiteral("heroi_A.png")),
+                                       dir.filePath(QStringLiteral("heroi_B.png"))}));
+        QCOMPARE(QImage(dir.filePath(QStringLiteral("heroi_A.png"))).size(), QSize(8, 4));
+        QFile json(dir.filePath(QStringLiteral("heroi_A.json")));
+        QVERIFY(json.open(QIODevice::ReadOnly));
+        const QJsonObject root = QJsonDocument::fromJson(json.readAll()).object();
+        QCOMPARE(root.value(QStringLiteral("frames")).toArray().size(), 2);
+        const QJsonArray tags = root.value(QStringLiteral("meta")).toObject().value(QStringLiteral("frameTags")).toArray();
+        QCOMPARE(tags.size(), 1);
+        QCOMPARE(tags.at(0).toObject().value(QStringLiteral("name")).toString(), QStringLiteral("A"));
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("heroi_B.json"))));
+    }
+
+    void exportTagsChecksAllBeforeWriting()
+    {
+        // 64×64 na escala 10 = células de 640×640; 200 numa linha passam do limite de memória.
+        QTemporaryDir out;
+        auto sp = Sprite::create(64, 64);
+        while (sp->frameCount() < 201)
+            sp->addFrame();
+        sp->tags() = {FrameTag{QStringLiteral("ok"), 0, 0}, FrameTag{QStringLiteral("gigante"), 1, 200}};
+        QStringList written;
+        QString error;
+        QVERIFY(!exportTags(*sp, ExportKind::Spritesheet, QDir(out.path()).filePath(QStringLiteral("x.png")), opts(10),
+                            sheet(SheetLayout::Row), &written, &error));
+        QVERIFY2(error.contains(QStringLiteral("gigante")), qPrintable(error));
+        QVERIFY(written.isEmpty());
+        QVERIFY(QDir(out.path()).entryList(QDir::Files).isEmpty());
+    }
+
+    void exportTagsNeedsTags()
+    {
+        auto sp = Sprite::create(4, 4);
+        QStringList written;
+        QString error;
+        QVERIFY(!exportTags(*sp, ExportKind::Gif, dir.filePath(QStringLiteral("y.gif")), opts(), sheet(SheetLayout::Row),
+                            &written, &error));
+        QCOMPARE(error, QStringLiteral("O sprite não tem tags."));
+    }
 };
 
 QTEST_MAIN(TstExport)

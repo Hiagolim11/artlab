@@ -8,6 +8,7 @@
 #include <QStringList>
 
 class Sprite;
+struct FrameTag;
 
 constexpr int kMinExportScale = 1;
 constexpr int kMaxExportScale = 10;
@@ -24,6 +25,7 @@ struct ExportOptions
     bool visibleOnly = true; // false = inclui as camadas ocultas
     int firstFrame = 0;      // intervalo inclusivo, a partir de 0
     int lastFrame = -1;      // -1 = último quadro
+    QList<int> frameOrder;   // se não vazia, os quadros nesta ordem (ex.: tag vai e volta no GIF)
 
     bool operator==(const ExportOptions&) const = default;
 };
@@ -39,7 +41,7 @@ struct SheetOptions
     bool operator==(const SheetOptions&) const = default;
 };
 
-// Quadros do intervalo, limitado ao sprite; nunca vazio.
+// Quadros de frameOrder (só os válidos) ou, sem ela, do intervalo limitado ao sprite; nunca vazio.
 QList<int> exportFrameList(const Sprite& sprite, const ExportOptions& options);
 // Composto do quadro em ARGB32, ampliado pela escala (limitada a 1–10).
 QImage renderExportFrame(const Sprite& sprite, int frame, const ExportOptions& options);
@@ -69,6 +71,18 @@ bool exportPngSequence(const Sprite& sprite, const QString& basePath, const Expo
                        QString* error);
 // GIF animado com as durações dos quadros, loop infinito e transparência.
 bool exportGif(const Sprite& sprite, const QString& path, const ExportOptions& options, QString* error);
+
+// Nome de tag seguro para arquivo: letras (com acento), dígitos e "-"; o resto vira "_", sem "_" nas
+// pontas. Vazio vira "tag".
+QString tagFileName(const QString& tagName);
+// Um caminho por tag, na ordem das tags: "d/heroi.gif" → d/heroi_andar.gif; nomes repetidos ganham _2, _3…
+QStringList tagExportPaths(const Sprite& sprite, const QString& basePath);
+// Opções para exportar só a tag: o intervalo dela; no GIF, os quadros no sentido da tag.
+ExportOptions tagExportOptions(const ExportOptions& base, const FrameTag& tag, ExportKind kind);
+// Exporta cada tag num arquivo (tagExportPaths). Confere o tamanho de todas antes de gravar; a mensagem
+// de erro cita a tag. written recebe os arquivos principais (folha, GIF ou o primeiro PNG da sequência).
+bool exportTags(const Sprite& sprite, ExportKind kind, const QString& basePath, const ExportOptions& options,
+                const SheetOptions& sheet, QStringList* written, QString* error);
 
 // Uso interno das exportações (e do GIF): grava bytes com segurança (writeFileBytes).
 bool writeFileSafely(const QString& path, const QByteArray& bytes, QString* error);

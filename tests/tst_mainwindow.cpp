@@ -1032,7 +1032,7 @@ private slots:
         findAction(&w, QStringLiteral("Exportar…"))->trigger();
         QCOMPARE(initial.kind, ExportKind::Gif);
         QCOMPARE(initial.path, out.filePath(QStringLiteral("Sem título.gif")));
-        QCOMPARE(initial.options, (ExportOptions{3, true, 0, -1}));
+        QCOMPARE(initial.options, (ExportOptions{3, true, 0, -1, {}}));
     }
 
     void exportGifFromMenu()

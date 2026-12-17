@@ -77,7 +77,7 @@ private slots:
         ExportRequest initial;
         initial.kind = ExportKind::PngSequence;
         initial.path = QStringLiteral("c/z.png");
-        initial.options = {4, false, 1, 2};
+        initial.options = {4, false, 1, 2, {}};
         initial.sheet = {SheetLayout::Grid, 3, 2};
         ExportDialog d(*sprite, initial);
         QCOMPARE(d.request(), initial);
@@ -94,7 +94,7 @@ private slots:
         child<QSpinBox>(&d, "toSpin")->setValue(4);
         const ExportRequest r = d.request();
         QCOMPARE(r.kind, ExportKind::Gif);
-        QCOMPARE(r.options, (ExportOptions{3, false, 1, 3}));
+        QCOMPARE(r.options, (ExportOptions{3, false, 1, 3, {}}));
     }
 
     void kindChangesExtension()
