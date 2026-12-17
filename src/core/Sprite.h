@@ -82,6 +82,9 @@ public:
     // Idem, com os quadros: ao menos uma camada e um quadro; cada camada com frames.size() cels.
     SpriteStructure structureSnapshot() const;
     void restoreStructure(SpriteStructure structure);
+    // Idem, trocando também o tamanho (Tamanho da tela, Redimensionar): size em [1, kMaxSize] e cada
+    // cel nula ou exatamente desse tamanho.
+    void restoreSized(QSize size, SpriteStructure structure);
 
     // A cel existe e a camada pode ser editada (visível e destravada).
     bool isEditable(int layer, int frame) const;
