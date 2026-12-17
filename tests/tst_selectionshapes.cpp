@@ -98,6 +98,18 @@ private slots:
         QCOMPARE(combineSelection(a, b, SelectionMode::Add), a.united(b));
         QCOMPARE(combineSelection(a, b, SelectionMode::Subtract), a.subtracted(b));
     }
+    void outlineEdgesOfShape()
+    {
+        // Retângulo 2×1: borda de cima e da esquerda "de entrada"; de baixo e da direita "de saída".
+        const RegionOutline a = regionOutline(QRegion(1, 1, 2, 1));
+        QCOMPARE(a.leading, (QVector<QLine>{QLine(1, 1, 3, 1), QLine(1, 1, 1, 2)}));
+        QCOMPARE(a.trailing, (QVector<QLine>{QLine(1, 2, 3, 2), QLine(3, 1, 3, 2)}));
+        // L: a quina de dentro aparece; o canto de fora do retângulo envolvente, não.
+        const RegionOutline l = regionOutline(QRegion(0, 0, 1, 2) + QRegion(1, 1, 1, 1));
+        QVERIFY(l.leading.contains(QLine(1, 1, 2, 1)));
+        QVERIFY(!l.leading.contains(QLine(0, 0, 2, 0)));
+        QVERIFY(regionOutline(QRegion()).leading.isEmpty());
+    }
 };
 
 QTEST_MAIN(TstSelectionShapes)

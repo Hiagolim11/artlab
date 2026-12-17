@@ -173,3 +173,60 @@ QRegion combineSelection(const QRegion& current, const QRegion& shape, Selection
     }
     return shape;
 }
+
+RegionOutline regionOutline(const QRegion& region)
+{
+    RegionOutline out;
+    const QRect b = region.boundingRect();
+    if (b.isEmpty())
+        return out;
+    // Máscara com uma borda vazia em volta, para não testar limites.
+    const QImage m = regionMask(region, b.adjusted(-1, -1, 1, 1));
+    auto in = [&m](int x, int y) { return m.constScanLine(y + 1)[x + 1] != 0; }; // x, y relativos a b
+    const int w = b.width(), h = b.height();
+    // Horizontais: entre a linha y-1 e a y.
+    for (int y = 0; y <= h; ++y) {
+        int startLead = -1, startTrail = -1;
+        for (int x = 0; x <= w; ++x) {
+            const bool above = x < w && in(x, y - 1);
+            const bool below = x < w && in(x, y);
+            const bool lead = below && !above;
+            const bool trail = above && !below;
+            if (lead && startLead < 0)
+                startLead = x;
+            if (!lead && startLead >= 0) {
+                out.leading.append(QLine(b.x() + startLead, b.y() + y, b.x() + x, b.y() + y));
+                startLead = -1;
+            }
+            if (trail && startTrail < 0)
+                startTrail = x;
+            if (!trail && startTrail >= 0) {
+                out.trailing.append(QLine(b.x() + startTrail, b.y() + y, b.x() + x, b.y() + y));
+                startTrail = -1;
+            }
+        }
+    }
+    // Verticais: entre a coluna x-1 e a x.
+    for (int x = 0; x <= w; ++x) {
+        int startLead = -1, startTrail = -1;
+        for (int y = 0; y <= h; ++y) {
+            const bool left = y < h && in(x - 1, y);
+            const bool right = y < h && in(x, y);
+            const bool lead = right && !left;
+            const bool trail = left && !right;
+            if (lead && startLead < 0)
+                startLead = y;
+            if (!lead && startLead >= 0) {
+                out.leading.append(QLine(b.x() + x, b.y() + startLead, b.x() + x, b.y() + y));
+                startLead = -1;
+            }
+            if (trail && startTrail < 0)
+                startTrail = y;
+            if (!trail && startTrail >= 0) {
+                out.trailing.append(QLine(b.x() + x, b.y() + startTrail, b.x() + x, b.y() + y));
+                startTrail = -1;
+            }
+        }
+    }
+    return out;
+}

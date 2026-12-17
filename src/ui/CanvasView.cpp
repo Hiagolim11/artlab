@@ -245,6 +245,7 @@ void CanvasView::cancelInteraction()
     }
     if (drag_ == Drag::SelectRect && doc_)
         doc_->setSelection(selectionBefore_);
+    lassoPoints_.clear();
     if (drag_ == Drag::MoveFloating && floating_)
         floating_->moveTo(floatStart_);
     drag_ = Drag::None;
@@ -569,17 +570,45 @@ void CanvasView::paintEvent(QPaintEvent* ev)
         }
     }
 
-    // Seleção: tracejado preto sobre linha branca.
-    const QRect sel = doc_->selection().boundingRect();
+    // Seleção (qualquer formato): tracejado preto sobre linha branca, por dentro dos pixels.
+    const QRegion sel = doc_->selection();
     if (!sel.isEmpty()) {
-        const QRect r = view_.pixelRectToWidget(sel).toAlignedRect().adjusted(0, 0, -1, -1);
+        if (sel != outlineFor_) {
+            outlineFor_ = sel;
+            outline_ = regionOutline(sel);
+        }
+        const QRectF unit = view_.pixelRectToWidget(QRect(0, 0, 1, 1));
+        const QTransform toWidget(unit.width(), 0, 0, unit.height(), unit.left(), unit.top());
+        QVector<QLineF> lines;
+        lines.reserve(outline_.leading.size() + outline_.trailing.size());
+        for (const QLine& l : std::as_const(outline_.leading))
+            lines.append(QLineF(toWidget.map(QLineF(l))));
+        for (const QLine& l : std::as_const(outline_.trailing)) {
+            // Borda de baixo/direita: um pixel de tela para dentro, como no retângulo.
+            const QPointF in = l.dy() == 0 ? QPointF(0, -1) : QPointF(-1, 0);
+            lines.append(toWidget.map(QLineF(l)).translated(in));
+        }
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(Qt::white, 0));
-        p.drawRect(r);
+        p.drawLines(lines);
         QPen dash(Qt::black, 0, Qt::CustomDashLine);
         dash.setDashPattern({4, 4});
         p.setPen(dash);
-        p.drawRect(r);
+        p.drawLines(lines);
+    }
+
+    // Laço em andamento.
+    if (lassoPoints_.size() >= 2) {
+        QPolygonF poly;
+        for (const QPoint& pt : std::as_const(lassoPoints_))
+            poly << view_.pixelRectToWidget(QRect(pt, QSize(1, 1))).center();
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(Qt::white, 0));
+        p.drawPolyline(poly);
+        QPen dash(Qt::black, 0, Qt::CustomDashLine);
+        dash.setDashPattern({4, 4});
+        p.setPen(dash);
+        p.drawPolyline(poly);
     }
 
     if (hasHover_ && hoverInside_ && !panning_) {
@@ -695,6 +724,9 @@ void CanvasView::pressAt(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifi
     dragButton_ = button;
     dragStart_ = pixel;
     dragLast_ = pixel;
+    selectMode_ = (mods & Qt::ShiftModifier) ? SelectionMode::Add
+                  : (mods & Qt::AltModifier) ? SelectionMode::Subtract
+                                             : SelectionMode::Replace;
 
     switch (tool) {
     case Tool::Pencil:
@@ -745,10 +777,10 @@ void CanvasView::pressAt(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifi
         pick(pixel, primary);
         return;
     case Tool::Select:
-        if (floating_ && floating_->rect().contains(pixel)) {
+        if (selectMode_ == SelectionMode::Replace && floating_ && floating_->rect().contains(pixel)) {
             drag_ = Drag::MoveFloating;
             floatStart_ = floating_->position();
-        } else if (!floating_ && doc_->selection().contains(pixel)) {
+        } else if (selectMode_ == SelectionMode::Replace && !floating_ && doc_->selection().contains(pixel)) {
             drag_ = Drag::PendingLift; // levanta no primeiro movimento; um clique só desmarca
         } else {
             commitFloating();
@@ -756,6 +788,24 @@ void CanvasView::pressAt(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifi
             selectionBefore_ = doc_->selection();
             selectionMoved_ = false;
         }
+        return;
+    case Tool::MagicWand: {
+        commitFloating();
+        const QPoint seed = toolPixel(pixel);
+        const QImage& cel = doc_->sprite().cel(layer_, frame_);
+        const QRegion shape =
+            wandRegion(cel, doc_->sprite().size(), seed, options_.fillTolerance, options_.fillContiguous);
+        if (!shape.isEmpty() || selectMode_ == SelectionMode::Replace)
+            doc_->setSelection(combineSelection(doc_->selection(), shape, selectMode_));
+        drag_ = Drag::Ignore;
+        return;
+    }
+    case Tool::Lasso:
+        commitFloating();
+        selectionBefore_ = doc_->selection();
+        lassoPoints_ = {pixel};
+        drag_ = Drag::Lasso;
+        update();
         return;
     case Tool::Move:
         if (!liftFloating())
@@ -793,7 +843,13 @@ void CanvasView::moveTo(QPointF pos, Qt::KeyboardModifiers /*mods*/)
         if (pixel != dragStart_)
             selectionMoved_ = true;
         if (selectionMoved_)
-            doc_->setSelection(rectFromCorners(dragStart_, pixel));
+            doc_->setSelection(combineSelection(selectionBefore_, rectFromCorners(dragStart_, pixel), selectMode_));
+        break;
+    case Drag::Lasso:
+        if (changed) {
+            lassoPoints_.append(pixel);
+            update();
+        }
         break;
     case Drag::PendingLift:
         if (pixel == dragStart_)
@@ -835,8 +891,26 @@ void CanvasView::releaseButton(Qt::MouseButton button, QPointF pos, Qt::Keyboard
     case Drag::SelectRect:
         if (pixel != dragStart_)
             selectionMoved_ = true;
-        doc_->setSelection(selectionMoved_ ? rectFromCorners(dragStart_, pixel) : QRect());
+        if (selectionMoved_)
+            doc_->setSelection(combineSelection(selectionBefore_, rectFromCorners(dragStart_, pixel), selectMode_));
+        else if (selectMode_ == SelectionMode::Replace)
+            doc_->setSelection(QRegion()); // clique sem arrastar desmarca
         break;
+    case Drag::Lasso: {
+        if (pixel != lassoPoints_.back())
+            lassoPoints_.append(pixel);
+        bool moved = false;
+        for (const QPoint& p : std::as_const(lassoPoints_))
+            moved = moved || p != lassoPoints_.front();
+        if (moved)
+            doc_->setSelection(combineSelection(selectionBefore_, lassoRegion(lassoPoints_, doc_->sprite().size()),
+                                                selectMode_));
+        else if (selectMode_ == SelectionMode::Replace)
+            doc_->setSelection(QRegion()); // clique sem arrastar desmarca
+        lassoPoints_.clear();
+        update();
+        break;
+    }
     case Drag::PendingLift:
         doc_->setSelection(QRect()); // clique sem arrastar dentro da seleção desmarca
         break;
@@ -860,6 +934,10 @@ void CanvasView::endDrag()
     if (shape_) {
         shape_->commit();
         shape_.reset();
+    }
+    if (!lassoPoints_.isEmpty()) {
+        lassoPoints_.clear();
+        update();
     }
     drag_ = Drag::None;
     dragButton_ = Qt::NoButton;
@@ -1063,6 +1141,10 @@ void CanvasView::keyPressEvent(QKeyEvent* ev)
         } else if (drag_ == Drag::SelectRect) {
             doc_->setSelection(selectionBefore_);
             drag_ = Drag::Ignore;
+        } else if (drag_ == Drag::Lasso) {
+            lassoPoints_.clear();
+            drag_ = Drag::Ignore;
+            update();
         } else if (floating_) {
             cancelFloating();
         } else {

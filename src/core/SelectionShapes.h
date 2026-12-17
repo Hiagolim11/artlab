@@ -5,6 +5,7 @@
 #include <QRect>
 #include <QRegion>
 #include <QSize>
+#include <QLine>
 #include <QVector>
 
 // Contas com a seleção de qualquer formato (QRegion de pixels).
@@ -24,6 +25,16 @@ QRegion wandRegion(const QImage& cel, QSize spriteSize, QPoint seed, int toleran
 // pela regra não-zero (laços que se cruzam ficam cheios), mais os pixels por onde a linha passa.
 // Recortado ao sprite.
 QRegion lassoRegion(const QVector<QPoint>& points, QSize spriteSize);
+
+// Contorno da região em coordenadas de canto de pixel, em segmentos horizontais e verticais já
+// emendados. `leading`: bordas de cima e da esquerda (a região fica depois da linha); `trailing`:
+// de baixo e da direita (a região fica antes). Horizontais primeiro, de cima para baixo.
+struct RegionOutline
+{
+    QVector<QLine> leading;
+    QVector<QLine> trailing;
+};
+RegionOutline regionOutline(const QRegion& region);
 
 // Shift soma, Alt tira; sem tecla, a forma nova substitui a seleção.
 enum class SelectionMode { Replace, Add, Subtract };
