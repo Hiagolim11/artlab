@@ -134,6 +134,7 @@ private:
     void onPixelsChanged(int layer, int frame, const QRect& rect);
     void onLayersChanged();
     void onFramesChanged();
+    void onSizeChanged();
     void clampIndices();
     void invalidateOnion();
     void applyZoom(int newZoom, QPointF anchor);

@@ -123,6 +123,7 @@ void CanvasView::setDocument(Document* doc)
         connect(doc_, &Document::pixelsChanged, this, &CanvasView::onPixelsChanged);
         connect(doc_, &Document::layersChanged, this, &CanvasView::onLayersChanged);
         connect(doc_, &Document::framesChanged, this, &CanvasView::onFramesChanged);
+        connect(doc_, &Document::sizeChanged, this, &CanvasView::onSizeChanged);
         connect(doc_, &Document::onionChanged, this, [this] {
             invalidateOnion();
             update();
@@ -394,6 +395,17 @@ void CanvasView::onLayersChanged()
 void CanvasView::onFramesChanged()
 {
     clampIndices();
+}
+
+// Tamanho da tela ou Redimensionar (e o desfazer deles): composto do tamanho novo e vista ajustada.
+void CanvasView::onSizeChanged()
+{
+    composite_ = QImage();
+    compositeDirty_ = true;
+    invalidateOnion();
+    clearHover();
+    zoomToFit();
+    update();
 }
 
 bool CanvasView::showsBrushFootprint() const

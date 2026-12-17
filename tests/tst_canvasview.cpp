@@ -5,6 +5,7 @@
 
 #include <cmath>
 
+#include "CanvasOps.h"
 #include "CanvasView.h"
 #include "Document.h"
 #include "Theme.h"
@@ -213,6 +214,25 @@ private slots:
         expected.fit(QSize(16, 16), QSize(640, 480));
         QCOMPARE(view->view().zoom(), expected.zoom());
         QCOMPARE(view->view().offset(), expected.offset());
+    }
+
+    void sizeChangeRefitsAndRecomposes()
+    {
+        view->zoomOut(); // mesmo com a vista mexida, o tamanho novo ajusta de novo
+        QVERIFY(resizeCanvas(*doc, QSize(32, 24), CanvasAnchor{0, 0}));
+        ViewTransform expected;
+        expected.fit(QSize(32, 24), view->size());
+        QCOMPARE(view->view().zoom(), expected.zoom());
+        QCOMPARE(view->view().offset(), expected.offset());
+        // O composto acompanha: pintar no canto novo funciona e aparece.
+        drag(Qt::LeftButton, {31, 23}, {31, 23});
+        QCOMPARE(doc->sprite().cel(0, 0).pixel(31, 23), primary);
+        QVERIFY(!view->grab().isNull());
+        doc->undoStack().undo(); // o traço
+        doc->undoStack().undo(); // o tamanho
+        expected.fit(QSize(16, 16), view->size());
+        QCOMPARE(view->view().zoom(), expected.zoom());
+        QVERIFY(!view->grab().isNull());
     }
 
     void leftDragPaintsPrimary()

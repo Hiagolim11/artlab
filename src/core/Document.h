@@ -38,6 +38,8 @@ public:
     void notifyStructureAboutToChange() { emit structureAboutToChange(); }
     // Quadros adicionados, removidos, reordenados ou com duração alterada.
     void notifyFramesChanged() { emit framesChanged(); }
+    // O tamanho do sprite mudou (Tamanho da tela, Redimensionar sprite, ou o desfazer deles).
+    void notifySizeChanged() { emit sizeChanged(); }
 
     // Onion skin: configuração da tela salva no projeto; não entra no desfazer.
     // Limita antes/depois a 0–10 e a opacidade a 0–100; igual à atual não faz nada.
@@ -57,6 +59,7 @@ signals:
     void layersChanged();
     void structureAboutToChange();
     void framesChanged();
+    void sizeChanged();
     void onionChanged();
     void paletteChanged();
 

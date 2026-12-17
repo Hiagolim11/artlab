@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AnimationPlayer.h"
+#include "CanvasOps.h"
 #include "ExportDialog.h"
 #include "Import.h"
 #include "Recovery.h"
@@ -84,6 +85,9 @@ public:
     std::function<QString(const QString& title, const QString& suggested, const QString& filter)> askSaveFile;
     std::function<std::optional<ExportRequest>(const ExportRequest& initial)> askExport;
     std::function<std::optional<SliceOptions>(const QImage& image)> askSlice;
+    // Imagem › Tamanho da tela… e Redimensionar sprite… (nullopt = cancelou).
+    std::function<std::optional<std::pair<QSize, CanvasAnchor>>(QSize current)> askCanvasSize;
+    std::function<std::optional<QSize>(QSize current)> askSpriteSize;
     // Yes = restaurar, Discard = descartar, outro = perguntar de novo da próxima vez.
     std::function<QMessageBox::StandardButton(const RecoveryEntry& entry)> askRestore;
     // Projeto acima do limite de pixels ao abrir: true = abrir mesmo assim.
@@ -129,6 +133,8 @@ private:
     void deselect();
     void flip(Qt::Orientation orientation);
     void rotate(bool clockwise);
+    void onCanvasSize();
+    void onSpriteSize();
     void updateTitle();
     void updateSizeLabel();
     void updateZoomLabel(int zoom);

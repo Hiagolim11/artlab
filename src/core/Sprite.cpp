@@ -127,6 +127,13 @@ SpriteStructure Sprite::structureSnapshot() const
     return SpriteStructure{layersSnapshot(), frames_};
 }
 
+void Sprite::restoreSized(QSize size, SpriteStructure structure)
+{
+    Q_ASSERT(size.width() >= 1 && size.height() >= 1 && size.width() <= kMaxSize && size.height() <= kMaxSize);
+    size_ = size;
+    restoreStructure(std::move(structure));
+}
+
 void Sprite::restoreStructure(SpriteStructure structure)
 {
     Q_ASSERT(!structure.frames.empty());
