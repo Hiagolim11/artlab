@@ -205,7 +205,6 @@ PreferencesDialog::PreferencesDialog(ThemeManager* themes, QWidget* parent)
         InterfaceMode mode;
     };
     const ModeOption modeOptions[] = {
-        {&uiAuto_, "ui-auto", tr("Automática"), InterfaceMode::Automatic},
         {&uiClassic_, "ui-classic", tr("Clássica"), InterfaceMode::Classic},
         {&uiTouch_, "ui-touch", tr("Toque"), InterfaceMode::Touch},
     };
@@ -255,9 +254,7 @@ void PreferencesDialog::accept()
 {
     themes_->setTheme(selectedTheme());
     themes_->setEffectsLevel(selectedLevel());
-    saveInterfaceMode(uiTouch_->isChecked() ? InterfaceMode::Touch
-                      : uiClassic_->isChecked() ? InterfaceMode::Classic
-                                                : InterfaceMode::Automatic);
+    saveInterfaceMode(uiTouch_->isChecked() ? InterfaceMode::Touch : InterfaceMode::Classic);
     savePenOnly(penOnly_->isChecked());
     QDialog::accept();
 }

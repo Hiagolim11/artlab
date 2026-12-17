@@ -23,7 +23,6 @@ add_library(artlab_ui STATIC
     TouchShell.cpp
     TouchColorDialog.cpp
     DialogPresentation.cpp
-    AndroidShare.cpp
     LicensesDialog.cpp
 )
 target_include_directories(artlab_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -42,8 +41,8 @@ qt_add_resources(artlab_ui "artlab_resources"
     BASE "${CMAKE_SOURCE_DIR}/resources"
     FILES ${ARTLAB_RESOURCE_FILES})
 
-# Licenças embutidas (":/licenses/<arquivo>") para Ajuda › Licenças…, inclusive no Android, que não
-# instala a pasta licenses. Mesma lista que src/app instala nos pacotes do desktop.
+# Licenças embutidas (":/licenses/<arquivo>") para Ajuda › Licenças…. Mesma lista que src/app instala
+# nos pacotes.
 set(ARTLAB_LICENSE_SOURCES
     "${CMAKE_SOURCE_DIR}/packaging/licenses/TERCEIROS.txt"
     "${CMAKE_SOURCE_DIR}/packaging/licenses/LGPL-3.0.txt"

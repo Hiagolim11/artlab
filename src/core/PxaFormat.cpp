@@ -196,7 +196,7 @@ bool savePxa(const Sprite& sprite, const QString& path, QString* error)
     const QByteArray bytes(static_cast<const char*>(buffer), qsizetype(size));
     mz_free(buffer);
 
-    if (!writeFileBytes(path, bytes, writeModeFor(path))) {
+    if (!writeFileBytes(path, bytes)) {
         setError(error, saveError());
         return false;
     }

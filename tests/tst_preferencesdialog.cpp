@@ -88,12 +88,11 @@ private slots:
     void interfaceChoicePersists()
     {
         PreferencesDialog d(themes_.get());
-        auto* autoRadio = d.findChild<QRadioButton*>(QStringLiteral("ui-auto"));
+        QVERIFY(!d.findChild<QRadioButton*>(QStringLiteral("ui-auto")));
         auto* touch = d.findChild<QRadioButton*>(QStringLiteral("ui-touch"));
         auto* classic = d.findChild<QRadioButton*>(QStringLiteral("ui-classic"));
-        QVERIFY(autoRadio && touch && classic);
-        QVERIFY(autoRadio->isChecked());
-        QCOMPARE(autoRadio->text(), QStringLiteral("Automática"));
+        QVERIFY(touch && classic);
+        QVERIFY(classic->isChecked());
         QCOMPARE(classic->text(), QStringLiteral("Clássica"));
         QCOMPARE(touch->text(), QStringLiteral("Toque"));
         touch->click();
@@ -130,7 +129,7 @@ private slots:
         d.findChild<QRadioButton*>(QStringLiteral("ui-touch"))->click();
         d.findChild<QCheckBox*>(QStringLiteral("pen-only"))->click();
         button(d, QStringLiteral("Cancelar"))->click();
-        QCOMPARE(loadInterfaceMode(), InterfaceMode::Automatic);
+        QCOMPARE(loadInterfaceMode(), InterfaceMode::Classic);
         QVERIFY(!loadPenOnly());
     }
 

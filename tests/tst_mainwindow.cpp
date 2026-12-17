@@ -211,35 +211,6 @@ QByteArray pxaBytes(const QString& dir, QRgb color)
     QFile f(path);
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
 }
-// Nome → bytes de cada arquivo de um .zip.
-QMap<QString, QByteArray> unzip(const QString& path)
-{
-    QMap<QString, QByteArray> out;
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly))
-        return out;
-    const QByteArray data = f.readAll();
-    mz_zip_archive zip{};
-    if (!mz_zip_reader_init_mem(&zip, data.constData(), size_t(data.size()), 0))
-        return out;
-    for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip); ++i) {
-        mz_zip_archive_file_stat st;
-        mz_zip_reader_file_stat(&zip, i, &st);
-        size_t size = 0;
-        void* p = mz_zip_reader_extract_to_heap(&zip, i, &size, 0);
-        out.insert(QString::fromUtf8(st.m_filename), QByteArray(static_cast<const char*>(p), qsizetype(size)));
-        mz_free(p);
-    }
-    mz_zip_reader_end(&zip);
-    return out;
-}
-
-MainWindowOptions androidOptions()
-{
-    MainWindowOptions o;
-    o.android = true;
-    return o;
-}
 } // namespace
 
 class TstMainWindow : public QObject
@@ -493,21 +464,6 @@ private slots:
         QCOMPARE(asked, 0);
     }
 
-    void suspendWritesRecoveryCopy()
-    {
-        MainWindow w(nullptr, touchOptions());
-        hook(w, QMessageBox::Discard);
-        showAt(w, QSize(360, 740));
-        QVERIFY(w.themes()->clockRunning());
-        paint(*w.document(), {1, 1}, {2, 2});
-        QVERIFY(recoveryFiles().isEmpty());
-        w.onApplicationStateChanged(Qt::ApplicationSuspended);
-        QCOMPARE(recoveryFiles().size(), 2);
-        QVERIFY(!w.themes()->clockRunning());
-        w.onApplicationStateChanged(Qt::ApplicationActive);
-        QVERIFY(w.themes()->clockRunning());
-    }
-
     void rotateDuringStrokeKeepsStroke()
     {
         MainWindow w(nullptr, touchOptions());
@@ -605,160 +561,7 @@ private slots:
         QVERIFY2(visible >= 10, qPrintable(QString::number(visible)));
     }
 
-    // ---- Android: exportar, compartilhar, recentes, licenças ----
-
-    void androidUsesWidgetMenuBar()
-    {
-        // A barra de menus nativa do Android vira uma barra "ArtLab ⋮" por cima do app.
-        QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar, false);
-        {
-            MainWindow w(nullptr, androidOptions());
-            QVERIFY(QCoreApplication::testAttribute(Qt::AA_DontUseNativeMenuBar));
-        }
-        QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar, false);
-        MainWindow desktop;
-        QVERIFY(!QCoreApplication::testAttribute(Qt::AA_DontUseNativeMenuBar));
-    }
-
-    void androidExportSheetWritesZip()
-    {
-        QTemporaryDir out;
-        MainWindow w(nullptr, androidOptions());
-        hook(w, QMessageBox::Discard);
-        QString suggested;
-        w.askSaveFile = [&](const QString&, const QString& s, const QString&) {
-            suggested = s;
-            return out.filePath(QStringLiteral("x.zip"));
-        };
-        exportVia(w, ExportKind::Spritesheet, QString());
-        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
-        QCOMPARE(QFileInfo(suggested).fileName(), QStringLiteral("Sem título.zip"));
-        const QMap<QString, QByteArray> files = unzip(out.filePath(QStringLiteral("x.zip")));
-        QCOMPARE(files.keys(), (QStringList{QStringLiteral("x.json"), QStringLiteral("x.png")}));
-        QCOMPARE(QImage::fromData(files.value(QStringLiteral("x.png"))).size(), QSize(32, 32));
-        QVERIFY(files.value(QStringLiteral("x.json")).contains("x.png"));
-    }
-
-    void androidExportGifWritesSingleFile()
-    {
-        QTemporaryDir out;
-        MainWindow w(nullptr, androidOptions());
-        hook(w, QMessageBox::Discard);
-        findAction(&w, QStringLiteral("Novo quadro"))->trigger();
-        QString suggested;
-        w.askSaveFile = [&](const QString&, const QString& s, const QString&) {
-            suggested = s;
-            return out.filePath(QStringLiteral("a.gif"));
-        };
-        exportVia(w, ExportKind::Gif, QString());
-        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
-        QCOMPARE(QFileInfo(suggested).fileName(), QStringLiteral("Sem título.gif"));
-        QImageReader reader(out.filePath(QStringLiteral("a.gif")));
-        QCOMPARE(reader.imageCount(), 2);
-        QCOMPARE(QDir(out.path()).entryList(QDir::Files), QStringList{QStringLiteral("a.gif")});
-    }
-
-    void androidExportCancelAtFileDoesNothing()
-    {
-        MainWindow w(nullptr, androidOptions());
-        hook(w, QMessageBox::Discard);
-        exportVia(w, ExportKind::Gif, QString()); // askSaveFile do gancho devolve "" = cancelou
-        QVERIFY(errors.isEmpty());
-    }
-
-    void shareWritesFileAndCallsHook()
-    {
-        MainWindow w(nullptr, androidOptions());
-        hook(w, QMessageBox::Discard);
-        QString sharedPath, sharedMime;
-        w.shareFile = [&](const QString& path, const QString& mime) {
-            sharedPath = path;
-            sharedMime = mime;
-            return true;
-        };
-        w.askExport = [](const ExportRequest& in) {
-            ExportRequest r = in;
-            r.kind = ExportKind::Gif;
-            r.path.clear();
-            return std::optional<ExportRequest>(r);
-        };
-        auto* share = w.findChild<QAction*>(QStringLiteral("share"));
-        QVERIFY(share);
-        QCOMPARE(share->text(), QStringLiteral("Compartilhar…"));
-        share->trigger();
-        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
-        QCOMPARE(sharedMime, QStringLiteral("image/gif"));
-        const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/share/");
-        QVERIFY2(sharedPath.startsWith(cache), qPrintable(sharedPath));
-        QCOMPARE(QFileInfo(sharedPath).fileName(), QStringLiteral("Sem título.gif"));
-        QVERIFY(QImageReader(sharedPath).canRead());
-    }
-
-    void shareZipForSequence()
-    {
-        MainWindow w(nullptr, androidOptions());
-        hook(w, QMessageBox::Discard);
-        findAction(&w, QStringLiteral("Novo quadro"))->trigger();
-        QString sharedPath, sharedMime;
-        w.shareFile = [&](const QString& path, const QString& mime) {
-            sharedPath = path;
-            sharedMime = mime;
-            return true;
-        };
-        w.askExport = [](const ExportRequest& in) {
-            ExportRequest r = in;
-            r.kind = ExportKind::PngSequence;
-            r.path.clear();
-            return std::optional<ExportRequest>(r);
-        };
-        w.findChild<QAction*>(QStringLiteral("share"))->trigger();
-        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
-        QCOMPARE(sharedMime, QStringLiteral("application/zip"));
-        QCOMPARE(QFileInfo(sharedPath).fileName(), QStringLiteral("Sem título.zip"));
-        QCOMPARE(unzip(sharedPath).size(), 2);
-    }
-
-    void shareHiddenOnDesktop()
-    {
-        MainWindow w;
-        auto* share = w.findChild<QAction*>(QStringLiteral("share"));
-        QVERIFY(!share || !share->isVisible());
-    }
-
-    void shareFailureShowsError()
-    {
-        MainWindow w(nullptr, androidOptions());
-        hook(w, QMessageBox::Discard);
-        w.shareFile = [](const QString&, const QString&) { return false; };
-        w.askExport = [](const ExportRequest& in) {
-            ExportRequest r = in;
-            r.kind = ExportKind::Gif;
-            return std::optional<ExportRequest>(r);
-        };
-        w.findChild<QAction*>(QStringLiteral("share"))->trigger();
-        QCOMPARE(errors.size(), 1);
-    }
-
-    void recentContentUriFailsWithHint()
-    {
-        const QString uri = QStringLiteral("content://nada/1");
-        QSettings().setValue(QStringLiteral("arquivos/recentes"), QStringList{uri});
-        MainWindow w(nullptr, androidOptions());
-        hook(w, QMessageBox::Discard);
-        findAction(&w, QStringLiteral("&1 1"))->trigger();
-        QCOMPARE(errors, QStringList{QStringLiteral("Não consegui abrir. Abra de novo por Abrir…")});
-        QVERIFY(w.recentFiles().isEmpty());
-    }
-
-    void aboutOnAndroidPointsToLicenses()
-    {
-        MainWindow w(nullptr, androidOptions());
-        QString text;
-        w.showAbout = [&](const QString&, const QString& body) { text = body; };
-        findAction(&w, QStringLiteral("Sobre o ArtLab…"))->trigger();
-        QVERIFY2(text.endsWith(QStringLiteral("As licenças completas estão em Ajuda › Licenças…")), qPrintable(text));
-        QVERIFY(!text.contains(QStringLiteral("na pasta licenses")));
-    }
+    // ---- Licenças ----
 
     void licensesActionInHelpMenu()
     {

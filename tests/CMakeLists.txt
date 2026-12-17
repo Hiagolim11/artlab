@@ -67,15 +67,6 @@ add_test(NAME version_tag_without_v
 set_tests_properties(version_tag_without_v PROPERTIES WILL_FAIL TRUE)
 add_test(NAME version_tag_from_cmakelists
     COMMAND ${CMAKE_COMMAND} -DTAG=v${PROJECT_VERSION} -P ${ARTLAB_CHECK_VERSION})
-
-# Código de versão do Android: maior×10000 + menor×100 + correção.
-set(ARTLAB_VERSION_CODE "${CMAKE_SOURCE_DIR}/packaging/android/version_code.cmake")
-add_test(NAME android_version_code
-    COMMAND ${CMAKE_COMMAND} -DVERSION=0.1.0 -P ${ARTLAB_VERSION_CODE})
-set_tests_properties(android_version_code PROPERTIES PASS_REGULAR_EXPRESSION "versionCode=100\n")
-add_test(NAME android_version_code_big
-    COMMAND ${CMAKE_COMMAND} -DVERSION=2.13.7 -P ${ARTLAB_VERSION_CODE})
-set_tests_properties(android_version_code_big PROPERTIES PASS_REGULAR_EXPRESSION "versionCode=21307\n")
 artlab_add_test(uimode UI)
 artlab_add_test(touchgestures UI)
 artlab_add_test(touchshell UI)

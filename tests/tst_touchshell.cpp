@@ -4,6 +4,7 @@
 #include <QLabel>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QScroller>
 #include <QToolButton>
 
 #include "TouchLayout.h"
@@ -235,6 +236,35 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(!context->isVisible());
         QCOMPARE(canvas->height(), canvasHeight);
+    }
+
+    void stripsScrollWithFingerNotMouse()
+    {
+        // Tela de toque no Windows/Linux: o dedo arrasta as faixas; o mouse segue só clicando.
+        make(12);
+        showAt(QSize(320, 568));
+        auto* tools = qobject_cast<QScrollArea*>(part("touch-tools"));
+        QVERIFY(tools);
+        QWidget* vp = tools->viewport();
+        QVERIFY(tools->horizontalScrollBar()->maximum() > 0);
+        QVERIFY(QScroller::hasScroller(vp));
+
+        const QPoint from(vp->width() - 10, vp->height() / 2);
+        QTest::mousePress(vp, Qt::LeftButton, {}, from);
+        for (int i = 1; i <= 10; ++i)
+            QTest::mouseMove(vp, from - QPoint(20 * i, 0), 10);
+        QTest::mouseRelease(vp, Qt::LeftButton, {}, from - QPoint(200, 0));
+        QTest::qWait(100);
+        QCOMPARE(tools->horizontalScrollBar()->value(), 0);
+
+        QPointingDevice* finger = QTest::createTouchDevice();
+        QTest::touchEvent(vp, finger).press(0, from);
+        for (int i = 1; i <= 10; ++i) {
+            QTest::qWait(10);
+            QTest::touchEvent(vp, finger).move(0, from - QPoint(20 * i, 0));
+        }
+        QTest::touchEvent(vp, finger).release(0, from - QPoint(200, 0));
+        QTRY_VERIFY(tools->horizontalScrollBar()->value() > 0);
     }
 
     void smallPhoneToolsScrollAndSheetCapped()

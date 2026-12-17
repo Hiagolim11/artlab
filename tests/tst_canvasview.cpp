@@ -194,7 +194,7 @@ private slots:
 
     void resizeRefitsUntilUserMovesView()
     {
-        // No Android a janela aparece num tamanho provisório e o sistema a estica logo depois.
+        // A janela pode aparecer num tamanho provisório e o sistema esticá-la logo depois.
         view->resize(300, 700);
         ViewTransform expected;
         expected.fit(QSize(16, 16), QSize(300, 700));

@@ -51,7 +51,6 @@ private:
     QRadioButton* full_;
     QRadioButton* reduced_;
     QRadioButton* off_;
-    QRadioButton* uiAuto_;
     QRadioButton* uiClassic_;
     QRadioButton* uiTouch_;
     QCheckBox* penOnly_;

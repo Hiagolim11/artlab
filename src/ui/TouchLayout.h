@@ -2,7 +2,7 @@
 
 #include <QSize>
 
-// Arranjo da janela de toque, pelo tamanho da janela em pixels lógicos (dp no Android):
+// Arranjo da janela de toque, pelo tamanho da janela em pixels lógicos:
 // Tablet se largura ≥ 900 e altura ≥ 600; senão Deitado se altura < 500 e largura ≥ 600;
 // senão Em pé (inclusive qualquer tamanho estranho).
 enum class TouchLayout { Portrait, Landscape, Tablet };

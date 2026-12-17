@@ -197,33 +197,6 @@ private slots:
         QVERIFY(!okButton(&d)->isEnabled());
     }
 
-    void shareModeHidesPath()
-    {
-        auto sprite = makeSprite();
-        ExportDialog d(*sprite, ExportRequest{});
-        d.setShareMode(true);
-        d.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&d));
-        QVERIFY(!child<QLineEdit>(&d, "pathEdit")->isVisible());
-        QVERIFY(!child<QPushButton>(&d, "browseButton")->isVisible());
-        QCOMPARE(okButton(&d)->text(), QStringLiteral("Compartilhar"));
-        QVERIFY(okButton(&d)->isEnabled());
-        QVERIFY(d.request().path.isEmpty());
-    }
-
-    void fileChosenLaterHidesPath()
-    {
-        auto sprite = makeSprite();
-        ExportDialog d(*sprite, ExportRequest{});
-        d.setFileChosenLater(true);
-        d.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&d));
-        QVERIFY(!child<QLineEdit>(&d, "pathEdit")->isVisible());
-        QCOMPARE(okButton(&d)->text(), QStringLiteral("Exportar"));
-        QVERIFY(okButton(&d)->isEnabled());
-        QVERIFY(d.request().path.isEmpty());
-    }
-
     void browseUsesHook()
     {
         auto sprite = makeSprite();
