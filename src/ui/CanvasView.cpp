@@ -293,6 +293,9 @@ void CanvasView::zoomToFit()
         return;
     const int before = view_.zoom();
     view_.fit(spriteSize(), size());
+    fitted_ = true;
+    fitZoom_ = view_.zoom();
+    fitOffset_ = view_.offset();
     if (view_.zoom() != before)
         emit zoomChanged(view_.zoom());
     update();
@@ -528,8 +531,12 @@ void CanvasView::paintEvent(QPaintEvent* ev)
 void CanvasView::resizeEvent(QResizeEvent* ev)
 {
     QWidget::resizeEvent(ev);
-    if (isVisible())
+    if (!isVisible())
+        return;
+    if (fitPending_)
         fitIfPending();
+    else if (fitted_ && doc_ && view_.zoom() == fitZoom_ && view_.offset() == fitOffset_)
+        zoomToFit(); // a vista ainda é a do último ajuste: acompanha o novo tamanho
 }
 
 void CanvasView::showEvent(QShowEvent* ev)

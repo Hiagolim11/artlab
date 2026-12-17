@@ -576,6 +576,19 @@ private slots:
 
     // ---- Android: exportar, compartilhar, recentes, licenças ----
 
+    void androidUsesWidgetMenuBar()
+    {
+        // A barra de menus nativa do Android vira uma barra "ArtLab ⋮" por cima do app.
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar, false);
+        {
+            MainWindow w(nullptr, androidOptions());
+            QVERIFY(QCoreApplication::testAttribute(Qt::AA_DontUseNativeMenuBar));
+        }
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar, false);
+        MainWindow desktop;
+        QVERIFY(!QCoreApplication::testAttribute(Qt::AA_DontUseNativeMenuBar));
+    }
+
     void androidExportSheetWritesZip()
     {
         QTemporaryDir out;

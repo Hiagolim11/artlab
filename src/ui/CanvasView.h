@@ -159,6 +159,11 @@ private:
     bool gridVisible_ = true;
     int customGrid_ = 0;
     bool fitPending_ = false;
+    // Vista do último "ajustar" (ao abrir ou pelo menu). Enquanto a vista for essa, mudar o tamanho
+    // do canvas ajusta de novo: no Android a janela aparece num tamanho e o sistema a estica depois.
+    bool fitted_ = false;
+    int fitZoom_ = 0;
+    QPointF fitOffset_;
 
     QImage composite_;
     bool compositeDirty_ = true;

@@ -115,6 +115,10 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     , options_(options)
 {
     setTouchUi(options_.touch);
+    // No Android a barra de menus nativa vira uma barra de ação ("ArtLab ⋮") por cima do app. Com a
+    // barra de menus dos widgets, o modo toque a esconde (o ☰ mostra os mesmos submenus).
+    if (options_.android)
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
     askSaveChanges = [this](const QString& docName) {
         QMessageBox box(QMessageBox::Warning, tr("ArtLab"), tr("Salvar alterações em \"%1\"?").arg(docName),
                         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);

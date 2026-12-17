@@ -192,6 +192,29 @@ private slots:
         QVERIFY(view->gridVisible());
     }
 
+    void resizeRefitsUntilUserMovesView()
+    {
+        // No Android a janela aparece num tamanho provisório e o sistema a estica logo depois.
+        view->resize(300, 700);
+        ViewTransform expected;
+        expected.fit(QSize(16, 16), QSize(300, 700));
+        QCOMPARE(view->view().zoom(), expected.zoom());
+        QCOMPARE(view->view().offset(), expected.offset());
+        // Depois que o usuário mexe na vista, mudar o tamanho não a desfaz.
+        view->zoomOut();
+        const int zoom = view->view().zoom();
+        const QPointF offset = view->view().offset();
+        view->resize(500, 400);
+        QCOMPARE(view->view().zoom(), zoom);
+        QCOMPARE(view->view().offset(), offset);
+        // "Ajustar à janela" volta a acompanhar o tamanho.
+        view->zoomToFit();
+        view->resize(640, 480);
+        expected.fit(QSize(16, 16), QSize(640, 480));
+        QCOMPARE(view->view().zoom(), expected.zoom());
+        QCOMPARE(view->view().offset(), expected.offset());
+    }
+
     void leftDragPaintsPrimary()
     {
         drag(Qt::LeftButton, {1, 1}, {4, 1});
