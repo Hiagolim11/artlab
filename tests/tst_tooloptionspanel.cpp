@@ -111,6 +111,26 @@ private slots:
         child<QSpinBox>(p, "sizeSpin")->setValue(2);
         QVERIFY(!check->isEnabled());
     }
+
+    void inkComboRoundTrip()
+    {
+        ToolOptionsPanel p;
+        QCOMPARE(p.options().ink, Ink::Normal);
+        auto* combo = child<QComboBox>(p, "inkCombo");
+        QCOMPARE(combo->count(), 3);
+        QCOMPARE(combo->itemText(0), QStringLiteral("Normal"));
+        QCOMPARE(combo->itemText(1), QStringLiteral("Sombrear"));
+        QCOMPARE(combo->itemText(2), QStringLiteral("Pontilhado"));
+        QSignalSpy spy(&p, &ToolOptionsPanel::optionsChanged);
+        combo->setCurrentIndex(1);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.last().at(0).value<ToolOptions>().ink, Ink::Shade);
+        ToolOptions o = p.options();
+        o.ink = Ink::Dither;
+        p.setOptions(o);
+        QCOMPARE(combo->currentIndex(), 2);
+        QCOMPARE(p.options().ink, Ink::Dither);
+    }
 };
 
 QTEST_MAIN(TstToolOptionsPanel)

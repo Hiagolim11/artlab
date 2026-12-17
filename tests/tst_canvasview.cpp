@@ -1012,6 +1012,54 @@ private slots:
         QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({-1, -1}));
         QCOMPARE(px(15, 15), 0u);
     }
+
+    void pencilShadeUsesButtonDirection()
+    {
+        const QRgb A = qRgb(10, 10, 10), B = qRgb(100, 100, 100), C = qRgb(200, 200, 200);
+        doc->sprite().palette().setColors({A, B, C});
+        setPixel(2, 2, B);
+        setPixel(4, 4, B);
+        ToolOptions o;
+        o.ink = Ink::Shade;
+        view->setToolOptions(o);
+        view->setTool(Tool::Pencil);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({2, 2}));
+        QCOMPARE(px(2, 2), A);
+        QTest::mouseClick(view.get(), Qt::RightButton, {}, at({4, 4}));
+        QCOMPARE(px(4, 4), C);
+    }
+
+    void pencilDitherPaintsCheckerboard()
+    {
+        ToolOptions o;
+        o.ink = Ink::Dither;
+        view->setToolOptions(o);
+        view->setTool(Tool::Pencil);
+        drag(Qt::LeftButton, {0, 0}, {3, 0});
+        QCOMPARE(px(0, 0), primary);
+        QCOMPARE(px(2, 0), primary);
+        QCOMPARE(px(1, 0), 0u);
+        QCOMPARE(px(3, 0), 0u);
+    }
+
+    void eraserAndShapesIgnoreInk()
+    {
+        const QRgb A = qRgb(10, 10, 10), B = qRgb(100, 100, 100);
+        doc->sprite().palette().setColors({A, B});
+        setPixel(2, 2, B);
+        ToolOptions o;
+        o.ink = Ink::Shade;
+        view->setToolOptions(o);
+        view->setTool(Tool::Eraser);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({2, 2}));
+        QCOMPARE(px(2, 2), 0u);
+        o.ink = Ink::Dither;
+        view->setToolOptions(o);
+        view->setTool(Tool::Line);
+        drag(Qt::LeftButton, {0, 5}, {3, 5});
+        for (int x = 0; x <= 3; ++x)
+            QCOMPARE(px(x, 5), primary);
+    }
 };
 
 QTEST_MAIN(TstCanvasView)

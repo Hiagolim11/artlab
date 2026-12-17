@@ -701,8 +701,12 @@ void CanvasView::pressAt(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifi
     case Tool::Eraser: {
         commitFloating();
         const auto mode = tool == Tool::Eraser ? StrokeSession::Mode::Erase : StrokeSession::Mode::Paint;
-        auto stroke = std::make_unique<StrokeSession>(*doc_, layer_, frame_, color, mode,
-                                                      StrokeOptions{options_.brush, options_.symmetry, tiled_});
+        StrokeOptions so{options_.brush, options_.symmetry, tiled_};
+        if (tool == Tool::Pencil) { // a tinta é só do Lápis; o botão dá o sentido do sombreamento
+            so.ink = options_.ink;
+            so.shadeStep = primary ? -1 : 1;
+        }
+        auto stroke = std::make_unique<StrokeSession>(*doc_, layer_, frame_, color, mode, so);
         if (!stroke->isActive())
             return;
         stroke_ = std::move(stroke);

@@ -32,6 +32,7 @@ private:
     QSize spriteSize_;
     QSpinBox* sizeSpin_ = nullptr;
     QComboBox* tipCombo_ = nullptr;
+    QComboBox* inkCombo_ = nullptr;
     QCheckBox* pixelPerfectCheck_ = nullptr;
     QCheckBox* filledCheck_ = nullptr;
     QCheckBox* contiguousCheck_ = nullptr;
