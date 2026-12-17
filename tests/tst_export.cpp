@@ -7,6 +7,7 @@
 
 #include "Export.h"
 #include "Sprite.h"
+#include "Tags.h"
 
 
 class TstExport : public QObject
@@ -205,6 +206,45 @@ private slots:
         QCOMPARE(frames.at(0).toObject().value("filename").toString(), QStringLiteral("x_000"));
         QCOMPARE(frames.at(0).toObject().value("duration").toInt(), 200);
         QCOMPARE(frames.at(1).toObject().value("duration").toInt(), 300);
+    }
+
+    void jsonHasFrameTags()
+    {
+        s->addFrame(100);
+        s->tags() = {FrameTag{QStringLiteral("walk"), 1, 3, qRgb(0x3A, 0x8F, 0xC0), TagDirection::Reverse}};
+        QList<QRect> rects;
+        const ExportOptions o = opts();
+        const QImage img = buildSpritesheet(*s, o, sheet(SheetLayout::Row), &rects);
+        const QJsonObject meta = QJsonDocument::fromJson(spritesheetJson(*s, o, rects, QStringLiteral("x.png"), img.size()))
+                                     .object().value("meta").toObject();
+        const QJsonArray tags = meta.value("frameTags").toArray();
+        QCOMPARE(tags.size(), 1);
+        const QJsonObject expected{{"name", "walk"}, {"from", 1}, {"to", 3}, {"direction", "reverse"}, {"color", "#3a8fc0ff"}};
+        QCOMPARE(tags.at(0).toObject(), expected);
+
+        s->tags().clear();
+        const QJsonObject none = QJsonDocument::fromJson(spritesheetJson(*s, o, rects, QStringLiteral("x.png"), img.size()))
+                                     .object().value("meta").toObject();
+        QVERIFY(none.value("frameTags").isArray());
+        QCOMPARE(none.value("frameTags").toArray().size(), 0);
+    }
+
+    void frameTagsFollowRange()
+    {
+        s->addFrame(100);
+        s->tags() = {FrameTag{QStringLiteral("walk"), 1, 3, qRgb(0x3A, 0x8F, 0xC0), TagDirection::Forward}};
+        auto tagsFor = [this](int first, int last) {
+            QList<QRect> rects;
+            const ExportOptions o = opts(1, true, first, last);
+            const QImage img = buildSpritesheet(*s, o, sheet(SheetLayout::Row), &rects);
+            return QJsonDocument::fromJson(spritesheetJson(*s, o, rects, QStringLiteral("x.png"), img.size()))
+                .object().value("meta").toObject().value("frameTags").toArray();
+        };
+        const QJsonArray part = tagsFor(2, 3);
+        QCOMPARE(part.size(), 1);
+        QCOMPARE(part.at(0).toObject().value("from").toInt(), 0);
+        QCOMPARE(part.at(0).toObject().value("to").toInt(), 1);
+        QCOMPARE(tagsFor(0, 0).size(), 0);
     }
 
     void exportSpritesheetWritesBoth()

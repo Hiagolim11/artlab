@@ -12,6 +12,7 @@
 
 #include "PxaFormat.h"
 #include "Sprite.h"
+#include "Tags.h"
 
 namespace {
 
@@ -107,6 +108,43 @@ private slots:
         QCOMPARE(r->onion().after, 0);
         QCOMPARE(r->onion().opacityPercent, 55);
         QVERIFY(!r->onion().enabled);
+    }
+
+    void tagsRoundTrip()
+    {
+        auto sprite = Sprite::create(4, 4);
+        for (int f = 1; f < 6; ++f)
+            sprite->addFrame();
+        FrameTag idle{QStringLiteral("idle"), 0, 1, qRgb(0x4F, 0xA3, 0x4F), TagDirection::Forward};
+        FrameTag walk{QStringLiteral("walk"), 2, 5, qRgb(0x3A, 0x8F, 0xC0), TagDirection::PingPong};
+        sprite->tags() = {idle, walk};
+        QString error;
+        QVERIFY2(savePxa(*sprite, path, &error), qPrintable(error));
+        auto loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QCOMPARE(loaded->tags().size(), size_t(2));
+        QCOMPARE(loaded->tags()[0], idle);
+        QCOMPARE(loaded->tags()[1], walk);
+    }
+
+    void badTagsSkipped()
+    {
+        QByteArray json = minimalJson(1, 4);
+        json.replace(R"("frames":[{"duration":100}])",
+                     R"("frames":[{"duration":100},{"duration":100},{"duration":100},{"duration":100}])");
+        json.replace(R"("cels":[])",
+                     R"("cels":[],"tags":[{"name":"a","from":0,"to":1,"color":"#c03a3aff","direction":"forward"},)"
+                     R"({"name":"b","from":1,"to":2},{"name":"c","from":3,"to":9},)"
+                     R"({"name":"d","from":3,"to":3,"direction":"x","color":"lixo"},7])");
+        writeBytes(path, makeZip({{"project.json", json}}));
+        QString error;
+        auto loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QCOMPARE(loaded->tags().size(), size_t(2));
+        QCOMPARE(loaded->tags()[0].name, QStringLiteral("a"));
+        QCOMPARE(loaded->tags()[1].name, QStringLiteral("d"));
+        QCOMPARE(loaded->tags()[1].direction, TagDirection::Forward);
+        QCOMPARE(loaded->tags()[1].color, FrameTag{}.color);
     }
 
     void archiveUsesDocumentedLayout()
