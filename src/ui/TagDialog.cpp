@@ -39,8 +39,8 @@ TagDialog::TagDialog(const FrameTag& initial, bool editing, QWidget* parent)
     direction_->setCurrentIndex(direction_->findData(int(initial.direction)));
 
     auto* frames = new QLabel(initial.from == initial.to
-                                  ? tr("Quadro %1").arg(initial.from + 1)
-                                  : tr("Quadros %1 a %2").arg(initial.from + 1).arg(initial.to + 1),
+                                  ? QString::number(initial.from + 1)
+                                  : tr("%1 a %2").arg(initial.from + 1).arg(initial.to + 1),
                               this);
     frames->setObjectName(QStringLiteral("tagFrames"));
 
