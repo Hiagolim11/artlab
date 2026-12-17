@@ -5,6 +5,7 @@
 #include "GifEncoder.h"
 #include "PaintCommand.h"
 #include "Sprite.h"
+#include "Tags.h"
 
 #include <QBuffer>
 #include <QColor>
@@ -90,6 +91,12 @@ bool writeFileSafely(const QString& path, const QByteArray& bytes, QString* erro
 QList<int> exportFrameList(const Sprite& sprite, const ExportOptions& options)
 {
     const int count = sprite.frameCount();
+    QList<int> ordered;
+    for (int f : options.frameOrder)
+        if (f >= 0 && f < count)
+            ordered.append(f);
+    if (!ordered.isEmpty())
+        return ordered;
     const int first = std::clamp(options.firstFrame, 0, count - 1);
     int last = options.lastFrame < 0 ? count - 1 : std::clamp(options.lastFrame, 0, count - 1);
     last = std::max(last, first);
@@ -281,4 +288,89 @@ bool exportGif(const Sprite& sprite, const QString& path, const ExportOptions& o
         return false;
     }
     return writeFileSafely(path, bytes, error);
+}
+
+QString tagFileName(const QString& tagName)
+{
+    QString name;
+    for (const QChar c : tagName)
+        name.append(c.isLetterOrNumber() || c == QLatin1Char('-') ? c : QLatin1Char('_'));
+    qsizetype start = 0;
+    qsizetype end = name.size();
+    while (start < end && name.at(start) == QLatin1Char('_'))
+        ++start;
+    while (end > start && name.at(end - 1) == QLatin1Char('_'))
+        --end;
+    name = name.mid(start, end - start);
+    return name.isEmpty() ? QStringLiteral("tag") : name;
+}
+
+QStringList tagExportPaths(const Sprite& sprite, const QString& basePath)
+{
+    const auto [prefix, base] = splitBase(basePath);
+    const QString suffix = QFileInfo(basePath).suffix();
+    const QString ext = suffix.isEmpty() ? QString() : QLatin1Char('.') + suffix;
+    QStringList used; // em minúsculas: no Windows e no macOS "Andar" e "andar" são o mesmo arquivo
+    QStringList paths;
+    for (const FrameTag& tag : sprite.tags()) {
+        const QString stem = base + QLatin1Char('_') + tagFileName(tag.name);
+        QString name = stem;
+        for (int n = 2; used.contains(name.toLower()); ++n)
+            name = stem + QLatin1Char('_') + QString::number(n);
+        used.append(name.toLower());
+        paths.append(prefix + name + ext);
+    }
+    return paths;
+}
+
+ExportOptions tagExportOptions(const ExportOptions& base, const FrameTag& tag, ExportKind kind)
+{
+    ExportOptions options = base;
+    options.firstFrame = tag.from;
+    options.lastFrame = tag.to;
+    options.frameOrder = kind == ExportKind::Gif ? tagSequence(tag) : QList<int>{};
+    return options;
+}
+
+bool exportTags(const Sprite& sprite, ExportKind kind, const QString& basePath, const ExportOptions& options,
+                const SheetOptions& sheet, QStringList* written, QString* error)
+{
+    if (sprite.tags().empty()) {
+        if (error)
+            *error = tr("O sprite não tem tags.");
+        return false;
+    }
+    for (const FrameTag& tag : sprite.tags()) {
+        const QString message = exportSizeError(sprite, kind, tagExportOptions(options, tag, kind), sheet);
+        if (!message.isEmpty()) {
+            if (error)
+                *error = tr("Tag \"%1\": %2").arg(tag.name, message);
+            return false;
+        }
+    }
+    const QStringList paths = tagExportPaths(sprite, basePath);
+    for (qsizetype i = 0; i < paths.size(); ++i) {
+        const FrameTag& tag = sprite.tags().at(size_t(i));
+        const ExportOptions tagOptions = tagExportOptions(options, tag, kind);
+        const QString& path = paths.at(i);
+        bool ok = false;
+        QString main = path;
+        switch (kind) {
+        case ExportKind::Spritesheet:
+            ok = exportSpritesheet(sprite, path, tagOptions, sheet, error);
+            break;
+        case ExportKind::Gif:
+            ok = exportGif(sprite, path, tagOptions, error);
+            break;
+        case ExportKind::PngSequence:
+            ok = exportPngSequence(sprite, path, tagOptions, error);
+            main = pngSequencePaths(path, int(exportFrameList(sprite, tagOptions).size())).value(0);
+            break;
+        }
+        if (!ok)
+            return false;
+        if (written)
+            written->append(main);
+    }
+    return true;
 }

@@ -47,6 +47,12 @@ espelhar, girar, contorno e trocar cor respeitam o formato da seleção.
 camada ou no sprite todo, e só dentro da seleção se houver uma. A **Tolerância** pega também as cores
 parecidas (em %, como no Balde; 0 = só a cor exata). Camadas ocultas ou travadas ficam como estão.
 
+### Exportar por tag
+
+Em **Arquivo › Exportar…**, o campo **Quadros** escolhe o intervalo, **só uma tag** ou **Cada tag num
+arquivo**: com `heroi.png`, sai `heroi_andar.png`, `heroi_pular.png`… (cada spritesheet com o seu
+`.json`). No GIF, a tag toca no sentido dela (ao contrário ou vai e volta).
+
 ## Compilar
 
 Precisa de CMake 3.25+, Ninja, um compilador C++20 (GCC 11+, MSVC 2022) e Qt 6.8.

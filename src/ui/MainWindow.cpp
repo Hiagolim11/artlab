@@ -1238,7 +1238,7 @@ void MainWindow::adoptImported(std::unique_ptr<Sprite> sprite, const QString& er
 
 // ---- Exportar ----
 
-// Parte do último pedido da sessão (tipo, escala, camadas, folha); o intervalo volta a ser
+// Parte do último pedido da sessão (tipo, escala, camadas, folha, tag); o intervalo volta a ser
 // o sprite todo e o nome segue o documento, na pasta da última exportação.
 ExportRequest MainWindow::initialExportRequest() const
 {
@@ -1264,16 +1264,34 @@ void MainWindow::onExport()
     QString error;
     bool ok = false;
     QString shown = QFileInfo(request->path).fileName();
+    if (request->tag == kExportEachTag) {
+        QStringList written;
+        if (!exportTags(sprite, request->kind, request->path, request->options, request->sheet, &written, &error)) {
+            showError(error);
+            return;
+        }
+        shown = QFileInfo(written.value(0)).fileName();
+        if (written.size() > 1) {
+            const QString count = (request->kind == ExportKind::PngSequence ? tr("%1 sequências") : tr("%1 arquivos"))
+                                      .arg(written.size());
+            shown = tr("%1 (%2 … %3)").arg(count, shown, QFileInfo(written.last()).fileName());
+        }
+        statusBar()->showMessage(tr("Exportado: %1").arg(shown), kStatusMs);
+        return;
+    }
+    ExportOptions options = request->options;
+    if (request->tag >= 0 && request->tag < int(sprite.tags().size()))
+        options = tagExportOptions(options, sprite.tags().at(size_t(request->tag)), request->kind);
     switch (request->kind) {
     case ExportKind::Spritesheet:
-        ok = exportSpritesheet(sprite, request->path, request->options, request->sheet, &error);
+        ok = exportSpritesheet(sprite, request->path, options, request->sheet, &error);
         break;
     case ExportKind::Gif:
-        ok = exportGif(sprite, request->path, request->options, &error);
+        ok = exportGif(sprite, request->path, options, &error);
         break;
     case ExportKind::PngSequence: {
-        ok = exportPngSequence(sprite, request->path, request->options, &error);
-        const QStringList paths = pngSequencePaths(request->path, int(exportFrameList(sprite, request->options).size()));
+        ok = exportPngSequence(sprite, request->path, options, &error);
+        const QStringList paths = pngSequencePaths(request->path, int(exportFrameList(sprite, options).size()));
         shown = QFileInfo(paths.first()).fileName();
         if (paths.size() > 1)
             shown = tr("%1 … %2").arg(shown, QFileInfo(paths.last()).fileName());
