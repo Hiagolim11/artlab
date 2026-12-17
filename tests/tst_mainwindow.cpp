@@ -44,6 +44,7 @@
 #include "StartupOptions.h"
 #include "PreviewPanel.h"
 #include "PxaFormat.h"
+#include "Outline.h"
 #include "Recovery.h"
 #include "Sprite.h"
 #include "StrokeSession.h"
@@ -2008,6 +2009,38 @@ private slots:
         QVERIFY(w.canvas()->isTiled());
         a->trigger();
         QVERIFY(!w.canvas()->isTiled());
+    }
+
+    void outlineActionAppliesToCel()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        auto* a = w.findChild<QAction*>(QStringLiteral("outline"));
+        QVERIFY(a);
+        QCOMPARE(a->text(), QStringLiteral("Contorno…"));
+        QCOMPARE(a->shortcut(), QKeySequence(Qt::SHIFT | Qt::Key_O));
+        bool inImage = false;
+        for (QAction* m : w.menuBar()->actions())
+            if (m->text() == QStringLiteral("Imagem") && m->menu()->actions().contains(a))
+                inImage = true;
+        QVERIFY(inImage);
+        w.document()->sprite().ensureCel(0, 0).setPixel(5, 5, qRgba(255, 0, 0, 255));
+        const QRgb K = qRgba(0, 0, 255, 255);
+        QRgb asked = 0;
+        w.askOutline = [&](QRgb color) {
+            asked = color;
+            OutlineOptions o;
+            o.color = K;
+            return std::optional<OutlineOptions>(o);
+        };
+        a->trigger();
+        QCOMPARE(asked, w.findChild<ColorSwatches*>()->primary());
+        QCOMPARE(w.document()->sprite().cel(0, 0).pixel(4, 5), K);
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Contorno"));
+        const int steps = w.document()->undoStack().count();
+        w.askOutline = [](QRgb) { return std::optional<OutlineOptions>(); };
+        a->trigger();
+        QCOMPARE(w.document()->undoStack().count(), steps);
     }
 
     void statusBarShowsSizeZoomAndPosition()

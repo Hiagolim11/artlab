@@ -23,6 +23,7 @@
 #include "RegionOps.h"
 #include "CanvasSizeDialog.h"
 #include "SliceDialog.h"
+#include "OutlineDialog.h"
 #include "SpriteSizeDialog.h"
 #include "Sprite.h"
 #include "TimelinePanel.h"
@@ -164,6 +165,12 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
         if (execDialog(dialog) != QDialog::Accepted)
             return std::nullopt;
         return dialog.size();
+    };
+    askOutline = [this](QRgb color) -> std::optional<OutlineOptions> {
+        OutlineDialog dialog(color, this);
+        if (execDialog(dialog) != QDialog::Accepted)
+            return std::nullopt;
+        return dialog.options();
     };
     askTag = [this](const FrameTag& initial, bool editing) -> std::optional<TagDialogResult> {
         TagDialog dialog(initial, editing, this);
@@ -332,6 +339,9 @@ void MainWindow::createActions()
     image->addSeparator();
     image->addAction(tr("Girar 90° horário"), this, [this] { rotate(true); });
     image->addAction(tr("Girar 90° anti-horário"), this, [this] { rotate(false); });
+    a = image->addAction(tr("Contorno…"), this, &MainWindow::onOutline);
+    a->setObjectName(QStringLiteral("outline"));
+    a->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_O));
     image->addSeparator();
     a = image->addAction(tr("Tamanho da tela…"), this, &MainWindow::onCanvasSize);
     a->setObjectName(QStringLiteral("canvas-size"));
@@ -891,6 +901,13 @@ void MainWindow::rotate(bool clockwise)
 {
     canvas_->finishInteraction();
     rotateSelection(*doc_, canvas_->currentLayer(), canvas_->currentFrame(), clockwise);
+}
+
+void MainWindow::onOutline()
+{
+    canvas_->finishInteraction();
+    if (const auto o = askOutline(swatches_->primary()))
+        outlineSelection(*doc_, canvas_->currentLayer(), canvas_->currentFrame(), *o);
 }
 
 void MainWindow::updateTitle()

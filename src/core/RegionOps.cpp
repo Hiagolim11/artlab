@@ -1,5 +1,7 @@
 #include "RegionOps.h"
 
+#include "Outline.h"
+
 #include <QCoreApplication>
 #include <QPainter>
 #include <QTransform>
@@ -133,4 +135,16 @@ bool rotateSelection(Document& doc, int layer, int frame, bool clockwise)
     return pushRegionEdit(doc, layer, frame, before, after, (r | rotatedRect).intersected(spriteRect(doc)),
                           doc.selection(), selectionAfter,
                           clockwise ? tr("Girar 90° horário") : tr("Girar 90° anti-horário"));
+}
+
+bool outlineSelection(Document& doc, int layer, int frame, const OutlineOptions& o)
+{
+    if (!doc.sprite().isEditable(layer, frame) || doc.sprite().cel(layer, frame).isNull())
+        return false;
+    const QImage before = doc.sprite().cel(layer, frame);
+    const QRect area = regionOf(doc).intersected(spriteRect(doc));
+    if (area.isEmpty())
+        return false;
+    const QImage after = outlined(before, area, o);
+    return pushRegionEdit(doc, layer, frame, before, after, area, doc.selection(), doc.selection(), tr("Contorno"));
 }
