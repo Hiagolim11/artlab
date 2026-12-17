@@ -38,6 +38,66 @@ private slots:
         QCOMPARE(out.pixel(1, 0), 0u);
         QCOMPARE(out.pixel(2, 1), 0u);
     }
+    void wandContiguousStopsAtOtherColor()
+    {
+        const QRgb R = qRgba(255, 0, 0, 255), B = qRgba(0, 0, 255, 255);
+        QImage img(5, 1, QImage::Format_ARGB32);
+        const QRgb row[5] = {R, R, B, R, R};
+        for (int x = 0; x < 5; ++x)
+            img.setPixel(x, 0, row[x]);
+        QCOMPARE(wandRegion(img, img.size(), QPoint(0, 0), 0, true), QRegion(0, 0, 2, 1));
+        QCOMPARE(wandRegion(img, img.size(), QPoint(0, 0), 0, false), QRegion(0, 0, 2, 1) + QRegion(3, 0, 2, 1));
+    }
+
+    void wandToleranceAndEmptyCel()
+    {
+        QCOMPARE(wandRegion(QImage(), QSize(4, 4), QPoint(1, 1), 0, true), QRegion(0, 0, 4, 4));
+        QVERIFY(wandRegion(QImage(), QSize(4, 4), QPoint(9, 1), 0, true).isEmpty());
+        QImage img(2, 1, QImage::Format_ARGB32);
+        img.setPixel(0, 0, qRgba(255, 0, 0, 255));
+        img.setPixel(1, 0, qRgba(250, 5, 0, 255));
+        QCOMPARE(wandRegion(img, img.size(), QPoint(0, 0), 1, true), QRegion(0, 0, 1, 1));
+        QCOMPARE(wandRegion(img, img.size(), QPoint(0, 0), 2, true), QRegion(0, 0, 2, 1));
+    }
+
+    void lassoFillsInsideByCenters()
+    {
+        const QRegion r =
+            lassoRegion({QPoint(1, 1), QPoint(6, 1), QPoint(6, 6), QPoint(1, 6), QPoint(1, 1)}, QSize(10, 10));
+        QVERIFY(r.contains(QPoint(3, 3)));
+        QVERIFY(r.contains(QPoint(1, 1)));
+        QVERIFY(r.contains(QPoint(6, 6)));
+        QVERIFY(r.contains(QPoint(6, 3)));
+        QVERIFY(!r.contains(QPoint(0, 0)));
+        QVERIFY(!r.contains(QPoint(7, 7)));
+        QCOMPARE(r, QRegion(1, 1, 6, 6));
+    }
+
+    void lassoSelfCrossingIsFilled()
+    {
+        // Um "8" deitado: o caminho se cruza no meio, os dois lados ficam cheios.
+        const QRegion r = lassoRegion(
+            {QPoint(0, 0), QPoint(10, 6), QPoint(10, 0), QPoint(0, 6), QPoint(0, 0)}, QSize(12, 8));
+        QVERIFY(r.contains(QPoint(1, 3)));
+        QVERIFY(r.contains(QPoint(9, 3)));
+        QVERIFY(!r.contains(QPoint(5, 0)));
+    }
+
+    void lassoClipsToSprite()
+    {
+        const QRegion r = lassoRegion({QPoint(-5, -5), QPoint(20, -5), QPoint(20, 20), QPoint(-5, 20)}, QSize(8, 8));
+        QCOMPARE(r, QRegion(0, 0, 8, 8));
+        const QRegion dot = lassoRegion({QPoint(3, 3)}, QSize(8, 8));
+        QCOMPARE(dot, QRegion(3, 3, 1, 1));
+    }
+
+    void combineModes()
+    {
+        const QRegion a(0, 0, 4, 4), b(2, 2, 4, 4);
+        QCOMPARE(combineSelection(a, b, SelectionMode::Replace), b);
+        QCOMPARE(combineSelection(a, b, SelectionMode::Add), a.united(b));
+        QCOMPARE(combineSelection(a, b, SelectionMode::Subtract), a.subtracted(b));
+    }
 };
 
 QTEST_MAIN(TstSelectionShapes)
