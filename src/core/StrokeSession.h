@@ -6,6 +6,7 @@
 #include <QRgb>
 
 #include "Brush.h"
+#include "Ink.h"
 #include "PixelPerfect.h"
 #include "Symmetry.h"
 
@@ -16,6 +17,8 @@ struct StrokeOptions
     BrushOptions brush;
     SymmetryOptions symmetry;
     bool wrap = false; // modo ladrilho: o que sai por uma borda entra pela outra
+    Ink ink = Ink::Normal; // só no modo Paint
+    int shadeStep = -1;    // Sombrear: −1 = uma cor para a esquerda da paleta, +1 = para a direita
 };
 
 // Um traço de lápis ou borracha, com o pincel, a simetria e o pixel-perfect de StrokeOptions. Pinta direto na cel enquanto acontece e,
