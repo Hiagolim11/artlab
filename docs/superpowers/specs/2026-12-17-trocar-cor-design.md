@@ -9,7 +9,7 @@ recolorir um personagem ou item (ex.: a capa vermelha vira azul) sem repintar pi
   "Trocar cor":
   - **De**: começa na cor principal; o botão abre o seletor de cor.
   - **Para**: começa na cor secundária.
-  - **Tolerância** 0–255 (padrão 0 = só a cor exata).
+  - **Tolerância** 0–100% (padrão 0 = só a cor exata), a mesma regra do Balde.
   - **Onde**: **Nesta cel** (padrão) / **Em todos os quadros da camada** / **Em todo o sprite**.
   - Botões "Aplicar" e "Cancelar".
 - Dentro da seleção, se houver; senão no sprite inteiro.

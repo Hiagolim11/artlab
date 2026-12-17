@@ -23,7 +23,8 @@ private slots:
         auto* tolerance = d.findChild<QSpinBox*>(QStringLiteral("replaceTolerance"));
         QVERIFY(tolerance);
         QCOMPARE(tolerance->minimum(), 0);
-        QCOMPARE(tolerance->maximum(), 255);
+        QCOMPARE(tolerance->maximum(), 100);
+        QCOMPARE(tolerance->suffix(), QStringLiteral("%"));
         auto* scope = d.findChild<QComboBox*>(QStringLiteral("replaceScope"));
         QVERIFY(scope);
         QCOMPARE(scope->count(), 3);
