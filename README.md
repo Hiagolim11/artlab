@@ -26,6 +26,13 @@ Num tablet ou notebook com tela de toque, use o modo **Toque** (Editar › Prefe
 vale ao abrir de novo): botões do tamanho de um dedo, dois dedos tocando juntos desfazem, três refazem
 e a pinça amplia.
 
+### Paletas do Lospec
+
+**Arquivo › Importar paleta do Lospec…** troca a paleta do sprite por uma de
+[lospec.com/palette-list](https://lospec.com/palette-list): cole o link da página ou só o nome
+(`pico-8`, `sweetie-16`). Precisa de internet e só o nome da paleta é enviado. No Linux, o download usa
+o OpenSSL do sistema (já vem nas distros comuns).
+
 ## Compilar
 
 Precisa de CMake 3.25+, Ninja, um compilador C++20 (GCC 11+, MSVC 2022) e Qt 6.8.

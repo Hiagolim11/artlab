@@ -14,7 +14,7 @@ if(WIN32)
 endif()
 include(GNUInstallDirs)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Test)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network Test)
 
 enable_testing()
 
