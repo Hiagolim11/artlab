@@ -12,3 +12,6 @@ TouchLayout chooseTouchLayout(QSize windowSize);
 // Alvo de toque mínimo e espaço entre alvos, em pixels lógicos.
 constexpr int kTouchTarget = 48;
 constexpr int kTouchSpacing = 8;
+// Célula da paleta no modo toque: grade densa (duas linhas na faixa do celular em pé), menor que um
+// botão; os botões + e − da faixa têm essa altura.
+constexpr int kTouchPaletteCell = 32;

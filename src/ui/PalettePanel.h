@@ -11,7 +11,7 @@ class PaletteGrid;
 class QBoxLayout;
 class QPushButton;
 
-// Painel Paleta: mostra as cores do documento em células de 16×16 (48×48 no modo toque). Clique escolhe a cor
+// Painel Paleta: mostra as cores do documento em células de 16×16 (kTouchPaletteCell no modo toque). Clique escolhe a cor
 // (esquerdo = primária, direito = secundária), arrastar reordena, duplo clique edita.
 // Cada mudança é um passo de desfazer.
 class PalettePanel : public QWidget
@@ -47,12 +47,14 @@ private:
     void addColor();
     void removeColor();
     void resizeEvent(QResizeEvent* ev) override;
+    void arrangeTouchButtons(bool beside); // modo toque: + e − ao lado das cores ou embaixo
 
     Document* doc_ = nullptr;
     PaletteGrid* grid_ = nullptr;
     QPushButton* addButton_ = nullptr;
     QPushButton* removeButton_ = nullptr;
     QBoxLayout* layout_ = nullptr;
+    QBoxLayout* buttonsLayout_ = nullptr;
     int cell_ = kCell;
     QRgb current_ = qRgba(0, 0, 0, 255);
     int selected_ = -1;

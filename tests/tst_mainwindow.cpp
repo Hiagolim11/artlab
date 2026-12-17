@@ -566,12 +566,43 @@ private slots:
                         panels[i]->metaObject()->className(), b->text()).arg(b->height())));
         }
         QVERIFY(w.timelinePanel()->cellRect(0, 0).height() >= 48);
-        QVERIFY(w.palettePanel()->cellRect(0).height() >= 48);
+        // A paleta é uma grade densa: células menores que um botão, para caber mais cores.
+        QCOMPARE(w.palettePanel()->cellRect(0).height(), kTouchPaletteCell);
         auto* list = w.layersPanel()->findChild<QListWidget*>();
         QVERIFY(list && list->count() > 0);
         QVERIFY(list->visualItemRect(list->item(0)).height() >= 48);
         for (QAbstractButton* b : w.palettePanel()->findChildren<QAbstractButton*>())
-            QVERIFY(b->height() >= 48);
+            QVERIFY(b->height() >= kTouchPaletteCell);
+    }
+
+    void phonePaletteStripShowsEverything()
+    {
+        MainWindow w(nullptr, touchOptions());
+        hook(w, QMessageBox::Discard);
+        showAt(w, QSize(360, 780));
+        QWidget* strip = w.findChild<QWidget*>(QStringLiteral("touch-palette"));
+        QVERIFY(strip);
+        const QRect stripRect(strip->mapTo(&w, QPoint(0, 0)), strip->size());
+        const auto rectIn = [&](QWidget* widget) { return QRect(widget->mapTo(&w, QPoint(0, 0)), widget->size()); };
+        // Botões + e − e as cores atuais inteiros dentro da faixa (nada escondido embaixo ou ao lado).
+        for (const char* name : {"addColorButton", "removeColorButton"}) {
+            auto* b = w.palettePanel()->findChild<QPushButton*>(QLatin1String(name));
+            QVERIFY(b && b->isVisible());
+            QVERIFY2(stripRect.contains(rectIn(b)), name);
+            QVERIFY(b->height() >= kTouchPaletteCell);
+        }
+        QVERIFY(stripRect.contains(rectIn(w.swatches())));
+        // Pelo menos 10 cores à vista na faixa (duas linhas).
+        QWidget* grid = w.palettePanel()->findChild<QWidget*>(QStringLiteral("paletteGrid"));
+        QVERIFY(grid);
+        const QRect viewport = rectIn(grid->parentWidget()) & stripRect;
+        int visible = 0;
+        for (int i = 0; w.palettePanel()->cellRect(i).isValid(); ++i) {
+            const QRect cell = w.palettePanel()->cellRect(i).translated(grid->mapTo(&w, QPoint(0, 0)));
+            if (viewport.contains(cell))
+                ++visible;
+        }
+        QVERIFY2(visible >= 10, qPrintable(QString::number(visible)));
     }
 
     // ---- Android: exportar, compartilhar, recentes, licenças ----
