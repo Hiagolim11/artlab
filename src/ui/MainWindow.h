@@ -4,6 +4,7 @@
 #include "CanvasOps.h"
 #include "ExportDialog.h"
 #include "Import.h"
+#include "ColorReplace.h"
 #include "Outline.h"
 #include "Recovery.h"
 #include "TagDialog.h"
@@ -98,6 +99,8 @@ public:
     std::function<QString()> askLospecSlug;
     // Imagem › Contorno… (recebe a cor principal; nullopt = cancelou).
     std::function<std::optional<OutlineOptions>(QRgb color)> askOutline;
+    // Imagem › Trocar cor… (recebe as cores principal e secundária; nullopt = cancelou).
+    std::function<std::optional<ColorReplaceOptions>(QRgb from, QRgb to)> askReplaceColor;
     // Yes = restaurar, Discard = descartar, outro = perguntar de novo da próxima vez.
     std::function<QMessageBox::StandardButton(const RecoveryEntry& entry)> askRestore;
     // Projeto acima do limite de pixels ao abrir: true = abrir mesmo assim.
@@ -144,6 +147,7 @@ private:
     void flip(Qt::Orientation orientation);
     void rotate(bool clockwise);
     void onOutline();
+    void onReplaceColor();
     void onCanvasSize();
     void onSpriteSize();
     void newTag();          // nos quadros selecionados da timeline
