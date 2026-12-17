@@ -245,6 +245,20 @@ private slots:
         QCOMPARE(px(4, 4), red);
         QCOMPARE(px(6, 6), red);
     }
+
+    void wrappedLineCrossesEdge()
+    {
+        doc = std::make_unique<Document>(Sprite::create(8, 8));
+        ShapeOptions o = opts(ShapeKind::Line);
+        o.stroke.wrap = true;
+        ShapeSession s(*doc, 0, 0, red, o);
+        s.update({-2, 1}, {1, 1}, false);
+        QVERIFY(s.commit());
+        for (int x : {6, 7, 0, 1})
+            QCOMPARE(px(x, 1), red);
+        QCOMPARE(px(5, 1), 0u);
+        QCOMPARE(px(2, 1), 0u);
+    }
 };
 
 QTEST_MAIN(TstShapes)

@@ -293,6 +293,41 @@ private slots:
         }
         QCOMPARE(e.sprite().cel(0, 0).pixel(2, 1), 0u);
     }
+
+    void wrappedStrokeCrossesEdge()
+    {
+        StrokeOptions o;
+        o.wrap = true;
+        {
+            StrokeSession s(*doc, 0, 0, red, StrokeSession::Mode::Paint, o);
+            s.addPoint({6, 2});
+            s.addPoint({9, 2});
+            QVERIFY(s.finish());
+        }
+        const QImage& cel = doc->sprite().cel(0, 0);
+        int painted = 0;
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 8; ++x)
+                painted += cel.pixel(x, y) == red ? 1 : 0;
+        QCOMPARE(painted, 4);
+        for (int x : {6, 7, 0, 1})
+            QCOMPARE(cel.pixel(x, 2), red);
+        doc->undoStack().undo();
+        for (int x : {6, 7, 0, 1})
+            QCOMPARE(doc->sprite().cel(0, 0).pixel(x, 2), 0u);
+    }
+
+    void wrappedStrokeFromNeighbourCorner()
+    {
+        StrokeOptions o;
+        o.wrap = true;
+        StrokeSession s(*doc, 0, 0, red, StrokeSession::Mode::Paint, o);
+        s.addPoint({-1, -1});
+        s.addPoint({0, 0});
+        QVERIFY(s.finish());
+        QCOMPARE(doc->sprite().cel(0, 0).pixel(7, 7), red);
+        QCOMPARE(doc->sprite().cel(0, 0).pixel(0, 0), red);
+    }
 };
 
 

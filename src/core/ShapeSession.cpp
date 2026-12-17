@@ -61,7 +61,8 @@ void ShapeSession::update(QPoint from, QPoint to, bool constrain)
     preview_ = QRect();
 
     const QList<QPoint> targets =
-        brushPixels(shapePoints(from, to, constrain), options_.stroke.brush, options_.stroke.symmetry, sprite.size());
+        brushPixels(shapePoints(from, to, constrain), options_.stroke.brush, options_.stroke.symmetry, sprite.size(),
+                    options_.stroke.wrap);
     if (!targets.isEmpty()) {
         QImage& cel = sprite.ensureCel(layer_, frame_);
         for (const QPoint& q : targets) {

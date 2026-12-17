@@ -24,8 +24,16 @@ QList<QPoint> brushFootprint(int size, BrushShape shape)
     return out;
 }
 
+QPoint wrapPixel(QPoint p, QSize size)
+{
+    if (size.isEmpty())
+        return p;
+    auto fold = [](int v, int n) { return ((v % n) + n) % n; };
+    return {fold(p.x(), size.width()), fold(p.y(), size.height())};
+}
+
 QList<QPoint> brushPixels(const QList<QPoint>& centers, const BrushOptions& brush, const SymmetryOptions& symmetry,
-                          QSize bounds)
+                          QSize bounds, bool wrap)
 {
     const QRect area(QPoint(0, 0), bounds);
     const QList<QPoint> footprint = brushFootprint(brush.size, brush.shape);
@@ -35,6 +43,8 @@ QList<QPoint> brushPixels(const QList<QPoint>& centers, const BrushOptions& brus
             for (const QPoint& q : symmetricPixels(c + offset, symmetry, bounds))
                 if (area.contains(q))
                     out.append(q);
+                else if (wrap && !area.isEmpty())
+                    out.append(wrapPixel(q, bounds));
     return out;
 }
 

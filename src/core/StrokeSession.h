@@ -15,6 +15,7 @@ struct StrokeOptions
 {
     BrushOptions brush;
     SymmetryOptions symmetry;
+    bool wrap = false; // modo ladrilho: o que sai por uma borda entra pela outra
 };
 
 // Um traço de lápis ou borracha, com o pincel, a simetria e o pixel-perfect de StrokeOptions. Pinta direto na cel enquanto acontece e,
