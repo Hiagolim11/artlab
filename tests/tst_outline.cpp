@@ -126,6 +126,15 @@ private slots:
         QCOMPARE(doc.sprite().cel(0, 0).pixel(3, 2), K);
         QCOMPARE(doc.sprite().cel(0, 0).pixel(2, 2), 0u);
     }
+    void outlineRespectsShape()
+    {
+        Document doc(Sprite::create(5, 5));
+        doc.sprite().ensureCel(0, 0).setPixel(0, 0, R);
+        doc.setSelection(QRegion(0, 0, 1, 3) + QRegion(1, 2, 2, 1));
+        QVERIFY(outlineSelection(doc, 0, 0, opts()));
+        QCOMPARE(doc.sprite().cel(0, 0).pixel(0, 1), K);
+        QCOMPARE(doc.sprite().cel(0, 0).pixel(1, 0), 0u);
+    }
 };
 
 QTEST_MAIN(TstOutline)

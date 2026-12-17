@@ -509,7 +509,7 @@ private slots:
     {
         view->setTool(Tool::Select);
         drag(Qt::LeftButton, {2, 2}, {5, 4});
-        QCOMPARE(doc->selection(), QRect(2, 2, 4, 3));
+        QCOMPARE(doc->selection(), QRegion(2, 2, 4, 3));
         QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({10, 10}));
         QVERIFY(doc->selection().isEmpty());
         QCOMPARE(doc->undoStack().count(), 0);
@@ -524,7 +524,7 @@ private slots:
         QVERIFY(view->hasFloating());
         QCOMPARE(px(4, 2), primary);
         QCOMPARE(px(2, 2), 0u);
-        QCOMPARE(doc->selection(), QRect(4, 2, 1, 1));
+        QCOMPARE(doc->selection(), QRegion(4, 2, 1, 1));
     }
 
     void moveSelectionThenEnterCommits()
@@ -923,11 +923,11 @@ private slots:
         doc->setSelection(QRect(1, 1, 2, 2));
         QTest::mousePress(view.get(), Qt::LeftButton, {}, at({6, 6}));
         QTest::mouseMove(view.get(), at({9, 9}));
-        QCOMPARE(doc->selection(), QRect(6, 6, 4, 4));
+        QCOMPARE(doc->selection(), QRegion(6, 6, 4, 4));
         view->cancelInteraction();
-        QCOMPARE(doc->selection(), QRect(1, 1, 2, 2));
+        QCOMPARE(doc->selection(), QRegion(1, 1, 2, 2));
         QTest::mouseRelease(view.get(), Qt::LeftButton, {}, at({9, 9}));
-        QCOMPARE(doc->selection(), QRect(1, 1, 2, 2));
+        QCOMPARE(doc->selection(), QRegion(1, 1, 2, 2));
 
         view->setTool(Tool::Pencil);
         doc->setSelection(QRect());

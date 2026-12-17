@@ -262,7 +262,7 @@ void CanvasView::pasteImage(const QImage& image)
     if (!doc_ || image.isNull())
         return;
     finishInteraction();
-    const QRect sel = doc_->selection();
+    const QRect sel = doc_->selection().boundingRect();
     floating_ = FloatingSelection::paste(*doc_, layer_, frame_, image, sel.isEmpty() ? QPoint(0, 0) : sel.topLeft());
     if (!floating_)
         return;
@@ -570,7 +570,7 @@ void CanvasView::paintEvent(QPaintEvent* ev)
     }
 
     // Seleção: tracejado preto sobre linha branca.
-    const QRect sel = doc_->selection();
+    const QRect sel = doc_->selection().boundingRect();
     if (!sel.isEmpty()) {
         const QRect r = view_.pixelRectToWidget(sel).toAlignedRect().adjusted(0, 0, -1, -1);
         p.setBrush(Qt::NoBrush);

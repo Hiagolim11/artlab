@@ -2,6 +2,7 @@
 
 #include "ColorReplace.h"
 #include "Outline.h"
+#include "SelectionShapes.h"
 
 #include <QCoreApplication>
 #include <QPainter>
@@ -23,9 +24,10 @@ QRect spriteRect(const Document& doc)
     return QRect(QPoint(0, 0), doc.sprite().size());
 }
 
-QRect regionOf(const Document& doc)
+// A seleção (já recortada ao sprite) ou o sprite inteiro, sem seleção.
+QRegion regionOf(const Document& doc)
 {
-    return doc.selection().isEmpty() ? spriteRect(doc) : doc.selection();
+    return doc.selection().isEmpty() ? QRegion(spriteRect(doc)) : doc.selection();
 }
 
 QImage transparent(QSize size)
@@ -35,9 +37,17 @@ QImage transparent(QSize size)
     return img;
 }
 
-void clearArea(QImage& img, const QRect& area)
+void clearRegion(QImage& img, const QRegion& region)
 {
-    copyPixels(img, transparent(area.size()), area.topLeft());
+    for (const QRect& r : region)
+        copyPixels(img, transparent(r.size()), r.topLeft());
+}
+
+// Copia de `content` (cujo canto fica em `origin`) só os pixels dentro de `region`.
+void copyInside(QImage& dst, const QImage& content, QPoint origin, const QRegion& region)
+{
+    for (const QRect& r : region)
+        copyPixels(dst, content.copy(r.translated(-origin)), r.topLeft());
 }
 
 QRect diffRect(const QImage& a, const QImage& b, const QRect& area)
@@ -56,7 +66,7 @@ QRect diffRect(const QImage& a, const QImage& b, const QRect& area)
 } // namespace
 
 bool pushRegionEdit(Document& doc, int layer, int frame, const QImage& before, const QImage& after, const QRect& area,
-                    const QRect& selectionBefore, const QRect& selectionAfter, const QString& text)
+                    const QRegion& selectionBefore, const QRegion& selectionAfter, const QString& text)
 {
     const QRect changed = diffRect(before, after, area);
     if (changed.isEmpty() && selectionBefore == selectionAfter)
@@ -72,11 +82,11 @@ bool pushRegionEdit(Document& doc, int layer, int frame, const QImage& before, c
 
 QImage copySelection(const Document& doc, int layer, int frame)
 {
-    const QRect area = regionOf(doc);
+    const QRegion region = regionOf(doc);
     const Sprite& s = doc.sprite();
     if (layer < 0 || layer >= s.layerCount() || frame < 0 || frame >= s.frameCount() || s.cel(layer, frame).isNull())
-        return transparent(area.size());
-    return s.cel(layer, frame).copy(area);
+        return transparent(region.boundingRect().size());
+    return maskedCopy(s.cel(layer, frame), region);
 }
 
 bool deleteSelection(Document& doc, int layer, int frame)
@@ -85,9 +95,10 @@ bool deleteSelection(Document& doc, int layer, int frame)
         return false;
     const QImage before = doc.sprite().cel(layer, frame);
     QImage after = before;
-    const QRect area = regionOf(doc);
-    clearArea(after, area);
-    return pushRegionEdit(doc, layer, frame, before, after, area, doc.selection(), doc.selection(), tr("Apagar"));
+    const QRegion region = regionOf(doc);
+    clearRegion(after, region);
+    return pushRegionEdit(doc, layer, frame, before, after, region.boundingRect(), doc.selection(), doc.selection(),
+                          tr("Apagar"));
 }
 
 bool cutSelection(Document& doc, int layer, int frame, QImage* copied)
@@ -98,9 +109,10 @@ bool cutSelection(Document& doc, int layer, int frame, QImage* copied)
         *copied = copySelection(doc, layer, frame);
     const QImage before = doc.sprite().cel(layer, frame);
     QImage after = before;
-    const QRect area = regionOf(doc);
-    clearArea(after, area);
-    return pushRegionEdit(doc, layer, frame, before, after, area, doc.selection(), doc.selection(), tr("Recortar"));
+    const QRegion region = regionOf(doc);
+    clearRegion(after, region);
+    return pushRegionEdit(doc, layer, frame, before, after, region.boundingRect(), doc.selection(), doc.selection(),
+                          tr("Recortar"));
 }
 
 bool flipSelection(Document& doc, int layer, int frame, Qt::Orientation o)
@@ -108,11 +120,17 @@ bool flipSelection(Document& doc, int layer, int frame, Qt::Orientation o)
     if (!doc.sprite().isEditable(layer, frame) || doc.sprite().cel(layer, frame).isNull())
         return false;
     const QImage before = doc.sprite().cel(layer, frame);
-    const QRect area = regionOf(doc);
+    const QRegion region = regionOf(doc);
+    const QRect r = region.boundingRect();
+    const bool h = o == Qt::Horizontal;
+    const QImage content = maskedCopy(before, region).mirrored(h, !h);
+    const QRegion flipped = maskRegion(regionMask(region, r).mirrored(h, !h), r.topLeft());
     QImage after = before;
-    copyPixels(after, before.copy(area).mirrored(o == Qt::Horizontal, o == Qt::Vertical), area.topLeft());
-    return pushRegionEdit(doc, layer, frame, before, after, area, doc.selection(), doc.selection(),
-                          o == Qt::Horizontal ? tr("Espelhar horizontal") : tr("Espelhar vertical"));
+    clearRegion(after, region);
+    copyInside(after, content, r.topLeft(), flipped);
+    const QRegion selectionAfter = doc.selection().isEmpty() ? QRegion() : flipped;
+    return pushRegionEdit(doc, layer, frame, before, after, r, doc.selection(), selectionAfter,
+                          h ? tr("Espelhar horizontal") : tr("Espelhar vertical"));
 }
 
 bool rotateSelection(Document& doc, int layer, int frame, bool clockwise)
@@ -120,19 +138,24 @@ bool rotateSelection(Document& doc, int layer, int frame, bool clockwise)
     if (!doc.sprite().isEditable(layer, frame) || doc.sprite().cel(layer, frame).isNull())
         return false;
     const QImage before = doc.sprite().cel(layer, frame);
-    const QRect r = regionOf(doc);
+    const QRegion region = regionOf(doc);
+    const QRect r = region.boundingRect();
     const QRect rotatedRect(r.x() + (r.width() - r.height()) / 2, r.y() + (r.height() - r.width()) / 2, r.height(),
                             r.width());
-    const QImage rotated = before.copy(r).transformed(QTransform().rotate(clockwise ? 90 : -90));
+    const QTransform turn = QTransform().rotate(clockwise ? 90 : -90);
+    const QImage rotated = maskedCopy(before, region).transformed(turn);
+    const QRegion rotatedRegion =
+        maskRegion(regionMask(region, r).transformed(turn), rotatedRect.topLeft()).intersected(spriteRect(doc));
 
     QImage after = before;
-    clearArea(after, r);
+    clearRegion(after, region);
     {
+        // Por cima (SourceOver): onde o conteúdo girado é transparente, o que estava ali fica.
         QPainter p(&after);
+        p.setClipRegion(rotatedRegion);
         p.drawImage(rotatedRect.topLeft(), rotated);
     }
-    const QRect selectionAfter =
-        doc.selection().isEmpty() ? QRect() : rotatedRect.intersected(spriteRect(doc));
+    const QRegion selectionAfter = doc.selection().isEmpty() ? QRegion() : rotatedRegion;
     return pushRegionEdit(doc, layer, frame, before, after, (r | rotatedRect).intersected(spriteRect(doc)),
                           doc.selection(), selectionAfter,
                           clockwise ? tr("Girar 90° horário") : tr("Girar 90° anti-horário"));
@@ -143,10 +166,16 @@ bool outlineSelection(Document& doc, int layer, int frame, const OutlineOptions&
     if (!doc.sprite().isEditable(layer, frame) || doc.sprite().cel(layer, frame).isNull())
         return false;
     const QImage before = doc.sprite().cel(layer, frame);
-    const QRect area = regionOf(doc).intersected(spriteRect(doc));
+    const QRegion region = regionOf(doc);
+    const QRect area = region.boundingRect();
     if (area.isEmpty())
         return false;
-    const QImage after = outlined(before, area, o);
+    // Fora do formato conta como transparente, como fora do retângulo.
+    QImage source = before.copy();
+    clearRegion(source, QRegion(area).subtracted(region));
+    const QImage drawn = outlined(source, area, o);
+    QImage after = before;
+    copyInside(after, drawn, QPoint(0, 0), region);
     return pushRegionEdit(doc, layer, frame, before, after, area, doc.selection(), doc.selection(), tr("Contorno"));
 }
 
@@ -155,7 +184,8 @@ int replaceColor(Document& doc, int layer, int frame, const ColorReplaceOptions&
     const Sprite& s = doc.sprite();
     if (layer < 0 || layer >= s.layerCount() || frame < 0 || frame >= s.frameCount())
         return 0;
-    const QRect area = regionOf(doc).intersected(spriteRect(doc));
+    const QRegion region = regionOf(doc);
+    const QRect area = region.boundingRect();
     if (area.isEmpty())
         return 0;
 
@@ -173,7 +203,9 @@ int replaceColor(Document& doc, int layer, int frame, const ColorReplaceOptions&
                 continue;
             const QImage before = s.cel(l, f);
             QImage after = before.copy();
-            const int n = replaceColorIn(after, area, o.from, o.to, o.tolerance);
+            int n = 0;
+            for (const QRect& r : region)
+                n += replaceColorIn(after, r, o.from, o.to, o.tolerance);
             if (n == 0)
                 continue;
             const QRect changed = diffRect(before, after, area);

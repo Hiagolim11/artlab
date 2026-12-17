@@ -141,6 +141,15 @@ private slots:
         QCOMPARE(replaceColor(doc, 0, 0, same), 0);
         QCOMPARE(doc.undoStack().count(), 0);
     }
+    void replaceRespectsShape()
+    {
+        Document doc(Sprite::create(3, 3));
+        doc.sprite().ensureCel(0, 0).fill(R);
+        doc.setSelection(QRegion(0, 0, 1, 3) + QRegion(1, 2, 2, 1));
+        QCOMPARE(replaceColor(doc, 0, 0, opts()), 5);
+        QCOMPARE(doc.sprite().cel(0, 0).pixel(0, 1), B);
+        QCOMPARE(doc.sprite().cel(0, 0).pixel(1, 0), R);
+    }
 };
 
 QTEST_MAIN(TstColorReplace)

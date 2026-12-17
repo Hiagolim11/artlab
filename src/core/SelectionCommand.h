@@ -1,6 +1,6 @@
 #pragma once
 
-#include <QRect>
+#include <QRegion>
 #include <QUndoCommand>
 
 class Document;
@@ -9,12 +9,12 @@ class Document;
 class SelectionCommand : public QUndoCommand
 {
 public:
-    SelectionCommand(Document* doc, QRect before, QRect after, QUndoCommand* parent = nullptr);
+    SelectionCommand(Document* doc, QRegion before, QRegion after, QUndoCommand* parent = nullptr);
     void undo() override;
     void redo() override;
 
 private:
     Document* doc_;
-    QRect before_;
-    QRect after_;
+    QRegion before_;
+    QRegion after_;
 };

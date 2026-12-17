@@ -1608,7 +1608,7 @@ private slots:
         QVERIFY(showActive(w));
         paint(*w.document(), {1, 1}, {1, 1});
         findAction(&w, QStringLiteral("Selecionar tudo"))->trigger();
-        QCOMPARE(w.document()->selection(), QRect(0, 0, 32, 32));
+        QCOMPARE(w.document()->selection(), QRegion(0, 0, 32, 32));
         findAction(&w, QStringLiteral("Copiar"))->trigger();
         QCOMPARE(QGuiApplication::clipboard()->image().size(), QSize(32, 32));
         findAction(&w, QStringLiteral("Desmarcar"))->trigger();

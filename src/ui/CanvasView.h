@@ -185,7 +185,7 @@ private:
     QPoint dragStart_;   // pixel onde o botão desceu
     QPoint dragLast_;    // último pixel do arrasto
     QPoint floatStart_;  // posição do conteúdo solto no início do arrasto
-    QRect selectionBefore_;
+    QRegion selectionBefore_;
     bool selectionMoved_ = false;
     bool shapeConstrain_ = false;
     std::unique_ptr<StrokeSession> stroke_;

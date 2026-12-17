@@ -2,11 +2,13 @@
 
 #include "Document.h"
 
-SelectionCommand::SelectionCommand(Document* doc, QRect before, QRect after, QUndoCommand* parent)
+#include <utility>
+
+SelectionCommand::SelectionCommand(Document* doc, QRegion before, QRegion after, QUndoCommand* parent)
     : QUndoCommand(parent)
     , doc_(doc)
-    , before_(before)
-    , after_(after)
+    , before_(std::move(before))
+    , after_(std::move(after))
 {
 }
 

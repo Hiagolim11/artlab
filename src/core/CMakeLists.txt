@@ -35,6 +35,7 @@ add_library(artlab_core STATIC
     Ink.cpp
     Outline.cpp
     ColorReplace.cpp
+    SelectionShapes.cpp
     Lospec.cpp
 )
 target_include_directories(artlab_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
