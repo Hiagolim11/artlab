@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "Palette.h"
+#include "Tags.h"
 
 struct LayerInfo
 {
@@ -41,11 +42,12 @@ struct LayerData
     std::vector<QImage> cels;
 };
 
-// Camadas e quadros inteiros, para desfazer operações de quadro.
+// Camadas, quadros e tags inteiros, para desfazer operações de quadro.
 struct SpriteStructure
 {
     std::vector<LayerData> layers;
     std::vector<FrameInfo> frames;
+    std::vector<FrameTag> tags;
 };
 
 class Sprite
@@ -95,6 +97,10 @@ public:
 
     Palette& palette() { return palette_; }
     const Palette& palette() const { return palette_; }
+    // Tags de animação, ordenadas por from e sem sobreposição (FrameOps garante).
+    std::vector<FrameTag>& tags() { return tags_; }
+    const std::vector<FrameTag>& tags() const { return tags_; }
+
     OnionSettings& onion() { return onion_; }
     const OnionSettings& onion() const { return onion_; }
 
@@ -108,4 +114,5 @@ private:
     std::vector<std::vector<QImage>> cels_; // [camada][quadro]
     Palette palette_;
     OnionSettings onion_;
+    std::vector<FrameTag> tags_;
 };

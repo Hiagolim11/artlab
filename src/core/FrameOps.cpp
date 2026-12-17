@@ -87,6 +87,7 @@ int addFrame(Document& doc, int after, bool duplicate)
     SpriteStructure next = before;
     const int index = after + 1;
     next.frames.insert(next.frames.begin() + index, next.frames[size_t(after)]);
+    shiftTagsForInsert(next.tags, index);
     for (LayerData& layer : next.layers)
         layer.cels.insert(layer.cels.begin() + index, duplicate ? layer.cels[size_t(after)] : QImage());
     push(doc, std::move(before), std::move(next), duplicate ? tr("Duplicar quadro") : tr("Novo quadro"));
@@ -100,6 +101,7 @@ bool deleteFrame(Document& doc, int frame)
     SpriteStructure before = beginEdit(doc);
     SpriteStructure next = before;
     next.frames.erase(next.frames.begin() + frame);
+    shiftTagsForErase(next.tags, frame);
     for (LayerData& layer : next.layers)
         layer.cels.erase(layer.cels.begin() + frame);
     push(doc, std::move(before), std::move(next), tr("Apagar quadro"));
@@ -145,5 +147,79 @@ bool setFrameDuration(Document& doc, const QList<int>& frames, int ms)
     std::sort(sorted.begin(), sorted.end());
     sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
     push(doc, std::move(before), std::move(next), tr("Duração do quadro"), sorted);
+    return true;
+}
+
+namespace {
+
+// Valida a faixa e a sobreposição (ignorando a tag `self`). Mensagem em error.
+bool validTag(const Document& doc, const FrameTag& tag, int self, QString* error)
+{
+    if (tag.from < 0 || tag.to < tag.from || tag.to >= doc.sprite().frameCount()) {
+        if (error)
+            *error = tr("Escolha quadros que existem.");
+        return false;
+    }
+    const std::vector<FrameTag>& tags = doc.sprite().tags();
+    const int other = overlappingTag(tags, tag.from, tag.to, self);
+    if (other >= 0) {
+        if (error)
+            *error = tr("Esses quadros já têm a tag \"%1\".").arg(tags[size_t(other)].name);
+        return false;
+    }
+    return true;
+}
+
+// Ordena por from e devolve onde a tag `name`/`from` foi parar.
+int sortTags(std::vector<FrameTag>& tags, int from)
+{
+    std::stable_sort(tags.begin(), tags.end(), [](const FrameTag& a, const FrameTag& b) { return a.from < b.from; });
+    for (int i = 0; i < int(tags.size()); ++i)
+        if (tags[size_t(i)].from == from)
+            return i;
+    return -1;
+}
+
+} // namespace
+
+int addTag(Document& doc, FrameTag tag, QString* error)
+{
+    if (!validTag(doc, tag, -1, error))
+        return -1;
+    if (tag.name.trimmed().isEmpty())
+        tag.name = tr("Tag %1").arg(doc.sprite().tags().size() + 1);
+    SpriteStructure before = beginEdit(doc);
+    SpriteStructure next = before;
+    next.tags.push_back(tag);
+    const int index = sortTags(next.tags, tag.from);
+    push(doc, std::move(before), std::move(next), tr("Nova tag"));
+    return index;
+}
+
+bool setTag(Document& doc, int index, FrameTag tag, QString* error)
+{
+    const std::vector<FrameTag>& tags = doc.sprite().tags();
+    if (index < 0 || index >= int(tags.size()) || !validTag(doc, tag, index, error))
+        return false;
+    if (tag.name.trimmed().isEmpty())
+        tag.name = tags[size_t(index)].name;
+    if (tags[size_t(index)] == tag)
+        return false;
+    SpriteStructure before = beginEdit(doc);
+    SpriteStructure next = before;
+    next.tags[size_t(index)] = tag;
+    sortTags(next.tags, tag.from);
+    push(doc, std::move(before), std::move(next), tr("Editar tag"));
+    return true;
+}
+
+bool removeTag(Document& doc, int index)
+{
+    if (index < 0 || index >= int(doc.sprite().tags().size()))
+        return false;
+    SpriteStructure before = beginEdit(doc);
+    SpriteStructure next = before;
+    next.tags.erase(next.tags.begin() + index);
+    push(doc, std::move(before), std::move(next), tr("Apagar tag"));
     return true;
 }

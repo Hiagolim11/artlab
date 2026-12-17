@@ -12,7 +12,7 @@ class QSpinBox;
 class TimelineGrid;
 
 // Painel Quadros: grade camadas × quadros (a camada de cima primeiro), com os números dos quadros
-// no cabeçalho. Clique escolhe camada e quadro; Shift/Ctrl+clique seleciona vários quadros;
+// no cabeçalho e, acima dele, a faixa das tags de animação (clicar numa tag emite tagClicked). Clique escolhe camada e quadro; Shift/Ctrl+clique seleciona vários quadros;
 // arrastar um cabeçalho reordena. Botões de quadro, tocar, duração e onion skin.
 class TimelinePanel : public QWidget
 {
@@ -29,6 +29,7 @@ public:
     // Em coordenadas do filho "timelineGrid"; vazio fora da faixa.
     QRect cellRect(int layer, int frame) const;
     QRect headerRect(int frame) const;
+    QRect tagRect(int index) const; // barra da tag na faixa de cima; vazio se a tag não existe
     // Brilho do quadro atual (cabeçalho e contorno), 0–1. Cores vêm da paleta do app.
     void setPulse(qreal intensity);
     void setPlaying(bool playing); // só atualiza o botão, sem emitir
@@ -37,6 +38,7 @@ signals:
     void currentFrameChanged(int frame);
     void currentLayerChanged(int layer);
     void playToggled(bool play);
+    void tagClicked(int index);
 
 private:
     friend class TimelineGrid;
@@ -59,6 +61,7 @@ private:
 
     Document* doc_ = nullptr;
     int frame_ = 0;
+    int tagBar_ = 16; // altura da faixa de tags (maior no modo toque)
     int header_ = 18; // altura do cabeçalho dos quadros (maior no modo toque)
     int cell_ = 20;   // lado da célula (48 no modo toque)
     int layer_ = 0;

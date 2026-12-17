@@ -165,6 +165,12 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
             return std::nullopt;
         return dialog.size();
     };
+    askTag = [this](const FrameTag& initial, bool editing) -> std::optional<TagDialogResult> {
+        TagDialog dialog(initial, editing, this);
+        if (execDialog(dialog) != QDialog::Accepted)
+            return std::nullopt;
+        return dialog.result();
+    };
     askOpenLarge = [this](const QString& fileName) {
         QMessageBox box(QMessageBox::Warning, tr("ArtLab"),
                         tr("O projeto \"%1\" é muito grande e pode usar muita memória. Abrir mesmo assim?").arg(fileName),
@@ -339,6 +345,10 @@ void MainWindow::createActions()
     frame->addAction(tr("Duplicar quadro"), this, [this] { newFrame(true); });
     frame->addAction(tr("Apagar quadro"), this, &MainWindow::deleteCurrentFrame);
     frame->addSeparator();
+    a = frame->addAction(tr("Nova tag…"), this, &MainWindow::newTag);
+    a->setObjectName(QStringLiteral("new-tag"));
+    a->setToolTip(tr("Cria uma tag de animação nos quadros selecionados"));
+    frame->addSeparator();
     a = frame->addAction(tr("Quadro anterior"), this, [this] { stepFrame(-1); });
     a->setShortcut(QKeySequence(Qt::Key_Comma));
     a = frame->addAction(tr("Próximo quadro"), this, [this] { stepFrame(1); });
@@ -501,8 +511,12 @@ void MainWindow::createDocks()
     connect(timelinePanel_, &TimelinePanel::currentLayerChanged, layersPanel_, &LayersPanel::setCurrentLayer);
     connect(layersPanel_, &LayersPanel::currentLayerChanged, timelinePanel_, &TimelinePanel::setCurrentLayer);
     connect(timelinePanel_, &TimelinePanel::playToggled, this, &MainWindow::setPlaying);
+    connect(timelinePanel_, &TimelinePanel::tagClicked, this, &MainWindow::editTag);
     connect(&player_, &AnimationPlayer::playingChanged, timelinePanel_, &TimelinePanel::setPlaying);
-    connect(&player_, &AnimationPlayer::frameChanged, timelinePanel_, &TimelinePanel::setCurrentFrame);
+    connect(&player_, &AnimationPlayer::frameChanged, timelinePanel_, [this](int f) {
+        if (f != timelinePanel_->currentFrame()) // o eco do próprio clique não desfaz a seleção de quadros
+            timelinePanel_->setCurrentFrame(f);
+    });
     connect(canvas_, &CanvasView::interactionStarted, &player_, &AnimationPlayer::pause);
 
     palettePanel_->setCurrentColor(swatches_->primary());
@@ -896,6 +910,41 @@ void MainWindow::onSpriteSize()
     const std::optional<QSize> size = askSpriteSize(doc_->sprite().size());
     QString error;
     if (size && !scaleSprite(*doc_, *size, &error) && !error.isEmpty())
+        showError(error);
+}
+
+void MainWindow::newTag()
+{
+    const QList<int> frames = timelinePanel_->selectedFrames();
+    if (frames.isEmpty())
+        return;
+    const int count = int(doc_->sprite().tags().size());
+    FrameTag initial;
+    initial.name = tr("Tag %1").arg(count + 1);
+    initial.from = frames.first();
+    initial.to = frames.last();
+    initial.color = defaultTagColor(count);
+    const auto answer = askTag(initial, false);
+    QString error;
+    if (answer && addTag(*doc_, answer->tag, &error) < 0 && !error.isEmpty())
+        showError(error);
+}
+
+void MainWindow::editTag(int index)
+{
+    const auto& tags = doc_->sprite().tags();
+    if (index < 0 || index >= int(tags.size()))
+        return;
+    const FrameTag current = tags[size_t(index)]; // cópia: o diálogo é modal, mas o vetor pode mudar
+    const auto answer = askTag(current, true);
+    if (!answer)
+        return;
+    if (answer->remove) {
+        removeTag(*doc_, index);
+        return;
+    }
+    QString error;
+    if (!setTag(*doc_, index, answer->tag, &error) && !error.isEmpty())
         showError(error);
 }
 

@@ -7,6 +7,7 @@
 #include "Sprite.h"
 
 #include <QBuffer>
+#include <QColor>
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QImageWriter>
@@ -164,11 +165,32 @@ QByteArray spritesheetJson(const Sprite& sprite, const ExportOptions& options, c
             {"duration", sprite.frame(frames.at(i)).durationMs},
         });
     }
+    // Tags no formato do Aseprite, renumeradas para os quadros exportados (recortadas ao intervalo).
+    QJsonArray tags;
+    for (const FrameTag& t : sprite.tags()) {
+        int from = -1;
+        int to = -1;
+        for (qsizetype i = 0; i < frames.size(); ++i) {
+            if (frames.at(i) < t.from || frames.at(i) > t.to)
+                continue;
+            if (from < 0)
+                from = int(i);
+            to = int(i);
+        }
+        if (from < 0)
+            continue;
+        tags.append(QJsonObject{{"name", t.name},
+                                {"from", from},
+                                {"to", to},
+                                {"direction", tagDirectionKey(t.direction)},
+                                {"color", QColor::fromRgba(t.color).name(QColor::HexRgb) + QStringLiteral("ff")}});
+    }
     const QJsonObject meta{
         {"app", "ArtLab"},
         {"image", imageFileName},
         {"size", QJsonObject{{"w", sheetSize.width()}, {"h", sheetSize.height()}}},
         {"scale", clampScale(options.scale)},
+        {"frameTags", tags},
     };
     return QJsonDocument(QJsonObject{{"frames", list}, {"meta", meta}}).toJson(QJsonDocument::Indented);
 }

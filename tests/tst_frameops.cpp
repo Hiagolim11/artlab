@@ -4,6 +4,7 @@
 #include "FrameOps.h"
 #include "LayerOps.h"
 #include "Sprite.h"
+#include "Tags.h"
 
 class TstFrameOps : public QObject
 {
@@ -26,6 +27,27 @@ class TstFrameOps : public QObject
     {
         const QImage& cel = doc->sprite().cel(0, frame);
         return cel.isNull() ? 0u : cel.pixel(0, 0);
+    }
+
+    QList<QPair<int, int>> tagRanges()
+    {
+        QList<QPair<int, int>> out;
+        for (const FrameTag& t : s().tags())
+            out.append({t.from, t.to});
+        return out;
+    }
+    static FrameTag tag(const QString& name, int from, int to)
+    {
+        FrameTag t;
+        t.name = name;
+        t.from = from;
+        t.to = to;
+        return t;
+    }
+    void frames(int n)
+    {
+        while (s().frameCount() < n)
+            s().addFrame();
     }
 
 private slots:
@@ -173,6 +195,87 @@ private slots:
         QCOMPARE(addFrame(*doc, 5, true), -1);
         QCOMPARE(doc->undoStack().count(), 0);
         QCOMPARE(doc->sprite().frameCount(), Sprite::kMaxFrames);
+    }
+    void addTagSortsAndUndoes()
+    {
+        frames(6);
+        QCOMPARE(addTag(*doc, tag("b", 3, 4)), 0);
+        QCOMPARE(addTag(*doc, tag("a", 0, 1)), 0);
+        QCOMPARE(s().tags().size(), size_t(2));
+        QCOMPARE(s().tags()[1].name, QStringLiteral("b"));
+        QCOMPARE(doc->undoStack().undoText(), QStringLiteral("Nova tag"));
+        doc->undoStack().undo();
+        QCOMPARE(s().tags().size(), size_t(1));
+        QCOMPARE(s().tags()[0].name, QStringLiteral("b"));
+    }
+
+    void addTagRejectsBadRanges()
+    {
+        frames(6);
+        QString error;
+        QCOMPARE(addTag(*doc, tag("x", 3, 2), &error), -1);
+        QVERIFY(!error.isEmpty());
+        QCOMPARE(addTag(*doc, tag("x", 4, 6)), -1);
+        QCOMPARE(addTag(*doc, tag("x", -1, 2)), -1);
+        QCOMPARE(addTag(*doc, tag("b", 2, 3)), 0);
+        error.clear();
+        QCOMPARE(addTag(*doc, tag("c", 3, 5), &error), -1);
+        QCOMPARE(error, QStringLiteral("Esses quadros já têm a tag \"b\"."));
+        QCOMPARE(addTag(*doc, tag(QString(), 4, 5)), 1);
+        QCOMPARE(s().tags()[1].name, QStringLiteral("Tag 2"));
+        QCOMPARE(steps(), 2);
+    }
+
+    void setAndRemoveTag()
+    {
+        frames(6);
+        addTag(*doc, tag("a", 0, 1));
+        addTag(*doc, tag("b", 3, 4));
+        FrameTag edited = s().tags()[0];
+        edited.name = QStringLiteral("idle");
+        edited.color = qRgb(1, 2, 3);
+        edited.direction = TagDirection::PingPong;
+        QVERIFY(setTag(*doc, 0, edited));
+        QCOMPARE(s().tags()[0], edited);
+        QCOMPARE(doc->undoStack().undoText(), QStringLiteral("Editar tag"));
+        const int before = steps();
+        QVERIFY(!setTag(*doc, 0, edited));
+        QCOMPARE(steps(), before);
+        FrameTag clash = edited;
+        clash.to = 3;
+        QString error;
+        QVERIFY(!setTag(*doc, 0, clash, &error));
+        QVERIFY(error.contains(QStringLiteral("\"b\"")));
+        QVERIFY(!setTag(*doc, 5, edited));
+        QVERIFY(removeTag(*doc, 0));
+        QCOMPARE(doc->undoStack().undoText(), QStringLiteral("Apagar tag"));
+        QCOMPARE(s().tags()[0].name, QStringLiteral("b"));
+        QVERIFY(!removeTag(*doc, 3));
+    }
+
+    void frameOpsAdjustTags()
+    {
+        frames(6);
+        addTag(*doc, tag("a", 1, 2));
+        addTag(*doc, tag("z", 5, 5));
+        QCOMPARE(addFrame(*doc, 2, false), 3);
+        QCOMPARE(tagRanges(), (QList<QPair<int, int>>{{1, 3}, {6, 6}}));
+        QVERIFY(deleteFrame(*doc, 0));
+        QCOMPARE(tagRanges(), (QList<QPair<int, int>>{{0, 2}, {5, 5}}));
+        doc->undoStack().undo();
+        QCOMPARE(tagRanges(), (QList<QPair<int, int>>{{1, 3}, {6, 6}}));
+        QVERIFY(deleteFrame(*doc, 6));
+        QCOMPARE(tagRanges(), (QList<QPair<int, int>>{{1, 3}}));
+        doc->undoStack().undo();
+        QCOMPARE(tagRanges(), (QList<QPair<int, int>>{{1, 3}, {6, 6}}));
+    }
+
+    void moveFrameKeepsTags()
+    {
+        frames(6);
+        addTag(*doc, tag("a", 1, 2));
+        QVERIFY(moveFrame(*doc, 0, 3));
+        QCOMPARE(tagRanges(), (QList<QPair<int, int>>{{1, 2}}));
     }
 };
 

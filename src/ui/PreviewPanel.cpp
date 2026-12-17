@@ -4,9 +4,11 @@
 #include "Document.h"
 #include "Playback.h"
 #include "Sprite.h"
+#include "Tags.h"
 
 #include <QHBoxLayout>
 #include <QPaintEvent>
+#include <QComboBox>
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
@@ -80,8 +82,13 @@ PreviewPanel::PreviewPanel(QWidget* parent)
     scaleSpin_->setPrefix(tr("Escala "));
     scaleSpin_->setSuffix(QStringLiteral("×"));
     scaleSpin_->setValue(scale_);
+    tagCombo_ = new QComboBox(this);
+    tagCombo_->setObjectName(QStringLiteral("previewTagCombo"));
+    tagCombo_->setToolTip(tr("Tocar todos os quadros ou só uma tag"));
+    tagCombo_->addItem(tr("Tudo"));
     row->addWidget(playButton_);
     row->addWidget(scaleSpin_);
+    row->addWidget(tagCombo_, 1);
     row->addStretch(1);
     layout->addLayout(row);
 
@@ -93,6 +100,10 @@ PreviewPanel::PreviewPanel(QWidget* parent)
     });
     connect(&player_, &AnimationPlayer::frameChanged, view_, qOverload<>(&QWidget::update));
     connect(scaleSpin_, &QSpinBox::valueChanged, this, &PreviewPanel::setScale);
+    connect(tagCombo_, &QComboBox::currentIndexChanged, this, [this](int item) {
+        if (item - 1 != tag_)
+            setTag(item - 1);
+    });
 }
 
 void PreviewPanel::setDocument(Document* doc)
@@ -107,7 +118,7 @@ void PreviewPanel::setDocument(Document* doc)
         connect(doc_, &Document::pixelsChanged, this, [this](int, int frame, const QRect&) {
             if (frame >= 0 && frame < cache_.size())
                 cache_[frame] = QImage();
-            if (frame == player_.frame())
+            if (frame == shownFrame())
                 view_->update();
         });
         connect(doc_, &Document::layersChanged, this, &PreviewPanel::invalidateAll);
@@ -131,8 +142,56 @@ void PreviewPanel::setScale(int s)
 void PreviewPanel::invalidateAll()
 {
     cache_ = QList<QImage>(doc_ ? doc_->sprite().frameCount() : 0);
-    player_.setDurations(doc_ ? frameDurations(doc_->sprite()) : QList<int>());
+    syncTags();
+    rebuildSequence();
     view_->update();
+}
+
+void PreviewPanel::setTag(int index)
+{
+    const int count = doc_ ? int(doc_->sprite().tags().size()) : 0;
+    tag_ = index >= 0 && index < count ? index : -1;
+    tagName_ = tag_ >= 0 ? doc_->sprite().tags()[size_t(tag_)].name : QString();
+    {
+        const QSignalBlocker block(tagCombo_);
+        tagCombo_->setCurrentIndex(tag_ + 1);
+    }
+    rebuildSequence();
+    player_.setFrame(0);
+    view_->update();
+}
+
+// Lista "Tudo" + as tags e reencontra a escolhida pelo nome.
+void PreviewPanel::syncTags()
+{
+    const std::vector<FrameTag> tags = doc_ ? doc_->sprite().tags() : std::vector<FrameTag>();
+    tag_ = -1;
+    for (int i = 0; i < int(tags.size()) && !tagName_.isEmpty(); ++i)
+        if (tags[size_t(i)].name == tagName_)
+            tag_ = i;
+    if (tag_ < 0)
+        tagName_.clear();
+    const QSignalBlocker block(tagCombo_);
+    tagCombo_->clear();
+    tagCombo_->addItem(tr("Tudo"));
+    for (const FrameTag& t : tags)
+        tagCombo_->addItem(t.name);
+    tagCombo_->setCurrentIndex(tag_ + 1);
+}
+
+void PreviewPanel::rebuildSequence()
+{
+    sequence_.clear();
+    if (doc_ && tag_ >= 0) {
+        sequence_ = tagSequence(doc_->sprite().tags()[size_t(tag_)]);
+    } else {
+        for (int f = 0; doc_ && f < doc_->sprite().frameCount(); ++f)
+            sequence_.append(f);
+    }
+    QList<int> durations;
+    for (int f : sequence_)
+        durations.append(doc_->sprite().frame(f).durationMs);
+    player_.setDurations(durations);
 }
 
 const QImage& PreviewPanel::frameImage(int frame)
@@ -146,8 +205,8 @@ const QImage& PreviewPanel::frameImage(int frame)
 void PreviewPanel::paintView(QPainter& p, const QRect& area)
 {
     p.fillRect(area, palette().color(QPalette::Base));
-    const int frame = player_.frame();
-    if (!doc_ || frame < 0 || frame >= cache_.size())
+    const int frame = shownFrame();
+    if (!doc_ || sequence_.isEmpty() || frame < 0 || frame >= cache_.size())
         return;
     const QSize size = doc_->sprite().size() * scale_;
     const QRect target(QPoint((view_->width() - size.width()) / 2, (view_->height() - size.height()) / 2), size);

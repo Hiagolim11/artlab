@@ -123,6 +123,14 @@ QJsonObject projectJson(const Sprite& s)
             if (!s.cel(l, f).isNull())
                 cels.append(QJsonObject{{"layer", l}, {"frame", f}, {"file", celPath(l, f)}});
 
+    QJsonArray tags;
+    for (const FrameTag& t : s.tags())
+        tags.append(QJsonObject{{"name", t.name},
+                                {"from", t.from},
+                                {"to", t.to},
+                                {"color", colorToHex(t.color)},
+                                {"direction", tagDirectionKey(t.direction)}});
+
     const OnionSettings& o = s.onion();
     return QJsonObject{{"format", "artlab-pxa"},
                        {"version", kPxaVersion},
@@ -135,6 +143,7 @@ QJsonObject projectJson(const Sprite& s)
                                              {"before", o.before},
                                              {"after", o.after},
                                              {"opacity", o.opacityPercent}}},
+                       {"tags", tags},
                        {"cels", cels}};
 }
 
@@ -304,6 +313,26 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
         onion.after = qBound(0, o.value("after").toInt(1), 10);
         onion.opacityPercent = qBound(0, o.value("opacity").toInt(30), 100);
     }
+
+    // Tags: uma tag inválida (faixa fora dos quadros ou sobreposta a outra) é ignorada sozinha.
+    for (const QJsonValue& v : root.value("tags").toArray()) {
+        const QJsonObject o = v.toObject();
+        FrameTag tag;
+        tag.name = o.value("name").toString();
+        tag.from = o.value("from").toInt(-1);
+        tag.to = o.value("to").toInt(-1);
+        QRgb color = 0;
+        if (hexToColor(o.value("color").toString(), &color))
+            tag.color = color;
+        tag.direction = tagDirectionFromKey(o.value("direction").toString()).value_or(TagDirection::Forward);
+        std::vector<FrameTag>& tags = sprite->tags();
+        if (tag.from < 0 || tag.to < tag.from || tag.to >= sprite->frameCount()
+            || overlappingTag(tags, tag.from, tag.to) >= 0)
+            continue;
+        tags.push_back(tag);
+    }
+    std::stable_sort(sprite->tags().begin(), sprite->tags().end(),
+                     [](const FrameTag& a, const FrameTag& b) { return a.from < b.from; });
 
     // Extrai os PNGs em ordem (o leitor do zip é de uma thread só) e decodifica em paralelo.
     struct CelData

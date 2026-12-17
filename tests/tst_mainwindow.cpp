@@ -47,6 +47,8 @@
 #include "Recovery.h"
 #include "Sprite.h"
 #include "StrokeSession.h"
+#include "TagDialog.h"
+#include "Tags.h"
 #include "ThemeManager.h"
 #include "ThemeWidgets.h"
 #include "TimelinePanel.h"
@@ -1892,6 +1894,100 @@ private slots:
         w.findChild<QAction*>(QStringLiteral("canvas-size"))->trigger();
         QCOMPARE(errors.size(), 1);
         QCOMPARE(s.size(), QSize(32, 32));
+    }
+
+    void newTagFromSelection()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        for (int i = 0; i < 4; ++i)
+            addFrame(*w.document(), 0, false);
+        QCOMPARE(w.document()->sprite().frameCount(), 5);
+        QVERIFY(showActive(w));
+        TimelinePanel* t = w.timelinePanel();
+        t->setCurrentFrame(1);
+        auto* grid = t->findChild<QWidget*>(QStringLiteral("timelineGrid"));
+        QTest::mouseClick(grid, Qt::LeftButton, Qt::ShiftModifier, t->headerRect(3).center());
+        QCOMPARE(t->selectedFrames(), QList<int>({1, 2, 3}));
+        FrameTag asked;
+        bool askedEditing = true;
+        w.askTag = [&](const FrameTag& initial, bool editing) {
+            asked = initial;
+            askedEditing = editing;
+            TagDialogResult r;
+            r.tag = initial;
+            r.tag.name = QStringLiteral("walk");
+            return std::optional<TagDialogResult>(r);
+        };
+        w.findChild<QAction*>(QStringLiteral("new-tag"))->trigger();
+        QCOMPARE(askedEditing, false);
+        QCOMPARE(asked.from, 1);
+        QCOMPARE(asked.to, 3);
+        QCOMPARE(asked.color, defaultTagColor(0));
+        const auto& tags = w.document()->sprite().tags();
+        QCOMPARE(int(tags.size()), 1);
+        QCOMPARE(tags[0].name, QStringLiteral("walk"));
+        QCOMPARE(tags[0].from, 1);
+        QCOMPARE(tags[0].to, 3);
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Nova tag"));
+        QVERIFY(errors.isEmpty());
+
+        // Cancelar não muda nada.
+        w.askTag = [](const FrameTag&, bool) { return std::optional<TagDialogResult>(); };
+        const int steps = w.document()->undoStack().count();
+        w.findChild<QAction*>(QStringLiteral("new-tag"))->trigger();
+        QCOMPARE(w.document()->undoStack().count(), steps);
+    }
+
+    void tagClickEditsAndRemoves()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        for (int i = 0; i < 4; ++i)
+            addFrame(*w.document(), 0, false);
+        FrameTag a;
+        a.name = QStringLiteral("walk");
+        a.from = 0;
+        a.to = 1;
+        QCOMPARE(addTag(*w.document(), a), 0);
+        FrameTag b;
+        b.name = QStringLiteral("idle");
+        b.from = 3;
+        b.to = 4;
+        QCOMPARE(addTag(*w.document(), b), 1);
+
+        bool askedEditing = false;
+        FrameTag asked;
+        w.askTag = [&](const FrameTag& initial, bool editing) {
+            asked = initial;
+            askedEditing = editing;
+            TagDialogResult r;
+            r.tag = initial;
+            r.tag.name = QStringLiteral("run");
+            return std::optional<TagDialogResult>(r);
+        };
+        emit w.timelinePanel()->tagClicked(0);
+        QVERIFY(askedEditing);
+        QCOMPARE(asked.name, QStringLiteral("walk"));
+        QCOMPARE(w.document()->sprite().tags()[0].name, QStringLiteral("run"));
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Editar tag"));
+
+        // Nova tag sobre quadros que já têm tag: erro na janela, nada muda.
+        w.timelinePanel()->setCurrentFrame(4);
+        w.findChild<QAction*>(QStringLiteral("new-tag"))->trigger();
+        QCOMPARE(errors.size(), 1);
+        QCOMPARE(int(w.document()->sprite().tags().size()), 2);
+
+        w.askTag = [](const FrameTag& initial, bool) {
+            TagDialogResult r;
+            r.tag = initial;
+            r.remove = true;
+            return std::optional<TagDialogResult>(r);
+        };
+        emit w.timelinePanel()->tagClicked(0);
+        QCOMPARE(int(w.document()->sprite().tags().size()), 1);
+        QCOMPARE(w.document()->sprite().tags()[0].name, QStringLiteral("idle"));
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Apagar tag"));
     }
 
     void statusBarShowsSizeZoomAndPosition()

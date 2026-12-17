@@ -8,6 +8,7 @@
 #include "Document.h"
 #include "FrameOps.h"
 #include "Sprite.h"
+#include "Tags.h"
 #include "TimelinePanel.h"
 
 class TstTimelinePanel : public QObject
@@ -257,6 +258,55 @@ private slots:
         QCOMPARE(QColor(img.pixel(h.left() + 2, h.top() + 2)), QColor(QStringLiteral("#e0434f")));
         const QRect other = panel->headerRect(1);
         QVERIFY(QColor(img.pixel(other.left() + 2, other.top() + 2)) != QColor(QStringLiteral("#e0434f")));
+    }
+    void tagBarAboveHeader()
+    {
+        QCOMPARE(addTag(*doc, FrameTag{QStringLiteral("walk"), 1, 2, qRgb(10, 20, 30), TagDirection::Forward}), 0);
+        const int bar = panel->headerRect(0).top();
+        QVERIFY(bar > 0);
+        const QRect tag = panel->tagRect(0);
+        QVERIFY(tag.isValid());
+        QCOMPARE(tag.left(), panel->headerRect(1).left());
+        QVERIFY(tag.right() <= panel->headerRect(2).right() && tag.right() > panel->headerRect(2).left());
+        QVERIFY(tag.bottom() < bar);
+        QVERIFY(!panel->tagRect(1).isValid());
+        QVERIFY(panel->cellRect(1, 0).top() >= panel->headerRect(0).bottom());
+    }
+
+    void clickingTagEmits()
+    {
+        addTag(*doc, FrameTag{QStringLiteral("idle"), 0, 0, qRgb(10, 20, 30), TagDirection::Forward});
+        addTag(*doc, FrameTag{QStringLiteral("walk"), 1, 2, qRgb(10, 20, 30), TagDirection::Forward});
+        const int steps = doc->undoStack().count();
+        QSignalSpy spy(panel.get(), &TimelinePanel::tagClicked);
+        QTest::mousePress(grid, Qt::LeftButton, {}, panel->tagRect(1).center());
+        QTest::mouseMove(grid, panel->headerRect(0).center());
+        QTest::mouseRelease(grid, Qt::LeftButton, {}, panel->headerRect(0).center());
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toInt(), 1);
+        QCOMPARE(panel->currentFrame(), 0);
+        QCOMPARE(doc->undoStack().count(), steps);
+    }
+
+    void clickingEmptyTagBarDoesNothing()
+    {
+        addTag(*doc, FrameTag{QStringLiteral("walk"), 1, 1, qRgb(10, 20, 30), TagDirection::Forward});
+        QSignalSpy spy(panel.get(), &TimelinePanel::tagClicked);
+        panel->setCurrentFrame(1);
+        const QPoint empty(panel->headerRect(2).center().x(), panel->tagRect(0).center().y());
+        QTest::mouseClick(grid, Qt::LeftButton, {}, empty);
+        QCOMPARE(spy.count(), 0);
+        QCOMPARE(panel->currentFrame(), 1);
+    }
+
+    void tagsRepaintOnChange()
+    {
+        QVERIFY(!panel->tagRect(0).isValid());
+        addTag(*doc, FrameTag{QStringLiteral("walk"), 0, 2, qRgb(10, 20, 30), TagDirection::Forward});
+        QVERIFY(panel->tagRect(0).isValid());
+        QVERIFY(!grid->grab().isNull());
+        doc->undoStack().undo();
+        QVERIFY(!panel->tagRect(0).isValid());
     }
 };
 

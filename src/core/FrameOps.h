@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Tags.h"
+
 #include <QList>
 
 class Document;
@@ -19,3 +21,12 @@ bool moveFrame(Document& doc, int from, int to);
 // Mesma duração (limitada a kMinFrameMs–kMaxFrameMs) em todos os quadros da lista. Recusa lista
 // vazia, índice inválido ou nada a mudar. Chamadas seguidas com a mesma lista viram um passo só.
 bool setFrameDuration(Document& doc, const QList<int>& frames, int ms);
+
+// Tags de animação. Recusam faixa fora dos quadros, from > to ou quadros que já têm outra tag (a
+// mensagem vai para error). Nome vazio vira "Tag N". Mantêm as tags ordenadas por from.
+// Devolve o índice da tag nova, ou −1. Passo "Nova tag".
+int addTag(Document& doc, FrameTag tag, QString* error = nullptr);
+// "Editar tag"; false também se nada muda.
+bool setTag(Document& doc, int index, FrameTag tag, QString* error = nullptr);
+// "Apagar tag".
+bool removeTag(Document& doc, int index);

@@ -3,6 +3,7 @@
 #include "Document.h"
 #include "FrameOps.h"
 #include "Sprite.h"
+#include "Tags.h"
 #include "TouchLayout.h"
 #include "UiMode.h"
 
@@ -70,6 +71,7 @@ TimelinePanel::TimelinePanel(QWidget* parent)
     if (touchUi()) { // células e cabeçalho do tamanho de um dedo
         header_ = kTouchTarget;
         cell_ = kTouchTarget;
+        tagBar_ = kTouchTarget / 2;
     }
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
@@ -202,7 +204,19 @@ QRect TimelinePanel::headerRect(int frame) const
 {
     if (frame < 0 || frame >= frameCount())
         return {};
-    return QRect(kNames + frame * cell_, 0, cell_, header_);
+    return QRect(kNames + frame * cell_, tagBar_, cell_, header_);
+}
+
+QRect TimelinePanel::tagRect(int index) const
+{
+    if (!doc_ || index < 0 || index >= int(doc_->sprite().tags().size()))
+        return {};
+    const FrameTag& t = doc_->sprite().tags()[size_t(index)];
+    const QRect first = headerRect(t.from);
+    const QRect last = headerRect(t.to);
+    if (!first.isValid() || !last.isValid())
+        return {};
+    return QRect(QPoint(first.left(), 1), QPoint(last.right() - 1, tagBar_ - 3));
 }
 
 QRect TimelinePanel::cellRect(int layer, int frame) const
@@ -210,7 +224,7 @@ QRect TimelinePanel::cellRect(int layer, int frame) const
     if (frame < 0 || frame >= frameCount() || layer < 0 || layer >= layerCount())
         return {};
     const int row = layerCount() - 1 - layer;
-    return QRect(kNames + frame * cell_, header_ + row * cell_, cell_, cell_);
+    return QRect(kNames + frame * cell_, tagBar_ + header_ + row * cell_, cell_, cell_);
 }
 
 int TimelinePanel::frameAtX(int x) const
@@ -223,15 +237,15 @@ int TimelinePanel::frameAtX(int x) const
 
 int TimelinePanel::layerAtY(int y) const
 {
-    if (y < header_)
+    if (y < tagBar_ + header_)
         return -1;
-    const int row = (y - header_) / cell_;
+    const int row = (y - tagBar_ - header_) / cell_;
     return row < layerCount() ? layerCount() - 1 - row : -1;
 }
 
 QSize TimelinePanel::gridSize() const
 {
-    return QSize(kNames + frameCount() * cell_ + 1, header_ + layerCount() * cell_ + 1);
+    return QSize(kNames + frameCount() * cell_ + 1, tagBar_ + header_ + layerCount() * cell_ + 1);
 }
 
 void TimelinePanel::setCurrentFrame(int f)
@@ -283,10 +297,16 @@ void TimelinePanel::gridPressed(QPoint pos, Qt::KeyboardModifiers mods)
 {
     if (!doc_)
         return;
+    if (pos.y() < tagBar_) { // faixa de tags: só a tag clicada, sem mexer no quadro
+        for (int i = 0; i < int(doc_->sprite().tags().size()); ++i)
+            if (tagRect(i).adjusted(0, -1, 0, 2).contains(pos))
+                emit tagClicked(i);
+        return;
+    }
     const int f = frameAtX(pos.x());
     if (f < 0)
         return;
-    const bool header = pos.y() < header_;
+    const bool header = pos.y() < tagBar_ + header_;
     if (!header) {
         const int l = layerAtY(pos.y());
         if (l < 0)
@@ -443,6 +463,16 @@ void TimelinePanel::paintGrid(QPainter& p)
         p.fillRect(h, f == frame_ ? currentHeader : (selected_.contains(f) ? headerSelected : headerFill));
         p.setPen(f == frame_ && pulse_ > 0.5 ? pal.color(QPalette::HighlightedText) : text);
         p.drawText(h, Qt::AlignCenter, QString::number(f + 1));
+    }
+
+    for (int i = 0; i < int(s.tags().size()); ++i) {
+        const FrameTag& t = s.tags()[size_t(i)];
+        const QRect r = tagRect(i);
+        const QColor color = QColor::fromRgb(t.color);
+        p.fillRect(r, color);
+        p.setPen(color.lightnessF() > 0.6 ? Qt::black : Qt::white);
+        p.drawText(r.adjusted(3, 0, -2, 0), Qt::AlignVCenter | Qt::AlignLeft,
+                   p.fontMetrics().elidedText(t.name, Qt::ElideRight, r.width() - 5));
     }
 
     for (int l = 0; l < s.layerCount(); ++l) {
