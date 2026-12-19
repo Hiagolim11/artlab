@@ -112,6 +112,33 @@ private slots:
         QVERIFY(!check->isEnabled());
     }
 
+    void gradientCombos()
+    {
+        ToolOptionsPanel p;
+        QCOMPARE(p.options().gradientShape, GradientShape::Linear);
+        QCOMPARE(p.options().gradientDither, GradientDither::Bayer4);
+        auto* shape = child<QComboBox>(p, "gradientShapeCombo");
+        auto* dither = child<QComboBox>(p, "gradientDitherCombo");
+        QCOMPARE(shape->count(), 2);
+        QCOMPARE(shape->itemText(0), QStringLiteral("Linear"));
+        QCOMPARE(shape->itemText(1), QStringLiteral("Radial"));
+        QStringList items;
+        for (int i = 0; i < dither->count(); ++i)
+            items << dither->itemText(i);
+        QCOMPARE(items, (QStringList{"Suave", "2×2", "4×4", "8×8"}));
+        QCOMPARE(dither->currentText(), QStringLiteral("4×4"));
+        QSignalSpy spy(&p, &ToolOptionsPanel::optionsChanged);
+        shape->setCurrentIndex(1);
+        dither->setCurrentIndex(0);
+        QCOMPARE(spy.count(), 2);
+        QCOMPARE(p.options().gradientShape, GradientShape::Radial);
+        QCOMPARE(p.options().gradientDither, GradientDither::Smooth);
+        ToolOptions o = p.options();
+        o.gradientDither = GradientDither::Bayer8;
+        p.setOptions(o);
+        QCOMPARE(dither->currentText(), QStringLiteral("8×8"));
+    }
+
     void inkComboRoundTrip()
     {
         ToolOptionsPanel p;

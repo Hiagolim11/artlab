@@ -486,6 +486,8 @@ void MainWindow::createToolBar()
         {Tool::Pencil, tr("Lápis"), QKeySequence(Qt::Key_B), tr("Lápis (B)")},
         {Tool::Eraser, tr("Borracha"), QKeySequence(Qt::Key_E), tr("Borracha (E)")},
         {Tool::Bucket, tr("Balde"), QKeySequence(Qt::Key_G), tr("Balde de tinta (G)")},
+        {Tool::Gradient, tr("Degradê"), QKeySequence(Qt::SHIFT | Qt::Key_G),
+         tr("Degradê (Shift+G) — arraste da cor primária à secundária; preenche como o Balde, Shift trava o ângulo")},
         {Tool::Line, tr("Linha"), QKeySequence(Qt::Key_L), tr("Linha (L) — Shift trava o ângulo")},
         {Tool::Rectangle, tr("Retângulo"), QKeySequence(Qt::Key_U), tr("Retângulo (U) — Shift = quadrado")},
         {Tool::Ellipse, tr("Elipse"), QKeySequence(Qt::SHIFT | Qt::Key_U), tr("Elipse (Shift+U) — Shift = círculo")},

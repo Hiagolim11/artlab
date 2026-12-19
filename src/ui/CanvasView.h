@@ -20,11 +20,12 @@
 class Document;
 class QTouchEvent;
 class FloatingSelection;
+class GradientSession;
 class ShapeSession;
 class StrokeSession;
 
 // A ordem escolhe o ícone em toolIconKeys(): novas ferramentas entram no fim.
-enum class Tool { Pencil, Eraser, Bucket, Line, Rectangle, Ellipse, Select, Move, Eyedropper, MagicWand, Lasso };
+enum class Tool { Pencil, Eraser, Bucket, Line, Rectangle, Ellipse, Select, Move, Eyedropper, MagicWand, Lasso, Gradient };
 
 // Área de desenho: mostra o quadro atual ampliado sem suavização, com o onion skin por baixo,
 // e recebe as ferramentas (mouse, mesa digitalizadora ou toque), zoom pela roda e arrasto da vista.
@@ -128,7 +129,7 @@ private:
     // O que o botão pressionado está fazendo.
     // PendingFill: balde pelo toque, que só preenche quando o dedo sai (o primeiro dedo de uma pinça
     // não pode deixar um preenchimento).
-    enum class Drag { None, Stroke, Shape, Pick, SelectRect, Lasso, PendingLift, PendingFill, MoveFloating, Ignore };
+    enum class Drag { None, Stroke, Shape, Gradient, Pick, SelectRect, Lasso, PendingLift, PendingFill, MoveFloating, Ignore };
 
     bool touchEvent(QTouchEvent* ev);
     void applyGestures(const QList<GestureAction>& actions);
@@ -206,6 +207,8 @@ private:
     bool shapeConstrain_ = false;
     std::unique_ptr<StrokeSession> stroke_;
     std::unique_ptr<ShapeSession> shape_;
+    std::unique_ptr<GradientSession> gradient_;
+    QPoint gradientStart_; // início do degradê, já dobrado para dentro do sprite no modo ladrilho
     std::unique_ptr<FloatingSelection> floating_;
 
     int wheelAccum_ = 0; // deltas da roda ainda abaixo de um passo (120)

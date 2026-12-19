@@ -4,6 +4,7 @@
 #include "Document.h"
 #include "FloatingSelection.h"
 #include "FloodFill.h"
+#include "Gradient.h"
 #include "Reference.h"
 #include "ShapeAlgorithms.h"
 #include "ShapeSession.h"
@@ -49,6 +50,7 @@ bool isDrawingTool(Tool t)
     case Tool::Pencil:
     case Tool::Eraser:
     case Tool::Bucket:
+    case Tool::Gradient:
     case Tool::Line:
     case Tool::Rectangle:
     case Tool::Ellipse:
@@ -243,6 +245,10 @@ void CanvasView::cancelInteraction()
     if (shape_) {
         shape_->cancel();
         shape_.reset();
+    }
+    if (gradient_) {
+        gradient_->cancel();
+        gradient_.reset();
     }
     if (drag_ == Drag::SelectRect && doc_)
         doc_->setSelection(selectionBefore_);
@@ -816,6 +822,23 @@ void CanvasView::pressAt(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifi
         shape_->update(dragStart_, pixel, shapeConstrain_);
         return;
     }
+    case Tool::Gradient: {
+        commitFloating();
+        GradientOptions go;
+        go.shape = options_.gradientShape;
+        go.dither = options_.gradientDither;
+        go.contiguous = options_.fillContiguous;
+        go.tolerance = options_.fillTolerance;
+        gradientStart_ = toolPixel(pixel);
+        auto gradient = std::make_unique<GradientSession>(*doc_, layer_, frame_, gradientStart_, color,
+                                                          primary ? secondary_ : primary_, go);
+        if (!gradient->isActive())
+            return;
+        gradient_ = std::move(gradient);
+        drag_ = Drag::Gradient;
+        shapeConstrain_ = mods & Qt::ShiftModifier;
+        return;
+    }
     case Tool::Eyedropper:
         drag_ = Drag::Pick;
         pick(pixel, primary);
@@ -879,6 +902,10 @@ void CanvasView::moveTo(QPointF pos, Qt::KeyboardModifiers /*mods*/)
         if (changed)
             shape_->update(dragStart_, pixel, shapeConstrain_);
         break;
+    case Drag::Gradient:
+        if (changed)
+            gradient_->update(gradientStart_ + (pixel - dragStart_), shapeConstrain_);
+        break;
     case Drag::Pick:
         if (changed)
             pick(pixel, dragButton_ == Qt::LeftButton);
@@ -932,6 +959,10 @@ void CanvasView::releaseButton(Qt::MouseButton button, QPointF pos, Qt::Keyboard
         shapeConstrain_ = mods & Qt::ShiftModifier;
         shape_->update(dragStart_, pixel, shapeConstrain_);
         break;
+    case Drag::Gradient:
+        shapeConstrain_ = mods & Qt::ShiftModifier;
+        gradient_->update(gradientStart_ + (pixel - dragStart_), shapeConstrain_);
+        break;
     case Drag::SelectRect:
         if (pixel != dragStart_)
             selectionMoved_ = true;
@@ -979,6 +1010,10 @@ void CanvasView::endDrag()
         shape_->commit();
         shape_.reset();
     }
+    if (gradient_) {
+        gradient_->commit();
+        gradient_.reset();
+    }
     if (!lassoPoints_.isEmpty()) {
         lassoPoints_.clear();
         update();
@@ -989,10 +1024,13 @@ void CanvasView::endDrag()
 
 void CanvasView::setShapeConstrain(bool on)
 {
-    if (drag_ != Drag::Shape || shapeConstrain_ == on)
+    if ((drag_ != Drag::Shape && drag_ != Drag::Gradient) || shapeConstrain_ == on)
         return;
     shapeConstrain_ = on;
-    shape_->update(dragStart_, dragLast_, shapeConstrain_);
+    if (drag_ == Drag::Shape)
+        shape_->update(dragStart_, dragLast_, shapeConstrain_);
+    else
+        gradient_->update(gradientStart_ + (dragLast_ - dragStart_), shapeConstrain_);
 }
 
 void CanvasView::mousePressEvent(QMouseEvent* ev)
@@ -1156,7 +1194,7 @@ bool CanvasView::event(QEvent* ev)
         const auto* ke = static_cast<QKeyEvent*>(ev);
         const int key = ke->key();
         const bool plain = (ke->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
-        const bool busy = floating_ || drag_ == Drag::Shape || drag_ == Drag::SelectRect;
+        const bool busy = floating_ || drag_ == Drag::Shape || drag_ == Drag::Gradient || drag_ == Drag::SelectRect;
         if (plain && busy && (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape)) {
             ev->accept();
             return true;
@@ -1181,6 +1219,10 @@ void CanvasView::keyPressEvent(QKeyEvent* ev)
         if (drag_ == Drag::Shape) {
             shape_->cancel();
             shape_.reset();
+            drag_ = Drag::Ignore;
+        } else if (drag_ == Drag::Gradient) {
+            gradient_->cancel();
+            gradient_.reset();
             drag_ = Drag::Ignore;
         } else if (drag_ == Drag::SelectRect) {
             doc_->setSelection(selectionBefore_);

@@ -284,8 +284,34 @@ def lasso_icon():
     return ["".join(r) for r in rows]
 
 
+def gradient_icon():
+    """Caixa com degradê pontilhado: claro à esquerda, escuro à direita, e o arrasto por cima."""
+    cells = {}
+    for y in range(3, 12):
+        for x in range(2, 14):
+            band = (x - 2) * 5 // 12  # 0..4
+            if band == 0:
+                ch = "l"
+            elif band == 1:
+                ch = "l" if (x + y) % 2 == 0 else "a"
+            elif band == 2:
+                ch = "a"
+            elif band == 3:
+                ch = "a" if (x + y) % 2 == 0 else "A"
+            else:
+                ch = "A"
+            cells[(x, y)] = ch
+    rows = outlined_icon(cells)
+    for x in range(3, 13):
+        rows[13][x] = "m"
+    rows[13][13] = "M"
+    rows[12][12] = rows[14][12] = "M"
+    return ["".join(r) for r in rows]
+
+
 ICONS["wand"] = wand_icon()
 ICONS["lasso"] = lasso_icon()
+ICONS["gradient"] = gradient_icon()
 
 SKULL = [
     "..oooooo..",
@@ -301,7 +327,7 @@ SKULL = [
 ]
 
 TOOL_KEYS = ["pencil", "eraser", "bucket", "line", "rectangle", "ellipse", "select", "move", "eyedropper",
-             "wand", "lasso"]
+             "wand", "lasso", "gradient"]
 
 # ---------------------------------------------------------------------------
 

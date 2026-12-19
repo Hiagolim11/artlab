@@ -663,7 +663,7 @@ private slots:
         MainWindow w;
         QList<qint64> keys;
         for (const char* name : {"Lápis", "Borracha", "Balde", "Linha", "Retângulo", "Elipse", "Seleção", "Mover",
-                                 "Conta-gotas", "Varinha mágica", "Laço"}) {
+                                 "Conta-gotas", "Varinha mágica", "Laço", "Degradê"}) {
             QAction* a = findAction(&w, QString::fromUtf8(name));
             QVERIFY2(a && !a->icon().isNull(), name);
             keys << a->icon().cacheKey();
@@ -982,6 +982,7 @@ private slots:
         QCOMPARE(shortcuts("Seleção"), KS{QKeySequence(Qt::Key_M)});
         QCOMPARE(shortcuts("Varinha mágica"), KS{QKeySequence(Qt::Key_W)});
         QCOMPARE(shortcuts("Laço"), KS{QKeySequence(Qt::Key_Q)});
+        QCOMPARE(shortcuts("Degradê"), KS{QKeySequence(Qt::SHIFT | Qt::Key_G)});
         QCOMPARE(shortcuts("Inverter seleção"), KS{QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I)});
         QCOMPARE(shortcuts("Mover"), KS{QKeySequence(Qt::Key_V)});
         QCOMPARE(shortcuts("Conta-gotas"), KS{QKeySequence(Qt::Key_I)});
@@ -1662,6 +1663,10 @@ private slots:
         QTest::keyClick(&w, Qt::Key_Q);
         QCOMPARE(w.canvas()->tool(), Tool::Lasso);
         QVERIFY(findAction(&w, QStringLiteral("Laço"))->isChecked());
+        const qsizetype bucket = names.indexOf(QStringLiteral("Balde"));
+        QCOMPARE(names.value(bucket + 1), QStringLiteral("Degradê"));
+        QTest::keyClick(&w, Qt::Key_G, Qt::ShiftModifier);
+        QCOMPARE(w.canvas()->tool(), Tool::Gradient);
     }
 
     void invertSelection()

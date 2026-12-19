@@ -33,6 +33,8 @@ private:
     QSpinBox* sizeSpin_ = nullptr;
     QComboBox* tipCombo_ = nullptr;
     QComboBox* inkCombo_ = nullptr;
+    QComboBox* gradientShapeCombo_ = nullptr;
+    QComboBox* gradientDitherCombo_ = nullptr;
     QCheckBox* pixelPerfectCheck_ = nullptr;
     QCheckBox* filledCheck_ = nullptr;
     QCheckBox* contiguousCheck_ = nullptr;
