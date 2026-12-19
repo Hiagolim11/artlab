@@ -459,7 +459,10 @@ void CanvasView::updatePixels(const QRect& r)
 
 QRect CanvasView::hoverWidgetRect() const
 {
-    const int n = showsBrushFootprint() ? options_.brush.size : 1;
+    const BrushOptions& b = options_.brush;
+    const int n = !showsBrushFootprint()                                  ? 1
+                  : b.shape == BrushShape::Custom && !b.image.isNull() ? std::max(b.image.width(), b.image.height())
+                                                                       : b.size;
     const QRect pixels(hoverPixel_ - QPoint(n, n), QSize(2 * n + 1, 2 * n + 1));
     return view_.pixelRectToWidget(pixels).toAlignedRect().adjusted(-2, -2, 2, 2);
 }
@@ -625,7 +628,7 @@ void CanvasView::paintEvent(QPaintEvent* ev)
     if (hasHover_ && hoverInside_ && !panning_) {
         QSet<QPoint> cells;
         if (showsBrushFootprint()) {
-            for (const QPoint& d : brushFootprint(options_.brush.size, options_.brush.shape))
+            for (const QPoint& d : brushFootprint(options_.brush))
                 cells.insert(hoverPixel_ + d);
         } else {
             cells.insert(hoverPixel_);
