@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include <QComboBox>
 #include <QListWidget>
 #include <QPushButton>
 #include <QSlider>
@@ -53,6 +54,76 @@ private slots:
     {
         panel.reset();
         doc.reset();
+    }
+
+    void blendComboSetsMode()
+    {
+        auto* combo = panel->findChild<QComboBox*>(QStringLiteral("blendCombo"));
+        QVERIFY(combo);
+        QCOMPARE(combo->count(), kBlendModeCount);
+        QCOMPARE(combo->itemText(1), QStringLiteral("Multiplicar"));
+        panel->setCurrentLayer(1);
+        combo->setCurrentIndex(int(BlendMode::Screen));
+        QCOMPARE(s().layer(1).blend, BlendMode::Screen);
+        QCOMPARE(doc->undoStack().undoText(), QStringLiteral("Modo de mistura"));
+        panel->setCurrentLayer(0);
+        QCOMPARE(combo->currentIndex(), 0);
+        panel->setCurrentLayer(1);
+        QCOMPARE(combo->currentIndex(), int(BlendMode::Screen));
+        doc->undoStack().undo();
+        QCOMPARE(combo->currentIndex(), 0);
+    }
+
+    void groupButtonWraps()
+    {
+        QPushButton* g = button("groupButton");
+        QVERIFY(g);
+        QCOMPARE(g->text(), QStringLiteral("Agrupar"));
+        panel->setCurrentLayer(1);
+        g->click();
+        QVERIFY(s().isGroup(2));
+        QCOMPARE(panel->currentLayer(), 2);
+        QCOMPARE(rows(), (QStringList{"C", "Grupo 1", "B", "A"}));
+        QVERIFY(list->item(1)->font().bold());
+        QVERIFY(!g->isEnabled()); // na linha do grupo
+        panel->setCurrentLayer(1);
+        QVERIFY(!g->isEnabled()); // camada já num grupo
+        panel->setCurrentLayer(0);
+        QVERIFY(g->isEnabled());
+    }
+
+    void groupRowCollapses()
+    {
+        QCOMPARE(addGroup(*doc, 1), 2); // linhas: C, Grupo 1, B, A
+        QVERIFY(!list->isRowHidden(2));
+        const QRect r = list->visualItemRect(list->item(1));
+        const QPoint arrow(r.left() + 6, r.center().y());
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, arrow);
+        QVERIFY(list->isRowHidden(2));
+        QVERIFY(!list->isRowHidden(3));
+        QVERIFY(setLayerOpacity(*doc, 0, 50)); // a lista é refeita e continua recolhida
+        QVERIFY(list->isRowHidden(2));
+        QCOMPARE(s().layer(2).visible, true); // a seta não mexe na caixa de visível
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, arrow);
+        QVERIFY(!list->isRowHidden(2));
+    }
+
+    void upDownFollowRules()
+    {
+        QCOMPARE(addGroup(*doc, 1), 2); // A, B (no grupo), Grupo 1, C
+        panel->setCurrentLayer(0);
+        QVERIFY(button("moveLayerUpButton")->isEnabled());
+        button("moveLayerUpButton")->click(); // A entra no grupo por baixo, no mesmo lugar
+        QCOMPARE(panel->currentLayer(), 0);
+        QCOMPARE(s().groupOf(0), 2);
+        QVERIFY(button("moveLayerDownButton")->isEnabled()); // pode sair por baixo
+        panel->setCurrentLayer(2);
+        button("moveLayerUpButton")->click(); // o grupo inteiro sobe acima de C
+        QCOMPARE(panel->currentLayer(), 3);
+        QVERIFY(s().isGroup(3));
+        QCOMPARE(names(), (QStringList{"C", "A", "B", "Grupo 1"}));
+        QVERIFY(!button("moveLayerUpButton")->isEnabled());
+        QVERIFY(!button("mergeDownButton")->isEnabled()); // linha de grupo
     }
 
     void listsTopFirst()

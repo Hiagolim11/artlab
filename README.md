@@ -90,6 +90,15 @@ Em **Arquivo › Exportar…**, o campo **Quadros** escolhe o intervalo, **só u
 arquivo**: com `heroi.png`, sai `heroi_andar.png`, `heroi_pular.png`… (cada spritesheet com o seu
 `.json`). No GIF, a tag toca no sentido dela (ao contrário ou vai e volta).
 
+### Grupos e modos de mistura
+
+No painel **Camadas**, a caixa de mistura (ao lado de **Agrupar**) escolhe como a camada se junta com as de
+baixo: Multiplicar para sombras, Tela ou Adição para brilhos, Sobrepor para dar contraste, e outros. **Agrupar**
+põe a camada atual num grupo: esconder, travar, a opacidade e a mistura do grupo valem para todas as camadas dele,
+e a seta da linha do grupo recolhe a lista. O grupo é juntado à parte: uma camada em Multiplicar dentro do grupo
+escurece só as camadas do grupo que estão abaixo dela. **Subir**/**Descer** na borda de um grupo fazem a camada entrar ou sair dele; o grupo anda
+inteiro. Apagar o grupo desfaz o grupo e mantém as camadas.
+
 ### Quadros ligados
 
 Para segurar uma pose ou repetir um quadro num ciclo, use **Quadro › Duplicar quadro ligado**: o quadro novo

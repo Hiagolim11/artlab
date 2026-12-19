@@ -7,6 +7,7 @@
 
 #include "Document.h"
 #include "FrameOps.h"
+#include "LayerOps.h"
 #include "Sprite.h"
 #include "Tags.h"
 #include "TimelinePanel.h"
@@ -259,6 +260,24 @@ private slots:
         QCOMPARE(between(0, 1), text); // camada A, quadros 2 e 3 ligados
         QVERIFY(between(0, 0) != text);
         QVERIFY(between(1, 1) != text);
+    }
+
+    void groupRowHasNoDots()
+    {
+        QCOMPARE(addGroup(*doc, 0), 1); // A (no grupo), Grupo 1, B
+        const QImage img = grid->grab().toImage();
+        auto marked = [&](int layer) {
+            const QRect c = panel->cellRect(layer, 2);
+            const QRgb fill = img.pixel(c.left() + 2, c.top() + 2);
+            for (int y = c.top() + 4; y < c.bottom() - 3; ++y)
+                for (int x = c.left() + 4; x < c.right() - 3; ++x)
+                    if (img.pixel(x, y) != fill)
+                        return true;
+            return false;
+        };
+        QVERIFY(marked(0));
+        QVERIFY(marked(2));
+        QVERIFY(!marked(1));
     }
 
     void currentFrameUsesHighlight()
