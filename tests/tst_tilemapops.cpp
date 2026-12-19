@@ -334,6 +334,36 @@ private slots:
         QCOMPARE(doc->undoStack().count(), count);
     }
 
+    // Review Focus: com camada de tilemap, novo/duplicar/apagar/mover quadro e desfazer mantêm o mapa em todos.
+    void frameOpsKeepMap()
+    {
+        auto doc = mapDoc(QSize(32, 16), {0, 1});
+        const Sprite& s = doc->sprite();
+        auto showsMap = [&](int frame) {
+            const QImage& cel = s.cel(0, frame);
+            return !cel.isNull() && allPixels(cel, QRect(0, 0, 16, 16), kRed) && allPixels(cel, QRect(16, 0, 16, 16), kBlue);
+        };
+        QCOMPARE(addFrame(*doc, 0, false), 1);
+        QCOMPARE(addFrame(*doc, 1, true), 2);
+        QCOMPARE(addLinkedFrame(*doc, 2), 3);
+        for (int f = 0; f < s.frameCount(); ++f)
+            QVERIFY2(showsMap(f), qPrintable(QString::number(f)));
+        QVERIFY(moveFrame(*doc, 0, 3));
+        QVERIFY(deleteFrame(*doc, 1));
+        QCOMPARE(s.frameCount(), 3);
+        for (int f = 0; f < s.frameCount(); ++f) {
+            QVERIFY2(showsMap(f), qPrintable(QString::number(f)));
+            QVERIFY(s.sameCel(0, 0, f));
+        }
+        // Pintar num quadro muda o mapa em todos.
+        paintLine(*doc, QPoint(0, 0), QPoint(0, 0), kGreen);
+        QCOMPARE(s.cel(0, 2).pixel(0, 0), kGreen);
+        while (doc->undoStack().canUndo())
+            doc->undoStack().undo();
+        QCOMPARE(s.frameCount(), 1);
+        QVERIFY(showsMap(0));
+    }
+
     void scaleRefusesTilemap()
     {
         auto doc = mapDoc(QSize(32, 16), {0, -1});
