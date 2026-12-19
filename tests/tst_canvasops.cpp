@@ -30,6 +30,25 @@ class TstCanvasOps : public QObject
     }
 
 private slots:
+    void resizeKeepsLinks()
+    {
+        make(4, 4);
+        Sprite& sp = doc->sprite();
+        while (sp.frameCount() < 2)
+            sp.addFrame();
+        auto layers = sp.layersSnapshot();
+        layers[0].links = {1, 1};
+        sp.restoreLayers(layers);
+        sp.ensureCel(0, 0).setPixel(0, 0, qRgba(255, 0, 0, 255));
+        QVERIFY(scaleSprite(*doc, {sp.width() * 2, sp.height() * 2}));
+        QVERIFY(sp.sameCel(0, 0, 1));
+        QVERIFY(resizeCanvas(*doc, {sp.width() + 3, sp.height()}, CanvasAnchor{}));
+        QVERIFY(sp.sameCel(0, 0, 1));
+        doc->undoStack().undo();
+        doc->undoStack().undo();
+        QVERIFY(sp.sameCel(0, 0, 1));
+    }
+
     void offsetTable()
     {
         QCOMPARE(canvasOffset({32, 32}, {48, 40}, {0, 0}), QPoint(0, 0));

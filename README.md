@@ -90,6 +90,14 @@ Em **Arquivo › Exportar…**, o campo **Quadros** escolhe o intervalo, **só u
 arquivo**: com `heroi.png`, sai `heroi_andar.png`, `heroi_pular.png`… (cada spritesheet com o seu
 `.json`). No GIF, a tag toca no sentido dela (ao contrário ou vai e volta).
 
+### Quadros ligados
+
+Para segurar uma pose ou repetir um quadro num ciclo, use **Quadro › Duplicar quadro ligado**: o quadro novo
+usa as mesmas cels do atual, e pintar em um muda o outro. **Quadro › Ligar cels** faz os quadros selecionados
+na timeline (na camada atual) usarem a imagem do primeiro; **Desligar cels** dá a cada um a sua cópia. Na
+timeline, cels ligadas vizinhas aparecem unidas por um traço. O `.pxa` guarda as ligações e continua abrindo
+nas versões antigas (com cópias soltas).
+
 ## Compilar
 
 Precisa de CMake 3.25+, Ninja, um compilador C++20 (GCC 11+, MSVC 2022) e Qt 6.8.

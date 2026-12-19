@@ -33,7 +33,14 @@ QString Document::displayName() const
 
 void Document::notifyPixelsChanged(int layer, int frame, const QRect& rect)
 {
-    emit pixelsChanged(layer, frame, rect);
+    // Quadros com a cel ligada mudaram junto.
+    const QList<int> frames = sprite_->linkedFrames(layer, frame);
+    if (frames.size() <= 1) {
+        emit pixelsChanged(layer, frame, rect);
+        return;
+    }
+    for (int f : frames)
+        emit pixelsChanged(layer, f, rect);
 }
 
 void Document::setSelection(const QRegion& region)

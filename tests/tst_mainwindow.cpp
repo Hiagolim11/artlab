@@ -2690,6 +2690,50 @@ private slots:
         QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Duplicar quadro"));
     }
 
+    void linkedFrameActions()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        QVERIFY(showActive(w));
+        QStringList menu;
+        for (QAction* a : findAction(&w, QStringLiteral("Quadro"))->menu()->actions())
+            menu << (a->isSeparator() ? QStringLiteral("—") : a->text());
+        QCOMPARE(menu.mid(0, 8), (QStringList{"Novo quadro", "Duplicar quadro", "Duplicar quadro ligado",
+                                              "Apagar quadro", "—", "Ligar cels", "Desligar cels", "—"}));
+        Sprite& sp = w.document()->sprite();
+        paint(*w.document(), {2, 2}, {2, 2});
+        findAction(&w, QStringLiteral("Duplicar quadro ligado"))->trigger();
+        QCOMPARE(sp.frameCount(), 2);
+        QCOMPARE(w.timelinePanel()->currentFrame(), 1);
+        QVERIFY(sp.sameCel(0, 0, 1));
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Duplicar quadro ligado"));
+
+        findAction(&w, QStringLiteral("Desligar cels"))->trigger(); // só o quadro 1 selecionado: ganha a cópia
+        QVERIFY(!sp.sameCel(0, 0, 1));
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Desligar cels"));
+        findAction(&w, QStringLiteral("Desligar cels"))->trigger();
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Essas cels não estão ligadas."));
+        findAction(&w, QStringLiteral("Ligar cels"))->trigger();
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Selecione dois ou mais quadros na timeline."));
+        QVERIFY(!sp.sameCel(0, 0, 1));
+
+        TimelinePanel* t = w.timelinePanel();
+        auto* grid = t->findChild<QWidget*>(QStringLiteral("timelineGrid"));
+        QTest::mouseClick(grid, Qt::LeftButton, Qt::ShiftModifier, t->headerRect(0).center());
+        QCOMPARE(t->selectedFrames(), QList<int>({0, 1}));
+        sp.layer(0).locked = true;
+        findAction(&w, QStringLiteral("Ligar cels"))->trigger();
+        QCOMPARE(w.statusBar()->currentMessage(),
+                 QStringLiteral("Esta camada não pode ser editada (oculta, travada ou de referência)."));
+        QVERIFY(!sp.sameCel(0, 0, 1));
+        sp.layer(0).locked = false;
+        findAction(&w, QStringLiteral("Ligar cels"))->trigger();
+        QVERIFY(sp.sameCel(0, 0, 1));
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Ligar cels"));
+        findAction(&w, QStringLiteral("Ligar cels"))->trigger();
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Essas cels já estão ligadas."));
+    }
+
     void timelineAndLayersShareLayer()
     {
         MainWindow w;

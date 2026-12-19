@@ -15,6 +15,15 @@ constexpr int kMaxFrameMs = 60000;
 // Quadro novo logo depois de `after`, vazio ou com cópia das cels de `after`; herda a duração.
 // Devolve o índice do quadro novo.
 int addFrame(Document& doc, int after, bool duplicate);
+// Quadro novo logo depois de `after` com a cel de cada camada ligada à de `after` (Sprite::linkedFrames).
+// Passo "Duplicar quadro ligado". Devolve o índice do quadro novo.
+int addLinkedFrame(Document& doc, int after);
+// Cels ligadas na camada: `frames` (dois ou mais, sem repetir) passam a usar a imagem do menor deles. Recusa camada
+// que não pode ser editada (Sprite::isEditable), índice inválido ou se já estão todos ligados. Passo "Ligar cels".
+bool linkCels(Document& doc, int layer, const QList<int>& frames);
+// Cada quadro de `frames` que tem cel ligada ganha a sua cópia. Recusa como linkCels ou se nenhum estava ligado.
+// Passo "Desligar cels".
+bool unlinkCels(Document& doc, int layer, const QList<int>& frames);
 // Recusa apagar o único quadro.
 bool deleteFrame(Document& doc, int frame);
 bool moveFrame(Document& doc, int from, int to);

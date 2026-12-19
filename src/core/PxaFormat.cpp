@@ -111,6 +111,7 @@ QJsonObject projectJson(const Sprite& s)
     for (QRgb c : s.palette().colors())
         palette.append(colorToHex(c));
 
+    const std::vector<LayerData> snapshot = s.layersSnapshot(); // só para os grupos de cels ligadas
     QJsonArray layers;
     for (int l = 0; l < s.layerCount(); ++l) {
         const LayerInfo& info = s.layer(l);
@@ -120,6 +121,13 @@ QJsonObject projectJson(const Sprite& s)
                           {"opacity", info.opacityPercent}};
         if (info.isReference())
             layer.insert("reference", referencePath(l));
+        if (!snapshot[size_t(l)].links.empty()) {
+            // Cada cel continua com o próprio PNG (versões antigas abrem); "links" só diz quais são a mesma.
+            QJsonArray links;
+            for (int id : snapshot[size_t(l)].links)
+                links.append(id);
+            layer.insert("links", links);
+        }
         layers.append(layer);
     }
 
@@ -404,5 +412,24 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
     for (CelData& cel : cels)
         if (cel.image.isNull() || !sprite->setCel(cel.layer, cel.frame, std::move(cel.image)))
             return fail();
+
+    // Cels ligadas: lista de inteiros por camada, um por quadro. Qualquer coisa fora disso é ignorada.
+    std::vector<LayerData> linked = sprite->layersSnapshot();
+    bool anyLinks = false;
+    for (int i = 0; i < layers.size(); ++i) {
+        const QJsonValue value = layers.at(i).toObject().value("links");
+        if (!value.isArray() || sprite->layer(i).isReference())
+            continue;
+        const QJsonArray ids = value.toArray();
+        if (ids.size() != sprite->frameCount())
+            continue;
+        std::vector<int>& links = linked[size_t(i)].links;
+        links.assign(size_t(ids.size()), 0);
+        for (int f = 0; f < ids.size(); ++f)
+            links[size_t(f)] = std::max(0, ids.at(f).toInt(0));
+        anyLinks = true;
+    }
+    if (anyLinks)
+        sprite->restoreLayers(std::move(linked));
     return sprite;
 }

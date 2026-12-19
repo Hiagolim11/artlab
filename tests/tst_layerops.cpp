@@ -24,6 +24,30 @@ class TstLayerOps : public QObject
 private slots:
     void init() { doc = std::make_unique<Document>(Sprite::create(8, 8)); }
 
+    void mergeDownKeepsMatchingLinks()
+    {
+        Sprite& sp = doc->sprite();
+        while (sp.frameCount() < 3)
+            sp.addFrame();
+        if (sp.layerCount() < 2)
+            sp.addLayer(QStringLiteral("cima"));
+        auto layers = sp.layersSnapshot();
+        layers[0].links = {1, 1, 1}; // embaixo: os três ligados
+        sp.restoreLayers(layers);
+        const QRgb R = qRgba(255, 0, 0, 255), G = qRgba(0, 255, 0, 255);
+        sp.ensureCel(0, 0).setPixel(3, 3, G);
+        sp.ensureCel(1, 0).setPixel(0, 0, R); // em cima só o quadro 0 tem pixel; 1 e 2 vazios (iguais)
+        QVERIFY(mergeLayerDown(*doc, 1));
+        QCOMPARE(sp.layerCount(), 1);
+        QCOMPARE(sp.cel(0, 0).pixel(0, 0), R);
+        QCOMPARE(sp.cel(0, 1).pixel(0, 0), 0u); // o quadro 1 não pegou o pixel do quadro 0
+        QCOMPARE(sp.cel(0, 1).pixel(3, 3), G);
+        QVERIFY(!sp.sameCel(0, 0, 1));
+        QVERIFY(sp.sameCel(0, 1, 2)); // em cima eram iguais: continuam ligados
+        doc->undoStack().undo();
+        QVERIFY(sp.sameCel(0, 0, 1));
+    }
+
     void addNamesAndPlacesAbove()
     {
         QSignalSpy spy(doc.get(), &Document::layersChanged);

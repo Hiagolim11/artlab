@@ -3,6 +3,7 @@
 #include "Document.h"
 #include "FrameOps.h"
 #include "LayerOps.h"
+#include "PaintCommand.h"
 #include "Sprite.h"
 #include "Tags.h"
 
@@ -52,6 +53,120 @@ class TstFrameOps : public QObject
 
 private slots:
     void init() { doc = std::make_unique<Document>(Sprite::create(8, 8)); }
+
+    void linkCelsUsesFirstImage()
+    {
+        frames(3);
+        s().ensureCel(0, 0).setPixel(0, 0, R);
+        s().ensureCel(0, 2).setPixel(0, 0, B);
+        QVERIFY(!linkCels(*doc, 0, {1}));      // um quadro só
+        QVERIFY(!linkCels(*doc, 0, {0, 9}));   // quadro inválido
+        QVERIFY(!linkCels(*doc, 3, {0, 1}));   // camada inválida
+        QCOMPARE(steps(), 0);
+        QVERIFY(linkCels(*doc, 0, {2, 0}));
+        QCOMPARE(px(2), R);
+        QVERIFY(s().sameCel(0, 0, 2));
+        QCOMPARE(doc->undoStack().text(0), QStringLiteral("Ligar cels"));
+        QVERIFY(!linkCels(*doc, 0, {0, 2})); // já ligadas
+        s().ensureCel(0, 2).setPixel(1, 1, G);
+        QCOMPARE(s().cel(0, 0).pixel(1, 1), G);
+        doc->undoStack().undo();
+        QVERIFY(!s().sameCel(0, 0, 2));
+        QCOMPARE(px(2), B);
+    }
+
+    void unlinkCelsCopies()
+    {
+        frames(2);
+        s().ensureCel(0, 0).setPixel(0, 0, R);
+        QVERIFY(linkCels(*doc, 0, {0, 1}));
+        QVERIFY(unlinkCels(*doc, 0, {1}));
+        QCOMPARE(doc->undoStack().text(1), QStringLiteral("Desligar cels"));
+        QVERIFY(!s().sameCel(0, 0, 1));
+        QCOMPARE(px(1), R);
+        s().ensureCel(0, 1).setPixel(0, 0, G);
+        QCOMPARE(px(0), R);
+        QVERIFY(!unlinkCels(*doc, 0, {0, 1})); // nada ligado
+    }
+
+    void linkOnLockedLayerRefused()
+    {
+        frames(2);
+        s().layer(0).locked = true;
+        QVERIFY(!linkCels(*doc, 0, {0, 1}));
+        s().layer(0).locked = false;
+        QVERIFY(linkCels(*doc, 0, {0, 1}));
+        s().layer(0).visible = false;
+        QVERIFY(!unlinkCels(*doc, 0, {0, 1}));
+        QCOMPARE(steps(), 1);
+    }
+
+    void addLinkedFrameLinksEveryLayer()
+    {
+        s().addLayer(QStringLiteral("B"));
+        s().ensureCel(0, 0).setPixel(0, 0, R);
+        s().ensureCel(1, 0).setPixel(0, 0, B);
+        s().frame(0).durationMs = 250;
+        QCOMPARE(addLinkedFrame(*doc, 0), 1);
+        QCOMPARE(s().frameCount(), 2);
+        QVERIFY(s().sameCel(0, 0, 1));
+        QVERIFY(s().sameCel(1, 0, 1));
+        QCOMPARE(s().frame(1).durationMs, 250);
+        QCOMPARE(doc->undoStack().text(0), QStringLiteral("Duplicar quadro ligado"));
+        QCOMPARE(addLinkedFrame(*doc, 1), 2); // entra no mesmo grupo
+        QCOMPARE(s().linkedFrames(0, 0), (QList<int>{0, 1, 2}));
+        QCOMPARE(addLinkedFrame(*doc, 7), -1);
+        doc->undoStack().undo();
+        doc->undoStack().undo();
+        QCOMPARE(s().frameCount(), 1);
+    }
+
+    void deleteAndMoveKeepLinks()
+    {
+        frames(3);
+        s().ensureCel(0, 0).setPixel(0, 0, R);
+        s().ensureCel(0, 1).setPixel(0, 0, G);
+        QVERIFY(linkCels(*doc, 0, {0, 1}));
+        QCOMPARE(addFrame(*doc, 0, false), 1); // quadro vazio entre os ligados
+        QVERIFY(s().sameCel(0, 0, 2));
+        QVERIFY(s().cel(0, 1).isNull());
+        QVERIFY(moveFrame(*doc, 2, 3));        // [0, vazio, 2, ligado]
+        QVERIFY(s().sameCel(0, 0, 3));
+        QVERIFY(deleteFrame(*doc, 0));
+        QCOMPARE(s().linkedFrames(0, 2), (QList<int>{2}));
+        QCOMPARE(px(2), R);
+        QVERIFY(addFrame(*doc, 2, true) == 3); // duplicar não liga
+        QVERIFY(!s().sameCel(0, 2, 3));
+    }
+
+    void paintUndoOnLinkedCel()
+    {
+        frames(2);
+        s().ensureCel(0, 0).setPixel(0, 0, R);
+        QVERIFY(linkCels(*doc, 0, {0, 1}));
+        QImage before(1, 1, QImage::Format_ARGB32);
+        before.fill(R);
+        QImage after(1, 1, QImage::Format_ARGB32);
+        after.fill(G);
+        doc->undoStack().push(new PaintCommand(doc.get(), 0, 1, QRect(0, 0, 1, 1), before, after, QStringLiteral("x")));
+        QCOMPARE(px(0), G);
+        doc->undoStack().undo();
+        QCOMPARE(px(0), R);
+        QCOMPARE(px(1), R);
+    }
+
+    void notifyReachesLinkedFrames()
+    {
+        frames(3);
+        QVERIFY(linkCels(*doc, 0, {0, 2}));
+        QSignalSpy spy(doc.get(), &Document::pixelsChanged);
+        doc->notifyPixelsChanged(0, 0, QRect(0, 0, 1, 1));
+        QList<int> reported;
+        for (const QList<QVariant>& args : spy)
+            reported << args.at(1).toInt();
+        std::sort(reported.begin(), reported.end());
+        QCOMPARE(reported, (QList<int>{0, 2}));
+    }
 
     void addEmptyAfterCurrent()
     {
