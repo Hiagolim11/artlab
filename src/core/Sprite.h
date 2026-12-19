@@ -11,6 +11,7 @@
 
 #include "Blend.h"
 #include "Palette.h"
+#include "PaletteVariants.h"
 #include "SpriteSlices.h"
 #include "Tags.h"
 
@@ -58,13 +59,15 @@ struct LayerData
     std::vector<int> links = {};
 };
 
-// Camadas, quadros, tags e slices inteiros, para desfazer operações de quadro.
+// Camadas, quadros, tags, slices e variações de paleta inteiros, para desfazer operações de quadro.
 struct SpriteStructure
 {
     std::vector<LayerData> layers;
     std::vector<FrameInfo> frames;
     std::vector<FrameTag> tags;
     std::vector<SpriteSlice> slices;
+    std::vector<PaletteVariant> paletteVariants;
+    bool paletteLinked = false;
 };
 
 class Sprite
@@ -143,6 +146,12 @@ public:
     // Slices (regiões para a engine), na ordem da lista; setSlices e as operações de tela as mantêm dentro do sprite.
     std::vector<SpriteSlice>& slices() { return slices_; }
     const std::vector<SpriteSlice>& slices() const { return slices_; }
+    // Variações de paleta (trocas de cor para mostrar e exportar) e a "Paleta ligada ao desenho": editar uma cor
+    // da paleta troca também os pixels dessa cor.
+    std::vector<PaletteVariant>& paletteVariants() { return paletteVariants_; }
+    const std::vector<PaletteVariant>& paletteVariants() const { return paletteVariants_; }
+    bool paletteLinked() const { return paletteLinked_; }
+    void setPaletteLinked(bool on) { paletteLinked_ = on; }
 
     OnionSettings& onion() { return onion_; }
     const OnionSettings& onion() const { return onion_; }
@@ -160,4 +169,6 @@ private:
     OnionSettings onion_;
     std::vector<FrameTag> tags_;
     std::vector<SpriteSlice> slices_;
+    std::vector<PaletteVariant> paletteVariants_;
+    bool paletteLinked_ = false;
 };

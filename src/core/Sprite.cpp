@@ -21,6 +21,8 @@ Sprite::Sprite(const Sprite& other)
     , onion_(other.onion_)
     , tags_(other.tags_)
     , slices_(other.slices_)
+    , paletteVariants_(other.paletteVariants_)
+    , paletteLinked_(other.paletteLinked_)
 {
     restoreLayers(other.layersSnapshot());
 }
@@ -297,7 +299,7 @@ void Sprite::restoreLayers(std::vector<LayerData> layers)
 
 SpriteStructure Sprite::structureSnapshot() const
 {
-    return SpriteStructure{layersSnapshot(), frames_, tags_, slices_};
+    return SpriteStructure{layersSnapshot(), frames_, tags_, slices_, paletteVariants_, paletteLinked_};
 }
 
 void Sprite::restoreSized(QSize size, SpriteStructure structure)
@@ -313,5 +315,7 @@ void Sprite::restoreStructure(SpriteStructure structure)
     frames_ = std::move(structure.frames);
     tags_ = std::move(structure.tags);
     slices_ = std::move(structure.slices);
+    paletteVariants_ = std::move(structure.paletteVariants);
+    paletteLinked_ = structure.paletteLinked;
     restoreLayers(std::move(structure.layers));
 }

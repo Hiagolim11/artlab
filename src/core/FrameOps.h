@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PaletteVariants.h"
 #include "SpriteSlices.h"
 #include "Tags.h"
 
@@ -45,3 +46,9 @@ bool removeTag(Document& doc, int index);
 // por clampSlice (as que somem saem da lista), nome vazio vira "Slice N" (N = posição + 1) e só as primeiras
 // kMaxSlices ficam. false se a lista final é igual à atual.
 bool setSlices(Document& doc, std::vector<SpriteSlice> slices, const QString& text);
+
+// Troca as variações de paleta num passo de Desfazer com o texto dado. Cada uma passa por cleanVariant, nome vazio
+// vira "Variação N" e só as primeiras kMaxPaletteVariants ficam. false se a lista final é igual à atual.
+bool setPaletteVariants(Document& doc, std::vector<PaletteVariant> variants, const QString& text);
+// Imagem › Paleta ligada ao desenho: passo "Paleta ligada ao desenho"; false se já está assim.
+bool setPaletteLinked(Document& doc, bool on);
