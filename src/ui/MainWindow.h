@@ -10,6 +10,7 @@
 #include "Recovery.h"
 #include "Rotate.h"
 #include "Shortcuts.h"
+#include "SpriteSlices.h"
 #include "TagDialog.h"
 #include "UiMode.h"
 
@@ -119,6 +120,10 @@ public:
     std::function<int(PreferencesDialog& dialog)> execPreferences;
     // Editar › Atalhos de teclado: a lista editada, ou nullopt se cancelou.
     std::function<std::optional<QList<ShortcutEntry>>(const QList<ShortcutEntry>& entries)> askShortcuts;
+    // Imagem › Slices… e Editar › Nova slice da seleção: a lista editada (current = a escolhida, −1 sem slices), ou
+    // nullopt se cancelou.
+    std::function<std::optional<std::vector<SpriteSlice>>(const std::vector<SpriteSlice>& slices, int current)>
+        askSpriteSlices;
 
 protected:
     void closeEvent(QCloseEvent* ev) override;
@@ -166,6 +171,8 @@ private:
     void onColorRamp();
     void onRotateAny();
     void onBrushFromSelection();
+    void onSliceFromSelection();
+    void onEditSlices();
     void onCanvasSize();
     void onSpriteSize();
     void newTag();          // nos quadros selecionados da timeline
@@ -248,6 +255,7 @@ private:
     QAction* undoAction_ = nullptr;
     QAction* redoAction_ = nullptr;
     QAction* swapAction_ = nullptr;
+    QAction* showSlicesAction_ = nullptr; // Ver › Slices
     // Modo toque.
     TouchShell* shell_ = nullptr;
     QMenu* touchMenu_ = nullptr;

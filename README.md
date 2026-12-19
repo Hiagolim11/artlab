@@ -114,6 +114,20 @@ na timeline (na camada atual) usarem a imagem do primeiro; **Desligar cels** dá
 timeline, cels ligadas vizinhas aparecem unidas por um traço. O `.pxa` guarda as ligações e continua abrindo
 nas versões antigas (com cópias soltas).
 
+### Slices
+
+Slices são regiões com nome que a engine lê no JSON da spritesheet, no mesmo formato do Aseprite (`meta.slices`).
+Selecione a área (ou nada, para o sprite inteiro) e use **Editar › Nova slice da seleção**; **Imagem › Slices…**
+edita as que já existem. Em cada slice dá para marcar:
+
+- **9-slice (centro):** o retângulo que estica; as bordas em volta ficam do mesmo tamanho (botões e janelas de
+  interface).
+- **Pivô:** o ponto de origem do sprite na engine, com posições rápidas como **Base ao centro** (os pés).
+
+**Ver › Slices** mostra ou esconde o contorno, o centro e o pivô no canvas. As slices valem para todos os quadros,
+mudam junto com **Tamanho da tela** e **Redimensionar sprite**, e no JSON saem multiplicadas pela escala da
+exportação.
+
 ## Compilar
 
 Precisa de CMake 3.25+, Ninja, um compilador C++20 (GCC 11+, MSVC 2022) e Qt 6.8.
