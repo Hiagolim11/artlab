@@ -141,6 +141,15 @@ private slots:
         QVERIFY(panel->cellRect(0).isEmpty());
         QVERIFY(!button("addColorButton")->isEnabled());
     }
+    void rampButtonEmits()
+    {
+        QPushButton* ramp = button("rampButton");
+        QVERIFY(ramp);
+        QCOMPARE(ramp->text(), QStringLiteral("Rampa…"));
+        QSignalSpy spy(panel.get(), &PalettePanel::rampRequested);
+        ramp->click();
+        QCOMPARE(spy.count(), 1);
+    }
 };
 
 QTEST_MAIN(TstPalettePanel)

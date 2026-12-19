@@ -125,10 +125,15 @@ PalettePanel::PalettePanel(QWidget* parent)
     removeButton_->setToolTip(tr("Remover cor"));
     connect(addButton_, &QPushButton::clicked, this, &PalettePanel::addColor);
     connect(removeButton_, &QPushButton::clicked, this, &PalettePanel::removeColor);
+    rampButton_ = new QPushButton(tr("Rampa…"), this);
+    rampButton_->setObjectName(QStringLiteral("rampButton"));
+    rampButton_->setToolTip(tr("Gerar uma rampa de cores a partir da cor principal"));
+    connect(rampButton_, &QPushButton::clicked, this, &PalettePanel::rampRequested);
 
     buttonsLayout_ = new QBoxLayout(QBoxLayout::LeftToRight);
     buttonsLayout_->addWidget(addButton_);
     buttonsLayout_->addWidget(removeButton_);
+    buttonsLayout_->addWidget(rampButton_);
     layout_ = new QBoxLayout(QBoxLayout::TopToBottom, this);
     layout_->setContentsMargins(4, 4, 4, 4);
     layout_->addWidget(scroll, 1);
@@ -141,6 +146,7 @@ PalettePanel::PalettePanel(QWidget* parent)
         removeButton_->setText(QStringLiteral("−"));
         for (QPushButton* b : {addButton_, removeButton_})
             b->setAccessibleName(b->toolTip());
+        rampButton_->hide();
         arrangeTouchButtons(false);
     }
 
@@ -222,6 +228,7 @@ void PalettePanel::refresh()
         selected_ = n - 1;
     addButton_->setEnabled(doc_ && n < kMaxPaletteColors);
     removeButton_->setEnabled(doc_ && selected_ >= 0);
+    rampButton_->setEnabled(doc_ && n < kMaxPaletteColors);
     grid_->relayout();
 }
 

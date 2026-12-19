@@ -72,6 +72,5 @@ void OutlineDialog::pickColor()
 
 void OutlineDialog::updateColorButton()
 {
-    colorButton_->setStyleSheet(QStringLiteral("background-color: %1; border: 1px solid #888;")
-                                    .arg(QColor::fromRgba(color_).name(QColor::HexArgb)));
+    paintColorButton(colorButton_, color_);
 }

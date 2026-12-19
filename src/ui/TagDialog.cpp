@@ -91,6 +91,5 @@ void TagDialog::pickColor()
 
 void TagDialog::updateColorButton()
 {
-    color_->setStyleSheet(QStringLiteral("background-color: %1; border: 1px solid #888;")
-                              .arg(QColor::fromRgb(tag_.color).name()));
+    paintColorButton(color_, tag_.color | 0xff000000); // tags não têm transparência
 }

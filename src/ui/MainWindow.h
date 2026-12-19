@@ -4,6 +4,7 @@
 #include "CanvasOps.h"
 #include "ExportDialog.h"
 #include "Import.h"
+#include "ColorRamp.h"
 #include "ColorReplace.h"
 #include "Outline.h"
 #include "Recovery.h"
@@ -101,6 +102,8 @@ public:
     std::function<std::optional<OutlineOptions>(QRgb color)> askOutline;
     // Imagem › Trocar cor… (recebe as cores principal e secundária; nullopt = cancelou).
     std::function<std::optional<ColorReplaceOptions>(QRgb from, QRgb to)> askReplaceColor;
+    // Imagem › Gerar rampa de cores… e Paleta › Rampa… (recebe a cor principal como base; nullopt = cancelou).
+    std::function<std::optional<RampOptions>(QRgb base)> askRamp;
     // Yes = restaurar, Discard = descartar, outro = perguntar de novo da próxima vez.
     std::function<QMessageBox::StandardButton(const RecoveryEntry& entry)> askRestore;
     // Projeto acima do limite de pixels ao abrir: true = abrir mesmo assim.
@@ -149,6 +152,7 @@ private:
     void rotate(bool clockwise);
     void onOutline();
     void onReplaceColor();
+    void onColorRamp();
     void onCanvasSize();
     void onSpriteSize();
     void newTag();          // nos quadros selecionados da timeline
@@ -186,6 +190,7 @@ private:
     QString documentBaseName() const;
 
     std::unique_ptr<Document> doc_;
+    RampOptions lastRamp_; // o diálogo de rampa reabre com os últimos valores (só nesta sessão)
     MainWindowOptions options_;
     ThemeManager* themes_ = nullptr;
     LogoWidget* logo_ = nullptr;
