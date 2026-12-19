@@ -147,6 +147,67 @@ private slots:
         QCOMPARE(loaded->tags()[1].color, FrameTag{}.color);
     }
 
+    void linksRoundTrip()
+    {
+        const QRgb R = qRgba(255, 0, 0, 255);
+        auto s = Sprite::create(4, 4);
+        s->addFrame();
+        s->addFrame();
+        s->addLayer(QStringLiteral("B"));
+        auto layers = s->layersSnapshot();
+        layers[0].links = {0, 1, 1};
+        s->restoreLayers(layers);
+        s->ensureCel(0, 1).setPixel(1, 1, R);
+        s->ensureCel(1, 0).setPixel(0, 0, R);
+        QString err;
+        QVERIFY2(savePxa(*s, path, &err), qPrintable(err));
+        auto r = loadPxa(path, &err);
+        QVERIFY2(r, qPrintable(err));
+        QVERIFY(r->sameCel(0, 1, 2));
+        QVERIFY(!r->sameCel(0, 0, 1));
+        QVERIFY(!r->sameCel(1, 0, 1));
+        QCOMPARE(r->cel(0, 2).pixel(1, 1), R);
+        r->ensureCel(0, 2).setPixel(2, 2, R);
+        QCOMPARE(r->cel(0, 1).pixel(2, 2), R);
+
+        const QByteArray bytes = readBytes(path);
+        mz_zip_archive zip{};
+        QVERIFY(mz_zip_reader_init_mem(&zip, bytes.constData(), size_t(bytes.size()), 0));
+        QVERIFY(mz_zip_reader_locate_file(&zip, "cels/0_2.png", nullptr, 0) >= 0); // um PNG por cel, como antes
+        size_t size = 0;
+        void* json = mz_zip_reader_extract_file_to_heap(&zip, "project.json", &size, 0);
+        const QJsonObject o = QJsonDocument::fromJson(QByteArray(static_cast<const char*>(json), qsizetype(size))).object();
+        mz_free(json);
+        mz_zip_reader_end(&zip);
+        const QJsonArray jl = o.value("layers").toArray();
+        QCOMPARE(jl.at(0).toObject().value("links").toArray(), (QJsonArray{0, 1, 1}));
+        QVERIFY(!jl.at(1).toObject().contains("links"));
+    }
+
+    void badLinksOpenUnlinked()
+    {
+        for (const char* links : {R"([1])", R"([-1,-1])", R"(["a","a"])", R"(7)"}) {
+            QByteArray json = minimalJson(1, 4);
+            json.replace(R"("frames":[{"duration":100}])", R"("frames":[{"duration":100},{"duration":100}])");
+            json.replace(R"("opacity":100})", QByteArray(R"("opacity":100,"links":)") + links + "}");
+            writeBytes(path, makeZip({{"project.json", json}}));
+            QString error;
+            auto loaded = loadPxa(path, &error);
+            QVERIFY2(loaded, qPrintable(error));
+            QCOMPARE(loaded->frameCount(), 2);
+            QVERIFY(!loaded->sameCel(0, 0, 1));
+        }
+        // Válido sem PNG nenhum: as duas ligadas e vazias.
+        QByteArray json = minimalJson(1, 4);
+        json.replace(R"("frames":[{"duration":100}])", R"("frames":[{"duration":100},{"duration":100}])");
+        json.replace(R"("opacity":100})", R"("opacity":100,"links":[3,3]})");
+        writeBytes(path, makeZip({{"project.json", json}}));
+        QString error;
+        auto loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QVERIFY(loaded->sameCel(0, 0, 1));
+    }
+
     void archiveUsesDocumentedLayout()
     {
         auto s = Sprite::create(2, 2);

@@ -6,6 +6,8 @@
 #include <QUndoCommand>
 
 #include <algorithm>
+#include <map>
+#include <utility>
 
 #include "Document.h"
 #include "Sprite.h"
@@ -219,6 +221,36 @@ bool setLayerOpacity(Document& doc, int layer, int percent)
     return true;
 }
 
+namespace {
+
+// Depois de mesclar, dois quadros da camada de baixo só continuam ligados se já eram ligados e
+// receberam a mesma coisa de cima (a mesma cel ligada, ou nada).
+std::vector<int> mergedLinks(const LayerData& lower, const LayerData& upper)
+{
+    const size_t n = lower.cels.size();
+    if (lower.links.size() != n)
+        return {};
+    const bool upperLinked = upper.links.size() == n;
+    std::map<std::pair<int, long long>, int> groups;
+    std::vector<int> links(n, 0);
+    for (size_t f = 0; f < n; ++f) {
+        if (lower.links[f] <= 0)
+            continue;
+        long long key;
+        if (upperLinked && upper.links[f] > 0)
+            key = upper.links[f];
+        else if (upper.cels[f].isNull())
+            key = 0;
+        else
+            key = -1 - static_cast<long long>(f); // cel própria em cima: só combina com ela mesma
+        auto [it, added] = groups.try_emplace({lower.links[f], key}, int(groups.size()) + 1);
+        links[f] = it->second;
+    }
+    return links;
+}
+
+} // namespace
+
 bool mergeLayerDown(Document& doc, int layer)
 {
     const Sprite& s = doc.sprite();
@@ -243,6 +275,7 @@ bool mergeLayerDown(Document& doc, int layer)
         p.setOpacity(upper.info.opacityPercent / 100.0);
         p.drawImage(0, 0, top);
     }
+    lower.links = mergedLinks(lower, upper);
     after.erase(after.begin() + layer);
     push(doc, std::move(before), std::move(after), tr("Mesclar com a de baixo"));
     return true;
