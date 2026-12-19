@@ -45,6 +45,7 @@ class QDockWidget;
 class QLabel;
 class QMenu;
 class QTimer;
+class TilesetPanel;
 class TimelinePanel;
 class TouchShell;
 class ToolOptionsPanel;
@@ -70,6 +71,7 @@ public:
     TimelinePanel* timelinePanel() const { return timelinePanel_; }
     LospecFetcher* lospecFetcher() const { return lospec_; }
     PreviewPanel* previewPanel() const { return previewPanel_; }
+    TilesetPanel* tilesetPanel() const { return tilesetPanel_; }
     // Tema e efeitos (Ver › Tema, Ver › Efeitos, Editar › Preferências…).
     ThemeManager* themes() const { return themes_; }
     // Reprodução no editor: move o quadro atual da timeline e do canvas.
@@ -130,6 +132,11 @@ public:
     std::function<std::optional<std::vector<PaletteVariant>>(const std::vector<PaletteVariant>& variants,
                                                              int current)>
         askPaletteVariants;
+    // Tilemap: tamanho da peça da camada nova (locked válido = o sprite já tem peças desse tamanho, que não muda).
+    std::function<std::optional<QSize>(QSize locked)> askTilemapLayer;
+    // Novo terreno: nome e cor; number é o N de "Terreno N".
+    std::function<std::optional<std::pair<QString, QRgb>>(int number)> askTerrain;
+    std::function<QString()> askTilesetImage; // "" = cancelou
 
 protected:
     void closeEvent(QCloseEvent* ev) override;
@@ -180,6 +187,12 @@ private:
     void onSliceFromSelection();
     void onEditSlices();
     void onEditPaletteVariants();
+    void onNewTilemapLayer();
+    void onNewTerrain();
+    void onImportTileset();
+    void onTileFromSelection();
+    void syncTilemapActions(); // "Novo terreno…" só com tamanho de peça
+    void showTilesetPanel();
     void syncPaletteVariants();          // submenu Ver › Variação de paleta e "Paleta ligada" ← documento
     void setViewedVariant(int index);    // canvas, Prévia e a marca no submenu (−1 = Original)
     void showPaletteVariant(int index);  // escolha no submenu
@@ -243,6 +256,9 @@ private:
     TimelinePanel* timelinePanel_ = nullptr;
     LospecFetcher* lospec_ = nullptr;
     PreviewPanel* previewPanel_ = nullptr;
+    TilesetPanel* tilesetPanel_ = nullptr;
+    QDockWidget* tilesetDock_ = nullptr;
+    QAction* newTerrainAction_ = nullptr;
     AnimationPlayer player_;
     QAction* playAction_ = nullptr;
     QAction* onionAction_ = nullptr;

@@ -9,6 +9,7 @@
 #include "LayerOps.h"
 #include "LayersPanel.h"
 #include "Sprite.h"
+#include "TilemapOps.h"
 
 class TstLayersPanel : public QObject
 {
@@ -288,6 +289,28 @@ private slots:
         QVERIFY(!button("mergeDownButton")->isEnabled());
         panel->setCurrentLayer(2);
         QVERIFY(button("mergeDownButton")->isEnabled());
+    }
+
+    void marksTilemapLayer()
+    {
+        QCOMPARE(addTilemapLayer(*doc, 2, QSize(8, 8)), 3);
+        QCOMPARE(rows(), (QStringList{"Tilemap 1", "C", "B", "A"})); // o texto é o nome: renomear não leva a marca
+        QCOMPARE(list->item(0)->toolTip(),
+                 QStringLiteral("Camada de tilemap: pinte com o Pincel de peça e o Pincel de terreno; duplo clique "
+                                "renomeia"));
+        // A marca "▦ " é desenhada antes do nome: a linha de tilemap fica mais larga que uma comum de mesmo nome.
+        QVERIFY(renameLayer(*doc, 2, QStringLiteral("Tilemap 1")));
+        QCOMPARE(rows(), (QStringList{"Tilemap 1", "Tilemap 1", "B", "A"}));
+        QStyleOptionViewItem option;
+        option.initFrom(list);
+        option.font = list->font();
+        QAbstractItemDelegate* delegate = list->itemDelegate();
+        const int tilemapWidth = delegate->sizeHint(option, list->model()->index(0, 0)).width();
+        const int plainWidth = delegate->sizeHint(option, list->model()->index(1, 0)).width();
+        QVERIFY2(tilemapWidth > plainWidth, qPrintable(QStringLiteral("%1 <= %2").arg(tilemapWidth).arg(plainWidth)));
+        list->item(0)->setCheckState(Qt::Unchecked);
+        QCOMPARE(s().layer(3).name, QStringLiteral("Tilemap 1"));
+        QVERIFY(!s().layer(3).visible);
     }
 
     void nullDocumentDisablesEverything()

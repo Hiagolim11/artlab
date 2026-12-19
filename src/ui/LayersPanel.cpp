@@ -49,6 +49,7 @@ QIcon lockIcon()
 
 constexpr int kKindRole = Qt::UserRole + 1;      // RowKind
 constexpr int kCollapsedRole = Qt::UserRole + 2; // linha de grupo recolhida
+constexpr int kTilemapRole = Qt::UserRole + 3;   // camada de tilemap: o nome aparece com "▦ " na frente
 constexpr int kIndent = 14;                      // recuo das camadas do grupo; seta da linha do grupo
 enum RowKind { LooseRow = 0, MemberRow = 1, GroupRow = 2 };
 
@@ -65,6 +66,14 @@ public:
         if (touchUi())
             s.setHeight(std::max(s.height(), kTouchTarget));
         return s;
+    }
+
+    // A marca de tilemap entra só no texto desenhado: o texto do item continua sendo o nome (renomear não a leva).
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override
+    {
+        QStyledItemDelegate::initStyleOption(option, index);
+        if (index.data(kTilemapRole).toBool())
+            option->text = QStringLiteral("▦ ") + option->text;
     }
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
@@ -301,6 +310,11 @@ void LayersPanel::rebuild()
             font.setItalic(true);
             item->setFont(font);
             item->setToolTip(tr("Camada de referência: aparece só no editor; não é exportada"));
+        }
+        if (info.isTilemap()) {
+            item->setData(kTilemapRole, true);
+            item->setToolTip(tr("Camada de tilemap: pinte com o Pincel de peça e o Pincel de terreno; duplo clique "
+                                "renomeia"));
         }
         if (info.locked)
             item->setIcon(lockIcon());

@@ -36,7 +36,11 @@
 #include "SpriteSizeDialog.h"
 #include "SpriteSlicesDialog.h"
 #include "Sprite.h"
+#include "TilemapDialogs.h"
+#include "TilemapOps.h"
+#include "TilesetPanel.h"
 #include "TimelinePanel.h"
+#include "GodotExport.h"
 #include "ToolOptionsPanel.h"
 #include "TouchShell.h"
 
@@ -55,6 +59,7 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
+#include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
@@ -121,6 +126,36 @@ protected:
 private:
     QBoxLayout* layout_ = nullptr;
 };
+
+// Ícone das ferramentas de tilemap (os pacotes de tema só desenham as outras): grade 2×2 na cor de destaque, com uma
+// célula cheia (Pincel de peça) ou uma mancha sobre os cantos das quatro (Pincel de terreno). Desenho em "pixels" de
+// 2 px (4 px no @2x), sem suavização, como os ícones do tema.
+QIcon tilemapToolIcon(Tool tool, const QColor& accent)
+{
+    QIcon icon;
+    for (int scale : {1, 2}) {
+        const int u = 2 * scale;
+        QPixmap pixmap(16 * u, 16 * u);
+        pixmap.fill(Qt::transparent);
+        QPainter p(&pixmap);
+        auto cell = [&](int x, int y, int w, int h, const QColor& c) { p.fillRect(x * u, y * u, w * u, h * u, c); };
+        const QColor line = accent.darker(150);
+        for (int i : {2, 8, 13}) {
+            cell(i, 2, 1, 12, line);
+            cell(2, i, 12, 1, line);
+        }
+        if (tool == Tool::TileBrush) {
+            cell(3, 3, 5, 5, accent);
+            cell(4, 4, 2, 2, accent.lighter(140));
+        } else {
+            cell(6, 5, 5, 7, accent);
+            cell(5, 6, 7, 5, accent);
+            cell(6, 6, 2, 2, accent.lighter(140));
+        }
+        icon.addPixmap(pixmap);
+    }
+    return icon;
+}
 
 // Painel do modo toque numa área rolável: em tela pequena ele rola em vez de ser cortado.
 QScrollArea* scrollable(QWidget* panel)
@@ -260,6 +295,24 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
             return std::nullopt;
         return dialog.result();
     };
+    askTilemapLayer = [this](QSize locked) -> std::optional<QSize> {
+        NewTilemapLayerDialog dialog(this);
+        if (locked.isValid())
+            dialog.lockTileSize(locked);
+        if (execDialog(dialog) != QDialog::Accepted)
+            return std::nullopt;
+        return dialog.tileSize();
+    };
+    askTerrain = [this](int number) -> std::optional<std::pair<QString, QRgb>> {
+        NewTerrainDialog dialog(number, this);
+        if (execDialog(dialog) != QDialog::Accepted)
+            return std::nullopt;
+        return std::pair<QString, QRgb>(dialog.name(), dialog.color());
+    };
+    askTilesetImage = [this] {
+        return QFileDialog::getOpenFileName(this, tr("Importar tileset"), documentFolder(),
+                                            tr("Imagens (*.png *.gif *.bmp *.jpg *.jpeg)"));
+    };
     askOpenLarge = [this](const QString& fileName) {
         QMessageBox box(QMessageBox::Warning, tr("ArtLab"),
                         tr("O projeto \"%1\" é muito grande e pode usar muita memória. Abrir mesmo assim?").arg(fileName),
@@ -348,6 +401,7 @@ MainWindow::~MainWindow()
     layersPanel_->setDocument(nullptr);
     timelinePanel_->setDocument(nullptr);
     previewPanel_->setDocument(nullptr);
+    tilesetPanel_->setDocument(nullptr);
     // Ao ser destruída, a pilha de desfazer avisa "voltou ao salvo": a janela, já pela metade,
     // não pode receber esse aviso.
     releaseDocument(doc_.get());
@@ -510,6 +564,18 @@ void MainWindow::createActions()
         doc_->setOnion(o);
     });
 
+    QMenu* tilemap = menuBar()->addMenu(tr("Tilemap"));
+    a = tilemap->addAction(tr("Nova camada de tilemap…"), this, &MainWindow::onNewTilemapLayer);
+    a->setObjectName(QStringLiteral("tilemap-new-layer"));
+    a->setToolTip(tr("Camada de peças: pintar numa célula muda a peça em todo o mapa"));
+    tilemap->addSeparator();
+    newTerrainAction_ = tilemap->addAction(tr("Novo terreno…"), this, &MainWindow::onNewTerrain);
+    newTerrainAction_->setObjectName(QStringLiteral("tilemap-new-terrain"));
+    newTerrainAction_->setToolTip(tr("Cria as 15 peças guia do autotile por cantos e carimba o molde 4×4 no mapa"));
+    a = tilemap->addAction(tr("Importar tileset…"), this, &MainWindow::onImportTileset);
+    a->setObjectName(QStringLiteral("tilemap-import"));
+    a->setToolTip(tr("Fatia uma imagem em peças do tamanho do tileset"));
+
     viewMenu_ = menuBar()->addMenu(tr("Ver"));
     a = viewMenu_->addAction(tr("Ajustar à janela"), canvas_, &CanvasView::zoomToFit);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
@@ -597,6 +663,10 @@ void MainWindow::createToolBar()
         {Tool::Move, tr("Mover"), QKeySequence(Qt::Key_V), tr("Mover"), tr("Enter confirma, Esc cancela")},
         {Tool::Eyedropper, tr("Conta-gotas"), QKeySequence(Qt::Key_I), tr("Conta-gotas"),
          tr("ou Alt nas ferramentas de desenho")},
+        {Tool::TileBrush, tr("Pincel de peça"), QKeySequence(), tr("Pincel de peça"),
+         tr("só em camada de tilemap; botão direito esvazia")},
+        {Tool::TerrainBrush, tr("Pincel de terreno"), QKeySequence(), tr("Pincel de terreno"),
+         tr("só em camada de tilemap; botão direito apaga o terreno")},
     };
     for (const ToolDef& d : defs) {
         QAction* a = tools->addAction(d.name);
@@ -649,10 +719,11 @@ void MainWindow::createDocks()
     toolOptionsPanel_ = new ToolOptionsPanel(this);
     timelinePanel_ = new TimelinePanel(this);
     previewPanel_ = new PreviewPanel(this);
+    tilesetPanel_ = new TilesetPanel(this);
     if (options_.touch) {
         // A TouchShell posiciona os painéis (createTouchShell); a moldura do tema vale igual.
         for (QWidget* panel : std::initializer_list<QWidget*>{palettePanel_, layersPanel_, toolOptionsPanel_,
-                                                              timelinePanel_, previewPanel_}) {
+                                                              timelinePanel_, previewPanel_, tilesetPanel_}) {
             panel->setProperty("artlabPanel", true);
             panel->setAttribute(Qt::WA_StyledBackground, true);
         }
@@ -663,9 +734,13 @@ void MainWindow::createDocks()
         QDockWidget* timeline = addPanel(timelinePanel_, tr("Quadros"), "timelineDock", Qt::BottomDockWidgetArea);
         QDockWidget* preview = addPanel(previewPanel_, tr("Prévia"), "previewDock", Qt::BottomDockWidgetArea);
         splitDockWidget(timeline, preview, Qt::Horizontal);
+        // Tileset numa aba atrás de Camadas: aparece na frente ao criar uma camada de tilemap.
+        tilesetDock_ = addPanel(tilesetPanel_, tr("Tileset"), "tilesetDock");
+        tabifyDockWidget(layers, tilesetDock_);
+        layers->raise();
 
         QMenu* panels = viewMenu_->addMenu(tr("Painéis"));
-        for (QDockWidget* d : {palette, layers, options, timeline, preview})
+        for (QDockWidget* d : {palette, layers, tilesetDock_, options, timeline, preview})
             panels->addAction(d->toggleViewAction());
     }
 
@@ -699,6 +774,16 @@ void MainWindow::createDocks()
         primary ? swatches_->setPrimary(c) : swatches_->setSecondary(c);
     });
     connect(layersPanel_, &LayersPanel::currentLayerChanged, canvas_, &CanvasView::setCurrentLayer);
+    connect(layersPanel_, &LayersPanel::currentLayerChanged, tilesetPanel_, &TilesetPanel::setCurrentLayer);
+    connect(tilesetPanel_, &TilesetPanel::tileChosen, canvas_, &CanvasView::setCurrentTile);
+    connect(tilesetPanel_, &TilesetPanel::terrainChosen, canvas_, &CanvasView::setCurrentTerrain);
+    connect(tilesetPanel_, &TilesetPanel::importRequested, this, &MainWindow::onImportTileset);
+    connect(tilesetPanel_, &TilesetPanel::terrainRequested, this, &MainWindow::onNewTerrain);
+    connect(tilesetPanel_, &TilesetPanel::tileFromSelectionRequested, this, &MainWindow::onTileFromSelection);
+    connect(canvas_, &CanvasView::tilemapToolRefused, this, [this] {
+        statusBar()->showMessage(tr("O Pincel de peça e o Pincel de terreno só funcionam numa camada de tilemap."),
+                                 kStatusMs);
+    });
     connect(toolOptionsPanel_, &ToolOptionsPanel::optionsChanged, canvas_, &CanvasView::setToolOptions);
     connect(canvas_, &CanvasView::floatingChanged, this, &MainWindow::updateUndoActions);
     canvas_->setToolOptions(toolOptionsPanel_->options());
@@ -795,6 +880,10 @@ void MainWindow::applyTheme(const Theme& theme)
     const QStringList& keys = toolIconKeys();
     for (const auto& [tool, action] : std::as_const(toolActions_)) {
         const QString key = keys.value(static_cast<int>(tool));
+        if (key.isEmpty()) { // ferramenta sem desenho no pacote do tema
+            action->setIcon(tilemapToolIcon(tool, theme.color(QStringLiteral("accent"))));
+            continue;
+        }
         QIcon icon;
         icon.addFile(theme.path(QStringLiteral("icons/%1.png").arg(key)));
         icon.addFile(theme.path(QStringLiteral("icons/%1@2x.png").arg(key)));
@@ -978,6 +1067,8 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
     layersPanel_->setDocument(doc_.get());
     timelinePanel_->setDocument(doc_.get());
     previewPanel_->setDocument(doc_.get());
+    tilesetPanel_->setDocument(doc_.get());
+    tilesetPanel_->setCurrentLayer(layersPanel_->currentLayer());
     player_.setDurations(frameDurations(doc_->sprite()));
     player_.setFrame(0);
     connect(doc_.get(), &Document::framesChanged, this, [this] {
@@ -986,6 +1077,10 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
     });
     connect(doc_.get(), &Document::onionChanged, this, &MainWindow::syncOnionAction);
     connect(doc_.get(), &Document::layersChanged, this, &MainWindow::syncPaletteVariants);
+    connect(doc_.get(), &Document::layersChanged, this, &MainWindow::syncTilemapActions);
+    connect(doc_.get(), &Document::tilePixelsDiscarded, this, [this] {
+        statusBar()->showMessage(tr("Pinte sobre uma peça: células vazias do tilemap não guardam pixels."), kStatusMs);
+    });
     connect(doc_.get(), &Document::sizeChanged, this, [this] {
         updateSizeLabel();
         toolOptionsPanel_->setSpriteSize(doc_->sprite().size());
@@ -994,6 +1089,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
     viewedVariant_ = -1; // documento novo começa nas cores originais
     viewedVariantName_.clear();
     syncPaletteVariants();
+    syncTilemapActions();
     updateFrameLabel();
     toolOptionsPanel_->setSpriteSize(doc_->sprite().size());
     QUndoStack* stack = &doc_->undoStack();
@@ -1228,6 +1324,115 @@ void MainWindow::onBrushFromSelection()
     canvas_->setToolOptions(toolOptionsPanel_->options());
     canvas_->setTool(Tool::Pencil);
     statusBar()->showMessage(tr("Pincel personalizado: %1×%2 px").arg(image.width()).arg(image.height()), kStatusMs);
+}
+
+// ---- Tilemap ----
+
+void MainWindow::onNewTilemapLayer()
+{
+    canvas_->finishInteraction();
+    const Tileset& tileset = doc_->sprite().tileset();
+    const std::optional<QSize> size = askTilemapLayer(tileset.tiles.empty() ? QSize() : tileset.tileSize);
+    if (!size)
+        return;
+    const int layer = addTilemapLayer(*doc_, canvas_->currentLayer(), *size);
+    if (layer < 0) {
+        statusBar()->showMessage(tr("Não foi possível criar a camada de tilemap."), kStatusMs);
+        return;
+    }
+    layersPanel_->setCurrentLayer(layer);
+    showTilesetPanel();
+}
+
+void MainWindow::onNewTerrain()
+{
+    canvas_->finishInteraction();
+    const Tileset& tileset = doc_->sprite().tileset();
+    if (!tileset.hasTileSize()) {
+        statusBar()->showMessage(tr("Crie uma camada de tilemap primeiro."), kStatusMs);
+        return;
+    }
+    const std::optional<std::pair<QString, QRgb>> answer = askTerrain(int(tileset.terrains.size()) + 1);
+    if (!answer)
+        return;
+    bool stamped = false;
+    const int terrain = addTerrain(*doc_, canvas_->currentLayer(), answer->first, answer->second, &stamped);
+    if (terrain < 0) {
+        statusBar()->showMessage(tr("Não foi possível criar o terreno: o limite é de %1 terrenos e %2 peças.")
+                                     .arg(kMaxTerrains)
+                                     .arg(kMaxTiles),
+                                 kStatusMs);
+        return;
+    }
+    const QString name = doc_->sprite().tileset().terrains[size_t(terrain)].name;
+    statusBar()->showMessage(stamped ? tr("Terreno \"%1\": molde 4×4 carimbado no mapa.").arg(name)
+                                     : tr("Terreno \"%1\" criado sem o molde: precisa de um espaço 4×4 vazio numa "
+                                          "camada de tilemap.")
+                                           .arg(name),
+                             kStatusMs);
+    showTilesetPanel();
+}
+
+// Sem tileset ainda, pergunta o tamanho da peça e cria também a camada de tilemap (onde as peças vão ser usadas).
+void MainWindow::onImportTileset()
+{
+    canvas_->finishInteraction();
+    const QString path = askTilesetImage();
+    if (path.isEmpty())
+        return;
+    QImageReader reader(path);
+    const QImage sheet = reader.read();
+    if (sheet.isNull()) {
+        showError(tr("Não foi possível abrir \"%1\": %2").arg(QFileInfo(path).fileName(), reader.errorString()));
+        return;
+    }
+    if (!doc_->sprite().tileset().hasTileSize()) {
+        const std::optional<QSize> size = askTilemapLayer(QSize());
+        if (!size)
+            return;
+        const int layer = addTilemapLayer(*doc_, canvas_->currentLayer(), *size);
+        if (layer < 0)
+            return;
+        layersPanel_->setCurrentLayer(layer);
+    }
+    const int count = importTiles(*doc_, sheet);
+    if (count == 0)
+        statusBar()->showMessage(tr("Nenhuma peça importada: a imagem é transparente, menor que uma peça ou o "
+                                    "tileset já tem %1 peças.")
+                                     .arg(kMaxTiles),
+                                 kStatusMs);
+    else
+        statusBar()->showMessage(count == 1 ? tr("Tileset importado: 1 peça.")
+                                            : tr("Tileset importado: %1 peças.").arg(count),
+                                 kStatusMs);
+    showTilesetPanel();
+}
+
+// Peça nova com o canto de cima à esquerda da seleção, na camada e no quadro atuais.
+void MainWindow::onTileFromSelection()
+{
+    canvas_->finishInteraction();
+    if (doc_->selection().isEmpty()) {
+        statusBar()->showMessage(tr("Selecione a área da peça primeiro."), kStatusMs);
+        return;
+    }
+    const QImage image = copySelection(*doc_, canvas_->currentLayer(), canvas_->currentFrame());
+    if (addTile(*doc_, image) < 0)
+        statusBar()->showMessage(tr("Não foi possível criar a peça: o limite é de %1 peças.").arg(kMaxTiles),
+                                 kStatusMs);
+}
+
+void MainWindow::syncTilemapActions()
+{
+    newTerrainAction_->setEnabled(doc_ && doc_->sprite().tileset().hasTileSize());
+}
+
+void MainWindow::showTilesetPanel()
+{
+    if (!tilesetDock_) // modo toque: a TouchShell mostra o painel na aba dele
+        return;
+    tilesetDock_->show();
+    tilesetDock_->raise();
 }
 
 void MainWindow::onSliceFromSelection()
@@ -1668,7 +1873,11 @@ ExportRequest MainWindow::initialExportRequest() const
     initial.options.lastFrame = -1;
     const QString folder = lastExport_ && !lastExport_->path.isEmpty() ? QFileInfo(lastExport_->path).absolutePath()
                                                                         : documentFolder();
-    const QString ext = initial.kind == ExportKind::Gif ? QStringLiteral(".gif") : QStringLiteral(".png");
+    if (initial.kind == ExportKind::GodotTilemap && !hasTilemapLayer(doc_->sprite()))
+        initial.kind = ExportKind::Spritesheet; // este sprite não tem o que exportar para o Godot
+    const QString ext = initial.kind == ExportKind::Gif            ? QStringLiteral(".gif")
+                        : initial.kind == ExportKind::GodotTilemap ? QStringLiteral(".tscn")
+                                                                   : QStringLiteral(".png");
     initial.path = QDir(folder).filePath(documentBaseName() + ext);
     return initial;
 }
@@ -1680,6 +1889,20 @@ void MainWindow::onExport()
     if (!request)
         return;
     lastExport_ = *request;
+
+    if (request->kind == ExportKind::GodotTilemap) { // o mapa, sem quadros, tags nem variações
+        QString error;
+        if (!exportGodotTilemap(doc_->sprite(), request->path, &error)) {
+            showError(error);
+            return;
+        }
+        const QStringList paths = godotExportPaths(request->path);
+        statusBar()->showMessage(tr("Exportado para o Godot: %1, %2 e %3")
+                                     .arg(QFileInfo(paths[2]).fileName(), QFileInfo(paths[1]).fileName(),
+                                          QFileInfo(paths[0]).fileName()),
+                                 kStatusMs);
+        return;
+    }
 
     // "Cada variação": o original e cada variação num arquivo (inclusive com "Cada tag").
     const bool eachVariant = request->variant == kExportEachVariant;
@@ -1735,6 +1958,9 @@ bool MainWindow::exportOne(const ExportRequest& request, const QString& path, co
     case ExportKind::PngSequence:
         ok = exportPngSequence(sprite, path, options, error);
         main = pngSequencePaths(path, int(exportFrameList(sprite, options).size())).value(0);
+        break;
+    case ExportKind::GodotTilemap: // tratado em onExport
+        ok = exportGodotTilemap(sprite, path, error);
         break;
     }
     if (ok)
@@ -1907,7 +2133,8 @@ void MainWindow::createTouchShell()
     parts.panels = {{tr("Camadas"), scrollable(layersPanel_)},
                     {tr("Quadros"), scrollable(timelinePanel_)},
                     {tr("Prévia"), scrollable(previewPanel_)},
-                    {tr("Pincel"), scrollable(toolOptionsPanel_)}};
+                    {tr("Pincel"), scrollable(toolOptionsPanel_)},
+                    {tr("Tileset"), scrollable(tilesetPanel_)}};
     auto* menuAction = new QAction(tr("Menu"), this);
     menuAction->setObjectName(QStringLiteral("touch-menu-action"));
     parts.menu = menuAction;

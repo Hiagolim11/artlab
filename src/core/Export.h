@@ -17,7 +17,8 @@ constexpr int kMaxExportScale = 10;
 constexpr qint64 kMaxExportPixels = qint64(1) << 26;
 constexpr qint64 kMaxGifExportPixels = qint64(1) << 28;
 
-enum class ExportKind { Spritesheet, Gif, PngSequence };
+// GodotTilemap: o tilemap para o Godot 4 (GodotExport.h); não usa as opções de quadros, escala nem paleta.
+enum class ExportKind { Spritesheet, Gif, PngSequence, GodotTilemap };
 
 struct ExportOptions
 {

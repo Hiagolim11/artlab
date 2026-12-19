@@ -8,11 +8,14 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStandardItemModel>
 
 #include "ExportDialog.h"
 #include "PaletteVariants.h"
 #include "SliceDialog.h"
 #include "Sprite.h"
+#include "Document.h"
+#include "TilemapOps.h"
 
 namespace {
 
@@ -46,6 +49,61 @@ class TstExportDialog : public QObject
     Q_OBJECT
 
 private slots:
+    void godotKindNeedsTilemap()
+    {
+        auto sprite = makeSprite();
+        ExportRequest initial;
+        initial.path = QStringLiteral("a/x.png");
+        {
+            ExportDialog d(*sprite, initial);
+            auto* kind = child<QComboBox>(&d, "kindCombo");
+            QCOMPARE(kind->count(), 4);
+            QCOMPARE(kind->itemText(3), QStringLiteral("Godot 4 (tilemap)"));
+            auto* model = qobject_cast<QStandardItemModel*>(kind->model());
+            QVERIFY(model);
+            QVERIFY(!model->item(3)->isEnabled());
+            QCOMPARE(model->item(3)->toolTip(), QStringLiteral("Precisa de uma camada de tilemap com peças"));
+        }
+        initial.kind = ExportKind::GodotTilemap; // pedido antigo, mas este sprite não tem tilemap
+        {
+            ExportDialog d(*sprite, initial);
+            QCOMPARE(d.request().kind, ExportKind::Spritesheet);
+        }
+
+        Document doc(makeSprite());
+        doc.sprite().tags() = {FrameTag{QStringLiteral("andar"), 0, 1}};
+        QCOMPARE(addTilemapLayer(doc, 0, QSize(8, 8)), 1);
+        QImage tile(8, 8, QImage::Format_ARGB32);
+        tile.fill(Qt::red);
+        QCOMPARE(addTile(doc, tile), 0);
+        initial.path = QStringLiteral("a/x.tscn");
+        initial.tag = kExportEachTag;
+        ExportDialog d(doc.sprite(), initial);
+        auto* kind = child<QComboBox>(&d, "kindCombo");
+        QVERIFY(qobject_cast<QStandardItemModel*>(kind->model())->item(3)->isEnabled());
+        QCOMPARE(d.request().kind, ExportKind::GodotTilemap);
+        QCOMPARE(child<QLineEdit>(&d, "pathEdit")->text(), QStringLiteral("a/x.tscn"));
+        for (const char* name : {"scaleSpin", "fromSpin", "toSpin"})
+            QVERIFY2(!child<QSpinBox>(&d, name)->isEnabled(), name);
+        for (const char* name : {"framesCombo", "paletteCombo"})
+            QVERIFY2(!child<QComboBox>(&d, name)->isEnabled(), name);
+        QVERIFY(!child<QCheckBox>(&d, "visibleOnlyCheck")->isEnabled());
+        QVERIFY(!child<QGroupBox>(&d, "sheetGroup")->isEnabled());
+        QCOMPARE(child<QLabel>(&d, "sizeLabel")->text(),
+                 QStringLiteral("3 arquivos: x.tscn, x_tileset.tres e x_tileset.png"));
+        QVERIFY(okButton(&d)->isEnabled());
+        QCOMPARE(d.request().kind, ExportKind::GodotTilemap);
+        QCOMPARE(d.request().tag, -1); // o Godot exporta o mapa, não quadros
+        QCOMPARE(d.request().variant, -1);
+
+        kind->setCurrentIndex(0);
+        QCOMPARE(child<QLineEdit>(&d, "pathEdit")->text(), QStringLiteral("a/x.png"));
+        QVERIFY(child<QSpinBox>(&d, "scaleSpin")->isEnabled());
+        QVERIFY(child<QComboBox>(&d, "framesCombo")->isEnabled());
+        kind->setCurrentIndex(3);
+        QCOMPARE(child<QLineEdit>(&d, "pathEdit")->text(), QStringLiteral("a/x.tscn"));
+    }
+
     void exportDefaults()
     {
         auto sprite = makeSprite();
