@@ -11,7 +11,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPainter>
 #include <QPushButton>
+#include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -46,6 +48,29 @@ QTableWidgetItem* colorItem(QRgb color, bool changed)
     }
     return item;
 }
+
+// A célula escolhida ganha moldura em vez do realce do tema, que cobriria a cor.
+class SwatchDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        QStyleOptionViewItem plain(option);
+        const bool selected = plain.state & QStyle::State_Selected;
+        plain.state &= ~(QStyle::State_Selected | QStyle::State_HasFocus);
+        QStyledItemDelegate::paint(painter, plain, index);
+        if (!selected)
+            return;
+        painter->save();
+        painter->setBrush(Qt::NoBrush);
+        painter->setPen(QPen(Qt::black, 3));
+        painter->drawRect(QRectF(option.rect).adjusted(1.5, 1.5, -1.5, -1.5));
+        painter->setPen(QPen(Qt::white, 1));
+        painter->drawRect(QRectF(option.rect).adjusted(1.5, 1.5, -1.5, -1.5));
+        painter->restore();
+    }
+};
 
 } // namespace
 
@@ -98,6 +123,7 @@ PaletteVariantsDialog::PaletteVariantsDialog(const std::vector<PaletteVariant>& 
     colors_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     colors_->verticalHeader()->setVisible(false);
     colors_->setSelectionMode(QAbstractItemView::SingleSelection);
+    colors_->setItemDelegate(new SwatchDelegate(colors_));
     colors_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     colors_->setMinimumSize(260, 220);
     colors_->setToolTip(tr("Clique na coluna \"Na variação\" para escolher a cor que substitui a da paleta"));
