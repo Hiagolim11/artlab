@@ -184,6 +184,43 @@ private slots:
         QVERIFY(!jl.at(1).toObject().contains("links"));
     }
 
+    void blendRoundTrip()
+    {
+        auto s = Sprite::create(4, 4);
+        s->addLayer(QStringLiteral("Sombra"));
+        s->layer(1).blend = BlendMode::Multiply;
+        QString err;
+        QVERIFY2(savePxa(*s, path, &err), qPrintable(err));
+        auto r = loadPxa(path, &err);
+        QVERIFY2(r, qPrintable(err));
+        QCOMPARE(r->layer(0).blend, BlendMode::Normal);
+        QCOMPARE(r->layer(1).blend, BlendMode::Multiply);
+        const QByteArray bytes = readBytes(path);
+        mz_zip_archive zip{};
+        QVERIFY(mz_zip_reader_init_mem(&zip, bytes.constData(), size_t(bytes.size()), 0));
+        size_t size = 0;
+        void* json = mz_zip_reader_extract_file_to_heap(&zip, "project.json", &size, 0);
+        const QJsonObject o = QJsonDocument::fromJson(QByteArray(static_cast<const char*>(json), qsizetype(size))).object();
+        mz_free(json);
+        mz_zip_reader_end(&zip);
+        const QJsonArray jl = o.value("layers").toArray();
+        QVERIFY(!jl.at(0).toObject().contains("blend"));
+        QCOMPARE(jl.at(1).toObject().value("blend").toString(), QStringLiteral("multiply"));
+    }
+
+    void unknownBlendIsNormal()
+    {
+        for (const char* blend : {R"("??")", R"(3)", R"("screen")"}) {
+            QByteArray json = minimalJson(1, 4);
+            json.replace(R"("opacity":100})", QByteArray(R"("opacity":100,"blend":)") + blend + "}");
+            writeBytes(path, makeZip({{"project.json", json}}));
+            QString error;
+            auto loaded = loadPxa(path, &error);
+            QVERIFY2(loaded, qPrintable(error));
+            QCOMPARE(loaded->layer(0).blend, QByteArray(blend) == R"("screen")" ? BlendMode::Screen : BlendMode::Normal);
+        }
+    }
+
     void badLinksOpenUnlinked()
     {
         for (const char* links : {R"([1])", R"([-1,-1])", R"(["a","a"])", R"(7)"}) {

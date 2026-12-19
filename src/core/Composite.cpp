@@ -20,6 +20,7 @@ QImage compositeArea(const Sprite& sprite, int frame, const QRect& r, bool inclu
             if ((!info.visible && !includeHidden) || cel.isNull() || info.opacityPercent <= 0)
                 continue;
             p.setOpacity(info.opacityPercent / 100.0);
+            p.setCompositionMode(compositionMode(info.blend));
             p.drawImage(QPoint(0, 0), cel, r);
         }
     }

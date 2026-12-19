@@ -48,6 +48,30 @@ private slots:
         QVERIFY(sp.sameCel(0, 0, 1));
     }
 
+    void setBlendIsUndoable()
+    {
+        QVERIFY(!setLayerBlend(*doc, 0, BlendMode::Normal));
+        QVERIFY(setLayerBlend(*doc, 0, BlendMode::Overlay));
+        QCOMPARE(s().layer(0).blend, BlendMode::Overlay);
+        QCOMPARE(doc->undoStack().undoText(), QStringLiteral("Modo de mistura"));
+        QVERIFY(!setLayerBlend(*doc, 0, BlendMode::Overlay));
+        QVERIFY(!setLayerBlend(*doc, 5, BlendMode::Screen));
+        doc->undoStack().undo();
+        QCOMPARE(s().layer(0).blend, BlendMode::Normal);
+    }
+
+    void mergeDownUsesBlend()
+    {
+        s().ensureCel(0, 0).setPixel(0, 0, qRgb(200, 100, 50));
+        addLayer(*doc, 0);
+        s().ensureCel(1, 0).setPixel(0, 0, qRgb(128, 128, 128));
+        QVERIFY(setLayerBlend(*doc, 1, BlendMode::Multiply));
+        QVERIFY(mergeLayerDown(*doc, 1));
+        const QRgb p = s().cel(0, 0).pixel(0, 0);
+        QVERIFY2(qAbs(qRed(p) - 100) <= 1 && qAbs(qGreen(p) - 50) <= 1 && qAbs(qBlue(p) - 25) <= 1,
+                 qPrintable(QColor(p).name()));
+    }
+
     void addNamesAndPlacesAbove()
     {
         QSignalSpy spy(doc.get(), &Document::layersChanged);

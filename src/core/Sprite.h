@@ -9,6 +9,7 @@
 #include <memory>
 #include <vector>
 
+#include "Blend.h"
 #include "Palette.h"
 #include "Tags.h"
 
@@ -18,6 +19,7 @@ struct LayerInfo
     bool visible = true;
     bool locked = false;
     int opacityPercent = 100;
+    BlendMode blend = BlendMode::Normal;
     // Não nula = camada de referência (ver Reference.h): a imagem vale para todos os quadros e as cels ficam vazias.
     QImage referenceImage;
 

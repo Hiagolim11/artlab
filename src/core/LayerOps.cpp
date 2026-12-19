@@ -251,6 +251,17 @@ std::vector<int> mergedLinks(const LayerData& lower, const LayerData& upper)
 
 } // namespace
 
+bool setLayerBlend(Document& doc, int layer, BlendMode mode)
+{
+    if (!validLayer(doc, layer) || doc.sprite().layer(layer).blend == mode)
+        return false;
+    Layers before = beginEdit(doc);
+    Layers after = before;
+    after[size_t(layer)].info.blend = mode;
+    push(doc, std::move(before), std::move(after), tr("Modo de mistura"));
+    return true;
+}
+
 bool mergeLayerDown(Document& doc, int layer)
 {
     const Sprite& s = doc.sprite();
@@ -271,7 +282,7 @@ bool mergeLayerDown(Document& doc, int layer)
             bottom.fill(Qt::transparent);
         }
         QPainter p(&bottom);
-        p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        p.setCompositionMode(compositionMode(upper.info.blend));
         p.setOpacity(upper.info.opacityPercent / 100.0);
         p.drawImage(0, 0, top);
     }

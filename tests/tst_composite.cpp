@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include "Blend.h"
 #include "Composite.h"
 #include "Sprite.h"
 
@@ -7,6 +8,44 @@ class TstComposite : public QObject
 {
     Q_OBJECT
 private slots:
+    static std::unique_ptr<Sprite> twoLayers(QRgb bottom, QRgb top, BlendMode mode)
+    {
+        auto s = Sprite::create(1, 1);
+        s->ensureCel(0, 0).setPixel(0, 0, bottom);
+        s->addLayer(QStringLiteral("B"));
+        s->ensureCel(1, 0).setPixel(0, 0, top);
+        s->layer(1).blend = mode;
+        return s;
+    }
+    static bool near(QRgb p, int r, int g, int b)
+    {
+        return qAbs(qRed(p) - r) <= 1 && qAbs(qGreen(p) - g) <= 1 && qAbs(qBlue(p) - b) <= 1 && qAlpha(p) == 255;
+    }
+
+    void multiplyDarkens()
+    {
+        auto s = twoLayers(qRgb(200, 100, 50), qRgb(128, 128, 128), BlendMode::Multiply);
+        const QRgb p = compositeFrame(*s, 0).pixel(0, 0);
+        QVERIFY2(near(p, 100, 50, 25), qPrintable(QColor(p).name()));
+    }
+
+    void screenLightens()
+    {
+        auto s = twoLayers(qRgb(200, 100, 50), qRgb(128, 128, 128), BlendMode::Screen);
+        const QRgb p = compositeFrame(*s, 0).pixel(0, 0);
+        QVERIFY2(near(p, 228, 178, 153), qPrintable(QColor(p).name()));
+    }
+
+    void blendOverTransparentIsNormal()
+    {
+        auto s = twoLayers(0, qRgb(128, 64, 32), BlendMode::Multiply);
+        QCOMPARE(compositeFrame(*s, 0).pixel(0, 0), qRgb(128, 64, 32));
+        QCOMPARE(blendFromKey(blendKey(BlendMode::Addition)), BlendMode::Addition);
+        QCOMPARE(blendFromKey(QStringLiteral("nada")), BlendMode::Normal);
+        QCOMPARE(blendName(BlendMode::Multiply), QStringLiteral("Multiplicar"));
+        QCOMPARE(kBlendModeCount, 13);
+    }
+
     void emptyFrameIsTransparent()
     {
         auto s = Sprite::create(2, 2);

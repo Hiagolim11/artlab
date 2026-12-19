@@ -3,6 +3,8 @@
 #include <QImage>
 #include <QString>
 
+#include "Blend.h"
+
 class Document;
 
 // Operações de camada que entram no desfazer como um passo cada. Devolvem false (ou -1) e não
@@ -24,6 +26,7 @@ bool setLayerVisible(Document& doc, int layer, bool visible);
 bool setLayerLocked(Document& doc, int layer, bool locked);
 // Limitada a 0–100. Mudanças seguidas na mesma camada viram um passo só.
 bool setLayerOpacity(Document& doc, int layer, int percent);
-// Desenha a camada sobre a de baixo (com a opacidade dela, ignorando se está visível) e a remove.
+bool setLayerBlend(Document& doc, int layer, BlendMode mode);
+// Desenha a camada sobre a de baixo (com a opacidade e o modo de mistura dela, ignorando se está visível) e a remove.
 // A de baixo mantém nome e propriedades. Recusa a camada 0, camadas travadas e camadas de referência.
 bool mergeLayerDown(Document& doc, int layer);

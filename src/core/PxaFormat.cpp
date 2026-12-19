@@ -121,6 +121,8 @@ QJsonObject projectJson(const Sprite& s)
                           {"opacity", info.opacityPercent}};
         if (info.isReference())
             layer.insert("reference", referencePath(l));
+        if (info.blend != BlendMode::Normal)
+            layer.insert("blend", blendKey(info.blend));
         if (!snapshot[size_t(l)].links.empty()) {
             // Cada cel continua com o próprio PNG (versões antigas abrem); "links" só diz quais são a mesma.
             QJsonArray links;
@@ -311,6 +313,7 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
         info.visible = o.value("visible").toBool(true);
         info.locked = o.value("locked").toBool(false);
         info.opacityPercent = qBound(0, o.value("opacity").toInt(100), 100);
+        info.blend = blendFromKey(o.value("blend").toString());
         if (o.contains("reference")) {
             // O tamanho vem do cabeçalho do PNG, antes de decodificar; conta no mesmo limite de memória das cels.
             QByteArray png;
