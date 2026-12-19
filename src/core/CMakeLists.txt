@@ -22,6 +22,7 @@ add_library(artlab_core STATIC
     Reference.cpp
     PaletteOps.cpp
     FrameOps.cpp
+    Gradient.cpp
     Onion.cpp
     Playback.cpp
     AnimationPlayer.cpp

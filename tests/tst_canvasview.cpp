@@ -1182,6 +1182,46 @@ private slots:
         QVERIFY(moveLayer(*doc, 0, 1));
         QCOMPARE(screen({1, 1}), green); // acima da camada normal: por cima
     }
+    void gradientDragPaints()
+    {
+        view->setTool(Tool::Gradient);
+        drag(Qt::LeftButton, {0, 0}, {7, 0});
+        QCOMPARE(px(0, 0), primary);
+        QCOMPARE(px(7, 0), secondary);
+        QCOMPARE(px(15, 15), secondary); // camada vazia: a cel inteira, além do fim fica a cor final
+        QCOMPARE(doc->undoStack().count(), 1);
+        QCOMPARE(doc->undoStack().text(0), QStringLiteral("Degradê"));
+
+        doc->undoStack().undo();
+        drag(Qt::RightButton, {0, 0}, {7, 0});
+        QCOMPARE(px(0, 0), secondary);
+        QCOMPARE(px(7, 0), primary);
+        doc->undoStack().undo();
+
+        QTest::mousePress(view.get(), Qt::LeftButton, {}, at({0, 0}));
+        QTest::mouseMove(view.get(), at({7, 0}));
+        QCOMPARE(px(7, 0), secondary); // prévia na cel
+        QTest::keyClick(view.get(), Qt::Key_Escape);
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, at({7, 0}));
+        QCOMPARE(px(7, 0), 0u); // a prévia saiu (desfazer deixou a cel transparente, não nula)
+        QCOMPARE(px(0, 0), 0u);
+        QCOMPARE(doc->undoStack().count(), 1); // o degradê com o botão direito, desfeito; nada novo
+        QCOMPARE(doc->undoStack().index(), 0);
+    }
+
+    void gradientUsesOptions()
+    {
+        view->setTool(Tool::Gradient);
+        ToolOptions o = view->toolOptions();
+        o.gradientShape = GradientShape::Radial;
+        o.gradientDither = GradientDither::Smooth;
+        view->setToolOptions(o);
+        drag(Qt::LeftButton, {8, 8}, {12, 8});
+        QCOMPARE(px(8, 8), primary);
+        QCOMPARE(px(8, 12), secondary); // radial: mesma distância em qualquer direção
+        const QRgb mid = px(10, 8);
+        QVERIFY(mid != primary && mid != secondary); // suave: cor intermediária
+    }
 };
 
 QTEST_MAIN(TstCanvasView)

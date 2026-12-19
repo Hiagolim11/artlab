@@ -47,6 +47,13 @@ espelhar, girar, contorno e trocar cor respeitam o formato da seleção.
 camada ou no sprite todo, e só dentro da seleção se houver uma. A **Tolerância** pega também as cores
 parecidas (em %, como no Balde; 0 = só a cor exata). Camadas ocultas ou travadas ficam como estão.
 
+### Degradê
+
+A ferramenta **Degradê** (Shift+G) preenche arrastando da cor primária (no clique) até a secundária (onde soltar);
+o botão direito inverte e Shift trava o ângulo. A área é a do Balde (a cor sob o clique, com **Contíguo** e
+**Tolerância**), dentro da seleção se houver. No painel Pincel: **Linear** ou **Radial**, e **Pontilhado** 2×2, 4×4
+ou 8×8 (só as duas cores, em padrão ordenado que casa entre um degradê e outro) ou **Suave** (cores intermediárias).
+
 ### Camada de referência
 
 **Arquivo › Importar › Imagem de referência…** traz uma imagem (rascunho, arte conceitual, foto) numa camada

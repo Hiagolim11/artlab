@@ -55,6 +55,21 @@ ToolOptionsPanel::ToolOptionsPanel(QWidget* parent)
     toleranceSpin_->setSuffix(QStringLiteral("%"));
     toleranceSpin_->setToolTip(tr("Balde e varinha mágica: quanto a cor pode variar e ainda contar"));
 
+    gradientShapeCombo_ = new QComboBox(this);
+    gradientShapeCombo_->setObjectName(QStringLiteral("gradientShapeCombo"));
+    gradientShapeCombo_->addItem(tr("Linear"), int(GradientShape::Linear));
+    gradientShapeCombo_->addItem(tr("Radial"), int(GradientShape::Radial));
+    gradientShapeCombo_->setToolTip(tr("Degradê: ao longo do arrasto (linear) ou em círculo a partir do clique (radial)"));
+    gradientDitherCombo_ = new QComboBox(this);
+    gradientDitherCombo_->setObjectName(QStringLiteral("gradientDitherCombo"));
+    gradientDitherCombo_->addItem(tr("Suave"), int(GradientDither::Smooth));
+    gradientDitherCombo_->addItem(tr("2×2"), int(GradientDither::Bayer2));
+    gradientDitherCombo_->addItem(tr("4×4"), int(GradientDither::Bayer4));
+    gradientDitherCombo_->addItem(tr("8×8"), int(GradientDither::Bayer8));
+    gradientDitherCombo_->setCurrentIndex(2);
+    gradientDitherCombo_->setItemData(0, tr("Mistura as duas cores (cria cores fora da paleta)"), Qt::ToolTipRole);
+    gradientDitherCombo_->setToolTip(tr("Degradê: pontilhado só com as duas cores, em padrão 2×2, 4×4 ou 8×8"));
+
     symmetryHCheck_ = new QCheckBox(tr("Espelhar ↔"), this);
     symmetryHCheck_->setObjectName(QStringLiteral("symmetryHCheck"));
     symmetryVCheck_ = new QCheckBox(tr("Espelhar ↕"), this);
@@ -80,6 +95,8 @@ ToolOptionsPanel::ToolOptionsPanel(QWidget* parent)
     form->addRow(filledCheck_);
     form->addRow(contiguousCheck_);
     form->addRow(tr("Tolerância"), toleranceSpin_);
+    form->addRow(tr("Degradê"), gradientShapeCombo_);
+    form->addRow(tr("Pontilhado"), gradientDitherCombo_);
     form->addRow(symmetryHCheck_);
     form->addRow(tr("Eixo X"), axisXSpin_);
     form->addRow(symmetryVCheck_);
@@ -88,6 +105,8 @@ ToolOptionsPanel::ToolOptionsPanel(QWidget* parent)
     connect(sizeSpin_, &QSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
     connect(tipCombo_, &QComboBox::currentIndexChanged, this, &ToolOptionsPanel::controlChanged);
     connect(inkCombo_, &QComboBox::currentIndexChanged, this, &ToolOptionsPanel::controlChanged);
+    connect(gradientShapeCombo_, &QComboBox::currentIndexChanged, this, &ToolOptionsPanel::controlChanged);
+    connect(gradientDitherCombo_, &QComboBox::currentIndexChanged, this, &ToolOptionsPanel::controlChanged);
     connect(toleranceSpin_, &QSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
     connect(axisXSpin_, &QDoubleSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
     connect(axisYSpin_, &QDoubleSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
@@ -106,6 +125,8 @@ ToolOptions ToolOptionsPanel::options() const
     o.brush.shape = tipCombo_->currentIndex() == 1 ? BrushShape::Round : BrushShape::Square;
     o.brush.pixelPerfect = pixelPerfectCheck_->isChecked();
     o.ink = Ink(inkCombo_->currentData().toInt());
+    o.gradientShape = GradientShape(gradientShapeCombo_->currentData().toInt());
+    o.gradientDither = GradientDither(gradientDitherCombo_->currentData().toInt());
     o.shapeFilled = filledCheck_->isChecked();
     o.fillContiguous = contiguousCheck_->isChecked();
     o.fillTolerance = toleranceSpin_->value();
@@ -123,11 +144,13 @@ void ToolOptionsPanel::setOptions(const ToolOptions& o)
 {
     const QSignalBlocker b1(sizeSpin_), b2(tipCombo_), b3(pixelPerfectCheck_), b4(filledCheck_),
         b5(contiguousCheck_), b6(toleranceSpin_), b7(symmetryHCheck_), b8(symmetryVCheck_), b9(axisXSpin_),
-        b10(axisYSpin_), b11(inkCombo_);
+        b10(axisYSpin_), b11(inkCombo_), b12(gradientShapeCombo_), b13(gradientDitherCombo_);
     sizeSpin_->setValue(o.brush.size);
     tipCombo_->setCurrentIndex(o.brush.shape == BrushShape::Round ? 1 : 0);
     pixelPerfectCheck_->setChecked(o.brush.pixelPerfect);
     inkCombo_->setCurrentIndex(std::max(inkCombo_->findData(int(o.ink)), 0));
+    gradientShapeCombo_->setCurrentIndex(std::max(gradientShapeCombo_->findData(int(o.gradientShape)), 0));
+    gradientDitherCombo_->setCurrentIndex(std::max(gradientDitherCombo_->findData(int(o.gradientDither)), 0));
     filledCheck_->setChecked(o.shapeFilled);
     contiguousCheck_->setChecked(o.fillContiguous);
     toleranceSpin_->setValue(o.fillTolerance);
