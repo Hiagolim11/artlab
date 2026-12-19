@@ -37,6 +37,7 @@ add_library(artlab_core STATIC
     Ink.cpp
     Outline.cpp
     ColorRamp.cpp
+    Rotate.cpp
     ColorReplace.cpp
     SelectionShapes.cpp
     Lospec.cpp

@@ -9,6 +9,7 @@
 class Document;
 struct OutlineOptions;
 struct ColorReplaceOptions;
+enum class RotateMethod;
 
 // Operações na seleção do documento (de qualquer formato), ou na cel inteira se não houver seleção.
 // Só os pixels dentro do formato mudam; ao copiar, os de fora saem transparentes.
@@ -19,6 +20,9 @@ bool deleteSelection(Document& doc, int layer, int frame);                    //
 bool cutSelection(Document& doc, int layer, int frame, QImage* copied);       // "Recortar"
 bool flipSelection(Document& doc, int layer, int frame, Qt::Orientation o);   // Qt::Horizontal = esquerda↔direita
 bool rotateSelection(Document& doc, int layer, int frame, bool clockwise);   // gira 90° em torno do centro do retângulo envolvente
+// "Girar N°" (Rotate.h): qualquer ângulo inteiro, positivo = horário, em torno do centro do retângulo envolvente.
+// O que sai do sprite é cortado; a seleção acompanha o formato girado. 0° (ou 360°) → false.
+bool rotateSelectionBy(Document& doc, int layer, int frame, int degrees, RotateMethod method);
 bool outlineSelection(Document& doc, int layer, int frame, const OutlineOptions& o); // "Contorno" (Outline.h)
 // "Trocar cor" (ColorReplace.h): na cel, nos quadros da camada ou no sprite todo, conforme o escopo;
 // pula cels vazias e camadas ocultas ou travadas. Devolve quantos pixels mudaram (0 = nenhum passo).

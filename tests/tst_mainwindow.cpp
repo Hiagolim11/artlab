@@ -39,6 +39,7 @@
 #include "OutlineDialog.h"
 #include "ReplaceColorDialog.h"
 #include "RampDialog.h"
+#include "Rotate.h"
 #include "LayerOps.h"
 #include "LayersPanel.h"
 #include "LospecFetcher.h"
@@ -53,6 +54,7 @@
 #include "PxaFormat.h"
 #include "Outline.h"
 #include "Recovery.h"
+#include "RegionOps.h"
 #include "Sprite.h"
 #include "StrokeSession.h"
 #include "TagDialog.h"
@@ -2307,6 +2309,66 @@ private slots:
         a->trigger();
         QCOMPARE(w.document()->sprite().palette().colors().size(), 256);
         QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("A paleta está cheia (256 cores)."));
+    }
+
+    void rotateAnyAngleAction()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        auto* a = w.findChild<QAction*>(QStringLiteral("rotate-any"));
+        QVERIFY(a);
+        QCOMPARE(a->text(), QStringLiteral("Girar…"));
+        QMenu* image = nullptr;
+        for (QAction* m : w.menuBar()->actions())
+            if (m->text() == QStringLiteral("Imagem"))
+                image = m->menu();
+        QVERIFY(image);
+        const QList<QAction*> items = image->actions();
+        QCOMPARE(items.at(items.indexOf(a) - 1)->text(), QStringLiteral("Girar 90° anti-horário"));
+
+        // Cel vazia: nada a girar, não pergunta.
+        bool askedEmpty = false;
+        w.askRotate = [&](const QImage&) {
+            askedEmpty = true;
+            return std::optional<RotateOptions>();
+        };
+        QVERIFY(w.document()->sprite().cel(0, 0).isNull());
+        a->trigger();
+        QVERIFY(!askedEmpty);
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Nada para girar nesta cel."));
+
+        const QRgb R = qRgba(255, 0, 0, 255);
+        Sprite& s = w.document()->sprite();
+        for (int x = 4; x < 12; ++x)
+            s.ensureCel(0, 0).setPixel(x, 6, R);
+        w.document()->setSelection(QRect(4, 4, 8, 5));
+        QImage asked;
+        std::optional<RotateOptions> answer;
+        w.askRotate = [&](const QImage& content) {
+            asked = content;
+            return answer;
+        };
+        const QImage before = s.cel(0, 0);
+        const int steps = w.document()->undoStack().count();
+        a->trigger(); // cancelar
+        QCOMPARE(asked, copySelection(*w.document(), 0, 0));
+        QCOMPARE(s.cel(0, 0), before);
+        QCOMPARE(w.document()->undoStack().count(), steps);
+
+        answer = RotateOptions{45, RotateMethod::RotSprite};
+        a->trigger();
+        QVERIFY(s.cel(0, 0) != before);
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Girar 45°"));
+        w.document()->undoStack().undo();
+        QCOMPARE(s.cel(0, 0), before);
+
+        // Camada travada: não pergunta e explica.
+        s.layer(0).locked = true;
+        asked = QImage();
+        a->trigger();
+        QVERIFY(asked.isNull());
+        QCOMPARE(w.statusBar()->currentMessage(),
+                 QStringLiteral("Esta camada não pode ser editada (oculta, travada ou de referência)."));
     }
 
     void replaceColorActionRecolors()

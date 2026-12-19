@@ -30,6 +30,7 @@ add_library(artlab_ui STATIC
     OutlineDialog.cpp
     RampDialog.cpp
     ReplaceColorDialog.cpp
+    RotateDialog.cpp
     LospecFetcher.cpp
     LospecDialog.cpp
 )

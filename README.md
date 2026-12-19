@@ -47,6 +47,13 @@ espelhar, girar, contorno e trocar cor respeitam o formato da seleção.
 camada ou no sprite todo, e só dentro da seleção se houver uma. A **Tolerância** pega também as cores
 parecidas (em %, como no Balde; 0 = só a cor exata). Camadas ocultas ou travadas ficam como estão.
 
+### Girar em qualquer ângulo
+
+**Imagem › Girar…** gira a seleção (ou a cel inteira) em qualquer ângulo de −180° a 180° (positivo = horário),
+em torno do centro dela, com prévia. O método **RotSprite (suave)** amplia o desenho 8× com Scale2x antes de girar
+e volta ao tamanho original: as linhas finas continuam limpas e nenhuma cor nova aparece. **Pixel a pixel** é o giro
+simples. O que sai do sprite é cortado e a seleção acompanha o formato girado; múltiplos de 90° são exatos.
+
 ### Rampa de cores
 
 **Imagem › Gerar rampa de cores…** (ou o botão **Rampa…** no painel Paleta) monta uma rampa do escuro ao
