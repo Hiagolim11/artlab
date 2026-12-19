@@ -799,7 +799,7 @@ private slots:
         QStringList importItems;
         for (QAction* a : findAction(&w, QStringLiteral("Importar"))->menu()->actions())
             importItems << a->text();
-        QCOMPARE(importItems, (QStringList{"PNG…", "Sequência de PNGs…", "Spritesheet…"}));
+        QCOMPARE(importItems, (QStringList{"PNG…", "Sequência de PNGs…", "Spritesheet…", "Imagem de referência…"}));
     }
 
     void titleShowsModified()
@@ -1101,6 +1101,53 @@ private slots:
         QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
         QCOMPARE(QImage(base).size(), QSize(32, 32));
         QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Exportado: heroi.png"));
+    }
+
+    void importReferenceImage()
+    {
+        QTemporaryDir out;
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        const QString file = out.filePath(QStringLiteral("foto.png"));
+        QImage img(16, 16, QImage::Format_ARGB32);
+        img.fill(qRgb(0, 180, 0));
+        QVERIFY(img.save(file));
+        QString title;
+        w.askOpenPaths = [&](const QString& t, const QString&, bool) {
+            title = t;
+            return QStringList{file};
+        };
+        findAction(&w, QStringLiteral("Imagem de referência…"))->trigger();
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+        QCOMPARE(title, QStringLiteral("Imagem de referência"));
+        const Sprite& s = w.document()->sprite();
+        QCOMPARE(s.layerCount(), 2);
+        QVERIFY(s.layer(0).isReference());
+        QCOMPARE(s.layer(0).name, QStringLiteral("foto"));
+        QCOMPARE(w.layersPanel()->currentLayer(), 1);
+        QCOMPARE(w.canvas()->currentLayer(), 1);
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Referência adicionada: foto"));
+
+        exportVia(w, ExportKind::Spritesheet, out.filePath(QStringLiteral("s.png")));
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+        const QImage exported(out.filePath(QStringLiteral("s.png")));
+        QCOMPARE(qAlpha(exported.pixel(5, 5)), 0);
+
+        w.document()->undoStack().undo();
+        QCOMPARE(s.layerCount(), 1);
+        QCOMPARE(w.canvas()->currentLayer(), 0);
+
+        // Arquivo que não é imagem: mensagem de erro, nada muda.
+        const QString bad = out.filePath(QStringLiteral("ruim.png"));
+        QFile f(bad);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("nada");
+        f.close();
+        w.askOpenPaths = [&](const QString&, const QString&, bool) { return QStringList{bad}; };
+        findAction(&w, QStringLiteral("Imagem de referência…"))->trigger();
+        QCOMPARE(errors.size(), 1);
+        QVERIFY(errors.first().contains(QStringLiteral("ruim.png")));
+        QCOMPARE(s.layerCount(), 1);
     }
 
     void exportErrorShowsMessage()

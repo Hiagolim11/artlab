@@ -97,7 +97,10 @@ bool Sprite::setCel(int layer, int frame, QImage image)
 
 bool Sprite::isEditable(int layer, int frame) const
 {
-    return validCel(layer, frame) && layers_[size_t(layer)].visible && !layers_[size_t(layer)].locked;
+    if (!validCel(layer, frame))
+        return false;
+    const LayerInfo& info = layers_[size_t(layer)];
+    return info.visible && !info.locked && !info.isReference();
 }
 
 std::vector<LayerData> Sprite::layersSnapshot() const

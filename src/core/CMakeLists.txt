@@ -19,6 +19,7 @@ add_library(artlab_core STATIC
     RegionOps.cpp
     FloatingSelection.cpp
     LayerOps.cpp
+    Reference.cpp
     PaletteOps.cpp
     FrameOps.cpp
     Onion.cpp

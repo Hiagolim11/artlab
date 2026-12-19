@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QImage>
 #include <QString>
 
 class Document;
@@ -9,6 +10,9 @@ class Document;
 
 // Nova camada vazia logo acima de `above` (-1 = no fundo). Devolve o índice dela.
 int addLayer(Document& doc, int above);
+// Camada de referência com a imagem (ver Reference.h), no fundo (índice 0), opacidade 60%. Devolve 0, ou -1
+// se a imagem é nula ou já há camadas demais. Os índices das outras camadas sobem um.
+int addReferenceLayer(Document& doc, const QImage& image, const QString& name);
 // Cópia da camada (propriedades e cels) logo acima dela. Devolve o índice da cópia.
 int duplicateLayer(Document& doc, int layer);
 // Recusa apagar a única camada.
@@ -21,5 +25,5 @@ bool setLayerLocked(Document& doc, int layer, bool locked);
 // Limitada a 0–100. Mudanças seguidas na mesma camada viram um passo só.
 bool setLayerOpacity(Document& doc, int layer, int percent);
 // Desenha a camada sobre a de baixo (com a opacidade dela, ignorando se está visível) e a remove.
-// A de baixo mantém nome e propriedades. Recusa a camada 0 e camadas travadas.
+// A de baixo mantém nome e propriedades. Recusa a camada 0, camadas travadas e camadas de referência.
 bool mergeLayerDown(Document& doc, int layer);

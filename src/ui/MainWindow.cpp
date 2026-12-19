@@ -10,6 +10,7 @@
 #include "Document.h"
 #include "FileIO.h"
 #include "FrameOps.h"
+#include "LayerOps.h"
 #include "LayersPanel.h"
 #include "LicensesDialog.h"
 #include "NewSprite.h"
@@ -20,6 +21,7 @@
 #include "Playback.h"
 #include "PreviewPanel.h"
 #include "PxaFormat.h"
+#include "Reference.h"
 #include "RegionOps.h"
 #include "CanvasSizeDialog.h"
 #include "SliceDialog.h"
@@ -41,6 +43,7 @@
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLabel>
@@ -69,6 +72,15 @@ QString fileFilter()
 QString pngFilter()
 {
     return MainWindow::tr("Imagens PNG (*.png)");
+}
+
+// Todos os formatos de imagem que o Qt lê aqui (PNG, JPEG, BMP, GIF…).
+QString imageFilter()
+{
+    QStringList patterns;
+    for (const QByteArray& format : QImageReader::supportedImageFormats())
+        patterns << QStringLiteral("*.") + QString::fromLatin1(format);
+    return MainWindow::tr("Imagens (%1)").arg(patterns.join(QLatin1Char(' ')));
 }
 
 const QString kGeometryKey = QStringLiteral("janela/geometria");
@@ -326,6 +338,9 @@ void MainWindow::createActions()
     importMenu->addAction(tr("PNG…"), this, &MainWindow::onImportPng);
     importMenu->addAction(tr("Sequência de PNGs…"), this, &MainWindow::onImportSequence);
     importMenu->addAction(tr("Spritesheet…"), this, &MainWindow::onImportSpritesheet);
+    a = importMenu->addAction(tr("Imagem de referência…"), this, &MainWindow::onImportReference);
+    a->setObjectName(QStringLiteral("reference-image"));
+    a->setStatusTip(tr("Mostra uma imagem para desenhar por cima ou do lado; ela não é exportada"));
     a = file->addAction(tr("Exportar…"), this, &MainWindow::onExport);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
     file->addSeparator();
@@ -1220,6 +1235,29 @@ void MainWindow::onImportSpritesheet()
     if (!options)
         return;
     adoptImported(::importSpritesheet(paths.first(), *options, &error), error);
+}
+
+// Camada de referência no fundo; a camada atual continua a mesma (o índice dela sobe um).
+void MainWindow::onImportReference()
+{
+    canvas_->finishInteraction();
+    const QStringList paths = askOpenPaths(tr("Imagem de referência"), imageFilter(), false);
+    if (paths.isEmpty())
+        return;
+    QString error;
+    const QImage image = loadReferenceImage(paths.first(), &error);
+    if (image.isNull()) {
+        showError(error);
+        return;
+    }
+    const int current = layersPanel_->currentLayer();
+    const QString name = QFileInfo(paths.first()).completeBaseName();
+    if (addReferenceLayer(*doc_, image, name) < 0) {
+        showError(tr("O sprite já tem o máximo de %1 camadas.").arg(Sprite::kMaxLayers));
+        return;
+    }
+    layersPanel_->setCurrentLayer(current + 1);
+    statusBar()->showMessage(tr("Referência adicionada: %1").arg(name), kStatusMs);
 }
 
 // O importado vira um documento novo sem arquivo, marcado como não salvo. Em erro, o atual fica.

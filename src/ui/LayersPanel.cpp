@@ -213,6 +213,12 @@ void LayersPanel::rebuild()
                        | Qt::ItemIsDragEnabled);
         item->setCheckState(info.visible ? Qt::Checked : Qt::Unchecked);
         item->setToolTip(tr("Marque para mostrar a camada; duplo clique renomeia"));
+        if (info.isReference()) {
+            QFont font = item->font();
+            font.setItalic(true);
+            item->setFont(font);
+            item->setToolTip(tr("Camada de referência: aparece só no editor; não é exportada"));
+        }
         if (info.locked)
             item->setIcon(lockIcon());
         list_->addItem(item);
@@ -232,7 +238,8 @@ void LayersPanel::updateControls()
     deleteButton_->setEnabled(has && n > 1);
     upButton_->setEnabled(has && current_ < n - 1);
     downButton_->setEnabled(has && current_ > 0);
-    mergeButton_->setEnabled(has && current_ > 0);
+    mergeButton_->setEnabled(has && current_ > 0 && !doc_->sprite().layer(current_).isReference()
+                             && !doc_->sprite().layer(current_ - 1).isReference());
     lockButton_->setEnabled(has);
     opacitySlider_->setEnabled(has);
 
