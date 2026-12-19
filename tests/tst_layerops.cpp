@@ -208,6 +208,29 @@ private slots:
         QCOMPARE(steps(), 0);
         QCOMPARE(s().layerCount(), Sprite::kMaxLayers);
     }
+    void addReferenceLayerAtBottom()
+    {
+        s().addFrame();
+        QCOMPARE(addReferenceLayer(*doc, QImage(16, 8, QImage::Format_ARGB32), QStringLiteral("foto")), 0);
+        QCOMPARE(names(), (QStringList{"foto", "Camada 1"}));
+        QVERIFY(s().layer(0).isReference());
+        QVERIFY(!s().layer(1).isReference());
+        QCOMPARE(s().layer(0).opacityPercent, 60);
+        QVERIFY(s().layer(0).visible);
+        QVERIFY(!s().isEditable(0, 0));
+        QVERIFY(!s().isEditable(0, 1));
+        QVERIFY(s().cel(0, 0).isNull());
+        QCOMPARE(doc->undoStack().text(steps() - 1), QStringLiteral("Nova camada de referência"));
+        doc->undoStack().undo();
+        QCOMPARE(names(), (QStringList{"Camada 1"}));
+        doc->undoStack().redo();
+        QCOMPARE(addReferenceLayer(*doc, QImage(), QStringLiteral("x")), -1);
+
+        QCOMPARE(duplicateLayer(*doc, 0), 1);
+        QVERIFY(s().layer(1).isReference());
+        QVERIFY(!mergeLayerDown(*doc, 1)); // referência sobre referência
+        QVERIFY(!mergeLayerDown(*doc, 2)); // camada normal sobre referência
+    }
 };
 
 QTEST_MAIN(TstLayerOps)

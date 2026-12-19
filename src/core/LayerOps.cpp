@@ -119,6 +119,23 @@ int addLayer(Document& doc, int above)
     return index;
 }
 
+int addReferenceLayer(Document& doc, const QImage& image, const QString& name)
+{
+    Sprite& s = doc.sprite();
+    if (image.isNull() || s.layerCount() >= Sprite::kMaxLayers)
+        return -1;
+    Layers before = beginEdit(doc);
+    Layers after = before;
+    LayerData data;
+    data.info.name = name.trimmed().isEmpty() ? tr("Referência") : name.trimmed();
+    data.info.referenceImage = image.convertToFormat(QImage::Format_ARGB32);
+    data.info.opacityPercent = 60;
+    data.cels.resize(size_t(s.frameCount()));
+    after.insert(after.begin(), std::move(data));
+    push(doc, std::move(before), std::move(after), tr("Nova camada de referência"));
+    return 0;
+}
+
 int duplicateLayer(Document& doc, int layer)
 {
     if (!validLayer(doc, layer) || doc.sprite().layerCount() >= Sprite::kMaxLayers)
@@ -205,7 +222,8 @@ bool setLayerOpacity(Document& doc, int layer, int percent)
 bool mergeLayerDown(Document& doc, int layer)
 {
     const Sprite& s = doc.sprite();
-    if (!validLayer(doc, layer) || layer == 0 || s.layer(layer).locked || s.layer(layer - 1).locked)
+    if (!validLayer(doc, layer) || layer == 0 || s.layer(layer).locked || s.layer(layer - 1).locked
+        || s.layer(layer).isReference() || s.layer(layer - 1).isReference())
         return false;
     Layers before = beginEdit(doc);
     Layers after = before;

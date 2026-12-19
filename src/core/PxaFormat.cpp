@@ -3,6 +3,7 @@
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QFile>
+#include <QImageReader>
 #include <QImageWriter>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -18,6 +19,7 @@
 #include "FileIO.h"
 #include "FrameOps.h"
 #include "PaletteOps.h"
+#include "Reference.h"
 #include "Sprite.h"
 
 namespace {
@@ -40,6 +42,11 @@ void setError(QString* error, const QString& message)
 QString celPath(int layer, int frame)
 {
     return QStringLiteral("cels/%1_%2.png").arg(layer).arg(frame);
+}
+
+QString referencePath(int layer)
+{
+    return QStringLiteral("refs/%1.png").arg(layer);
 }
 
 QString colorToHex(QRgb c)
@@ -107,10 +114,13 @@ QJsonObject projectJson(const Sprite& s)
     QJsonArray layers;
     for (int l = 0; l < s.layerCount(); ++l) {
         const LayerInfo& info = s.layer(l);
-        layers.append(QJsonObject{{"name", info.name},
-                                  {"visible", info.visible},
-                                  {"locked", info.locked},
-                                  {"opacity", info.opacityPercent}});
+        QJsonObject layer{{"name", info.name},
+                          {"visible", info.visible},
+                          {"locked", info.locked},
+                          {"opacity", info.opacityPercent}};
+        if (info.isReference())
+            layer.insert("reference", referencePath(l));
+        layers.append(layer);
     }
 
     QJsonArray frames;
@@ -194,6 +204,14 @@ bool savePxa(const Sprite& sprite, const QString& path, QString* error)
              && mz_zip_writer_add_mem(&zip, celPath(cels[i].first, cels[i].second).toUtf8().constData(),
                                       png.constData(), size_t(png.size()), MZ_NO_COMPRESSION);
     }
+    for (int l = 0; ok && l < sprite.layerCount(); ++l) {
+        if (!sprite.layer(l).isReference())
+            continue;
+        const QByteArray png = encodePng(sprite.layer(l).referenceImage);
+        ok = !png.isEmpty()
+             && mz_zip_writer_add_mem(&zip, referencePath(l).toUtf8().constData(), png.constData(),
+                                      size_t(png.size()), MZ_NO_COMPRESSION);
+    }
     void* buffer = nullptr;
     size_t size = 0;
     ok = ok && mz_zip_writer_finalize_heap_archive(&zip, &buffer, &size);
@@ -270,7 +288,8 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
     }
     // Checado antes de decodificar qualquer PNG: um arquivo pequeno não pode pedir memória demais.
     const QJsonArray celList = root.value("cels").toArray();
-    if (qint64(celList.size()) * sprite->width() * sprite->height() > pixelBudget) {
+    qint64 pixelsUsed = qint64(celList.size()) * sprite->width() * sprite->height();
+    if (pixelsUsed > pixelBudget) {
         if (tooLarge)
             *tooLarge = true;
         setError(error, tr("O projeto é grande demais para abrir."));
@@ -284,6 +303,29 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
         info.visible = o.value("visible").toBool(true);
         info.locked = o.value("locked").toBool(false);
         info.opacityPercent = qBound(0, o.value("opacity").toInt(100), 100);
+        if (o.contains("reference")) {
+            // O tamanho vem do cabeçalho do PNG, antes de decodificar; conta no mesmo limite de memória das cels.
+            QByteArray png;
+            if (!extract(&zip, o.value("reference").toString(), &png))
+                return fail();
+            QBuffer buffer(&png);
+            buffer.open(QIODevice::ReadOnly);
+            QImageReader reader(&buffer, "PNG");
+            const QSize size = reader.size();
+            if (!size.isValid() || size.width() > kMaxReferenceSide || size.height() > kMaxReferenceSide)
+                return fail();
+            pixelsUsed += qint64(size.width()) * size.height();
+            if (pixelsUsed > pixelBudget) {
+                if (tooLarge)
+                    *tooLarge = true;
+                setError(error, tr("O projeto é grande demais para abrir."));
+                return nullptr;
+            }
+            const QImage image = reader.read();
+            if (image.isNull())
+                return fail();
+            info.referenceImage = image.convertToFormat(QImage::Format_ARGB32);
+        }
     }
     for (int i = 0; i < frames.size(); ++i) {
         const int duration = qBound(kMinFrameMs, frames.at(i).toObject().value("duration").toInt(100), kMaxFrameMs);
@@ -347,7 +389,8 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
     for (const QJsonValue& v : celList) {
         const QJsonObject o = v.toObject();
         CelData cel{o.value("layer").toInt(-1), o.value("frame").toInt(-1), {}, {}};
-        if (cel.layer < 0 || cel.layer >= sprite->layerCount() || cel.frame < 0 || cel.frame >= sprite->frameCount())
+        if (cel.layer < 0 || cel.layer >= sprite->layerCount() || cel.frame < 0 || cel.frame >= sprite->frameCount()
+            || sprite->layer(cel.layer).isReference())
             return fail();
         if (!extract(&zip, o.value("file").toString(), &cel.png))
             return fail();

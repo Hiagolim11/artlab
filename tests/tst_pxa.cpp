@@ -400,6 +400,45 @@ private slots:
         QVERIFY(saveMs < 3000);
         QVERIFY(loadMs < 3000);
     }
+    void referenceRoundTrip()
+    {
+        auto sp = Sprite::create(4, 4);
+        QImage ref(10, 6, QImage::Format_ARGB32);
+        ref.fill(qRgba(10, 200, 30, 255));
+        ref.setPixel(1, 1, qRgba(0, 0, 0, 0));
+        const int index = sp->addLayer(QStringLiteral("foto"));
+        sp->layer(index).referenceImage = ref;
+        sp->layer(index).opacityPercent = 60;
+        sp->layer(index).visible = false;
+        QString err;
+        QVERIFY2(savePxa(*sp, path, &err), qPrintable(err));
+        auto back = loadPxa(path, &err);
+        QVERIFY2(back, qPrintable(err));
+        QCOMPARE(back->layerCount(), 2);
+        QVERIFY(!back->layer(0).isReference());
+        QVERIFY(back->layer(1).isReference());
+        QCOMPARE(back->layer(1).referenceImage, ref);
+        QCOMPARE(back->layer(1).name, QStringLiteral("foto"));
+        QCOMPARE(back->layer(1).opacityPercent, 60);
+        QVERIFY(!back->layer(1).visible);
+        QVERIFY(back->cel(1, 0).isNull());
+    }
+
+    void referenceTooLargeFails()
+    {
+        QImage img(4097, 1, QImage::Format_ARGB32);
+        img.fill(Qt::red);
+        QByteArray png;
+        QBuffer buf(&png);
+        buf.open(QIODevice::WriteOnly);
+        img.save(&buf, "PNG");
+        QByteArray json = minimalJson(1, 4);
+        json.replace(R"("opacity":100})", R"("opacity":100,"reference":"refs/0.png"})");
+        writeBytes(path, makeZip({{"project.json", json}, {"refs/0.png", png}}));
+        QString err;
+        QVERIFY(!loadPxa(path, &err));
+        QVERIFY(!err.isEmpty());
+    }
 };
 
 QTEST_MAIN(TstPxa)
