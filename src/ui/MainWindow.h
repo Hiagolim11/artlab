@@ -8,6 +8,7 @@
 #include "ColorReplace.h"
 #include "Outline.h"
 #include "Recovery.h"
+#include "Rotate.h"
 #include "TagDialog.h"
 #include "UiMode.h"
 
@@ -104,6 +105,8 @@ public:
     std::function<std::optional<ColorReplaceOptions>(QRgb from, QRgb to)> askReplaceColor;
     // Imagem › Gerar rampa de cores… e Paleta › Rampa… (recebe a cor principal como base; nullopt = cancelou).
     std::function<std::optional<RampOptions>(QRgb base)> askRamp;
+    // Imagem › Girar… (recebe o conteúdo da seleção, ou da cel; nullopt = cancelou).
+    std::function<std::optional<RotateOptions>(const QImage& content)> askRotate;
     // Yes = restaurar, Discard = descartar, outro = perguntar de novo da próxima vez.
     std::function<QMessageBox::StandardButton(const RecoveryEntry& entry)> askRestore;
     // Projeto acima do limite de pixels ao abrir: true = abrir mesmo assim.
@@ -153,6 +156,7 @@ private:
     void onOutline();
     void onReplaceColor();
     void onColorRamp();
+    void onRotateAny();
     void onCanvasSize();
     void onSpriteSize();
     void newTag();          // nos quadros selecionados da timeline
@@ -190,6 +194,7 @@ private:
     QString documentBaseName() const;
 
     std::unique_ptr<Document> doc_;
+    RotateOptions lastRotate_; // o diálogo Girar reabre com o último ângulo e método (só nesta sessão)
     RampOptions lastRamp_; // o diálogo de rampa reabre com os últimos valores (só nesta sessão)
     MainWindowOptions options_;
     ThemeManager* themes_ = nullptr;

@@ -30,6 +30,7 @@
 #include "LospecFetcher.h"
 #include "OutlineDialog.h"
 #include "ReplaceColorDialog.h"
+#include "RotateDialog.h"
 #include "SpriteSizeDialog.h"
 #include "Sprite.h"
 #include "TimelinePanel.h"
@@ -221,6 +222,13 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
         lastRamp_ = dialog.options();
         return lastRamp_;
     };
+    askRotate = [this](const QImage& content) -> std::optional<RotateOptions> {
+        RotateDialog dialog(content, lastRotate_, this);
+        if (execDialog(dialog) != QDialog::Accepted)
+            return std::nullopt;
+        lastRotate_ = dialog.options();
+        return lastRotate_;
+    };
     askTag = [this](const FrameTag& initial, bool editing) -> std::optional<TagDialogResult> {
         TagDialog dialog(initial, editing, this);
         if (execDialog(dialog) != QDialog::Accepted)
@@ -396,6 +404,8 @@ void MainWindow::createActions()
     image->addSeparator();
     image->addAction(tr("Girar 90° horário"), this, [this] { rotate(true); });
     image->addAction(tr("Girar 90° anti-horário"), this, [this] { rotate(false); });
+    a = image->addAction(tr("Girar…"), this, &MainWindow::onRotateAny);
+    a->setObjectName(QStringLiteral("rotate-any"));
     a = image->addAction(tr("Contorno…"), this, &MainWindow::onOutline);
     a->setObjectName(QStringLiteral("outline"));
     a->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_O));
@@ -1000,6 +1010,24 @@ void MainWindow::onReplaceColor()
                              : n == 1 ? tr("1 pixel trocado")
                                       : tr("%1 pixels trocados").arg(n),
                              kStatusMs);
+}
+
+void MainWindow::onRotateAny()
+{
+    canvas_->finishInteraction();
+    const int layer = canvas_->currentLayer();
+    const int frame = canvas_->currentFrame();
+    if (!doc_->sprite().isEditable(layer, frame)) {
+        statusBar()->showMessage(tr("Esta camada não pode ser editada (oculta, travada ou de referência)."), kStatusMs);
+        return;
+    }
+    if (doc_->sprite().cel(layer, frame).isNull()) {
+        statusBar()->showMessage(tr("Nada para girar nesta cel."), kStatusMs);
+        return;
+    }
+    const auto o = askRotate(copySelection(*doc_, layer, frame));
+    if (o)
+        rotateSelectionBy(*doc_, layer, frame, o->degrees, o->method);
 }
 
 void MainWindow::onColorRamp()

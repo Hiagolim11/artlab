@@ -9,6 +9,15 @@ enum class RotateMethod {
     Nearest,   // "Pixel a pixel": vizinho mais próximo direto
 };
 
+// O que o diálogo Girar devolve.
+struct RotateOptions
+{
+    int degrees = 15; // −180…180, positivo = horário
+    RotateMethod method = RotateMethod::RotSprite;
+
+    bool operator==(const RotateOptions&) const = default;
+};
+
 // Scale2x (EPX): cada pixel vira 2×2; um canto pega a cor de dois vizinhos iguais que formam uma diagonal.
 // Fora da imagem conta como transparente; transparentes são todos iguais. Devolve ARGB32 com 2× o tamanho.
 QImage scale2x(const QImage& image);
