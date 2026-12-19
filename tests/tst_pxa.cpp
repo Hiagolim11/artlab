@@ -10,6 +10,7 @@
 
 #include <miniz.h>
 
+#include "PaletteVariants.h"
 #include "PxaFormat.h"
 #include "Sprite.h"
 #include "SpriteSlices.h"
@@ -190,6 +191,46 @@ private slots:
         QCOMPARE(*meio.pivot, QPoint(1, 2));
         QCOMPARE(loaded->slices()[1].name, QStringLiteral("Slice 2"));
         QVERIFY(!loaded->slices()[1].center);
+    }
+
+    void variantsRoundTrip()
+    {
+        auto sprite = Sprite::create(4, 4);
+        const PaletteVariant fire{QStringLiteral("Fogo"),
+                                  {{qRgba(0, 255, 0, 255), qRgba(255, 80, 0, 255)},
+                                   {qRgba(0, 0, 255, 128), qRgba(255, 255, 0, 64)}}};
+        const PaletteVariant empty{QStringLiteral("Vazia"), {}};
+        sprite->paletteVariants() = {fire, empty};
+        sprite->setPaletteLinked(true);
+        QString error;
+        QVERIFY2(savePxa(*sprite, path, &error), qPrintable(error));
+        auto loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QCOMPARE(loaded->paletteVariants().size(), size_t(2));
+        QVERIFY(loaded->paletteVariants()[0] == fire);
+        QVERIFY(loaded->paletteVariants()[1] == empty);
+        QVERIFY(loaded->paletteLinked());
+    }
+
+    void badVariantsSkipped()
+    {
+        QByteArray json = minimalJson(1, 4);
+        json.replace(R"("cels":[])",
+                     R"("cels":[],"paletteLinked":"sim","paletteVariants":[7,)"
+                     R"({"name":"Gelo","swaps":[{"from":"#ff0000ff","to":"#0000ffff"},)"
+                     R"({"from":"lixo","to":"#00ff00ff"},3,{"from":"#00ff00ff","to":"#00ff00ff"}]},)"
+                     R"({"swaps":"lixo"}])");
+        writeBytes(path, makeZip({{"project.json", json}}));
+        QString error;
+        auto loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QCOMPARE(loaded->paletteVariants().size(), size_t(2));
+        const PaletteVariant& gelo = loaded->paletteVariants()[0];
+        QCOMPARE(gelo.name, QStringLiteral("Gelo"));
+        QVERIFY(gelo.swaps == (std::vector<ColorSwap>{{qRgba(255, 0, 0, 255), qRgba(0, 0, 255, 255)}}));
+        QCOMPARE(loaded->paletteVariants()[1].name, QStringLiteral("Variação 2"));
+        QVERIFY(loaded->paletteVariants()[1].swaps.empty());
+        QVERIFY(!loaded->paletteLinked());
     }
 
     void linksRoundTrip()

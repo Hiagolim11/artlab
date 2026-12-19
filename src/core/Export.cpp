@@ -108,7 +108,10 @@ QList<int> exportFrameList(const Sprite& sprite, const ExportOptions& options)
 
 QImage renderExportFrame(const Sprite& sprite, int frame, const ExportOptions& options)
 {
-    const QImage image = compositeFrame(sprite, frame, !options.visibleOnly);
+    QImage image = compositeFrame(sprite, frame, !options.visibleOnly);
+    const int variant = options.paletteVariant;
+    if (variant >= 0 && variant < int(sprite.paletteVariants().size()))
+        image = applyPaletteVariant(image, sprite.paletteVariants()[size_t(variant)]);
     const int scale = clampScale(options.scale);
     if (scale == 1)
         return image;
@@ -337,6 +340,28 @@ QStringList tagExportPaths(const Sprite& sprite, const QString& basePath)
             name = stem + QLatin1Char('_') + QString::number(n);
         used.append(name.toLower());
         paths.append(prefix + name + ext);
+    }
+    return paths;
+}
+
+QStringList variantExportPaths(const Sprite& sprite, const QString& basePath)
+{
+    const auto [prefix, base] = splitBase(basePath);
+    const QString suffix = QFileInfo(basePath).suffix();
+    const QString ext = suffix.isEmpty() ? QString() : QLatin1Char('.') + suffix;
+    QStringList used{base.toLower()};
+    QStringList paths{basePath};
+    const std::vector<PaletteVariant>& variants = sprite.paletteVariants();
+    for (size_t i = 0; i < variants.size(); ++i) {
+        const QString name = variants[i].name.trimmed().isEmpty()
+                                 ? tr("Variação %1").arg(i + 1)
+                                 : variants[i].name;
+        const QString stem = base + QLatin1Char('_') + tagFileName(name);
+        QString file = stem;
+        for (int n = 2; used.contains(file.toLower()); ++n)
+            file = stem + QLatin1Char('_') + QString::number(n);
+        used.append(file.toLower());
+        paths.append(prefix + file + ext);
     }
     return paths;
 }

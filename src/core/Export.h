@@ -26,6 +26,7 @@ struct ExportOptions
     int firstFrame = 0;      // intervalo inclusivo, a partir de 0
     int lastFrame = -1;      // -1 = último quadro
     QList<int> frameOrder;   // se não vazia, os quadros nesta ordem (ex.: tag vai e volta no GIF)
+    int paletteVariant = -1; // índice em Sprite::paletteVariants(); -1 ou inválido = cores originais
 
     bool operator==(const ExportOptions&) const = default;
 };
@@ -77,6 +78,9 @@ bool exportGif(const Sprite& sprite, const QString& path, const ExportOptions& o
 QString tagFileName(const QString& tagName);
 // Um caminho por tag, na ordem das tags: "d/heroi.gif" → d/heroi_andar.gif; nomes repetidos ganham _2, _3…
 QStringList tagExportPaths(const Sprite& sprite, const QString& basePath);
+// O original e um caminho por variação de paleta: "d/slime.png" → d/slime.png, d/slime_fogo.png… (nome pela
+// regra de tagFileName; vazio vira "Variação N"; repetidos, sem olhar maiúsculas, ganham _2, _3…).
+QStringList variantExportPaths(const Sprite& sprite, const QString& basePath);
 // Opções para exportar só a tag: o intervalo dela; no GIF, os quadros no sentido da tag.
 ExportOptions tagExportOptions(const ExportOptions& base, const FrameTag& tag, ExportKind kind);
 // Exporta cada tag num arquivo (tagExportPaths). Confere o tamanho de todas antes de gravar; a mensagem
