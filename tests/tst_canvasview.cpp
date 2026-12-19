@@ -12,6 +12,7 @@
 #include "FrameOps.h"
 #include "LayerOps.h"
 #include "Sprite.h"
+#include "SpriteSlices.h"
 #include "StrokeSession.h"
 #include "ToolOptions.h"
 
@@ -1161,6 +1162,46 @@ private slots:
         dragPath({{1, 1}, {2, 2}}, Qt::AltModifier);
         QCOMPARE(doc->selection(), QRegion(1, 1, 4, 4).united(QRegion(3, 3, 4, 4)).subtracted(QRegion(1, 1, 2, 2)));
         QCOMPARE(picked.count(), 0); // Alt na seleção não é conta-gotas
+    }
+
+    void slicesAreDrawn()
+    {
+        const QImage plain = view->grab().toImage();
+        SpriteSlice slice;
+        slice.name = QStringLiteral("a");
+        slice.color = qRgb(255, 0, 0);
+        slice.bounds = QRect(4, 4, 6, 6);
+        QVERIFY(setSlices(*doc, {slice}, QStringLiteral("Editar slices")));
+        QVERIFY(view->slicesVisible());
+        const QImage marked = view->grab().toImage();
+        const QRectF cell = view->view().pixelRectToWidget(QRect(4, 6, 1, 1));
+        const QPoint edge(int(std::floor(cell.left())), int(cell.center().y()));
+        QVERIFY(differsNear(plain, marked, edge));
+        view->setSlicesVisible(false);
+        QVERIFY(!view->slicesVisible());
+        QVERIFY(!differsNear(plain, view->grab().toImage(), edge));
+    }
+
+    void sliceCenterAndPivotDrawn()
+    {
+        SpriteSlice slice;
+        slice.name = QStringLiteral("a");
+        slice.color = qRgb(255, 0, 0);
+        slice.bounds = QRect(2, 2, 10, 10);
+        QVERIFY(setSlices(*doc, {slice}, QStringLiteral("Editar slices")));
+        const QImage bare = view->grab().toImage();
+        slice.center = QRect(2, 2, 6, 6); // linhas em x = 4 e 10, y = 4 e 10 do sprite
+        slice.pivot = QPoint(5, 6);       // canto (7, 8) do sprite
+        QVERIFY(setSlices(*doc, {slice}, QStringLiteral("Editar slices")));
+        const QImage full = view->grab().toImage();
+        const QRectF column = view->view().pixelRectToWidget(QRect(4, 5, 1, 4));
+        const int x = int(std::floor(column.left()));
+        bool line = false;
+        for (int y = int(column.top()); y < int(column.bottom()); ++y)
+            line = line || bare.pixel(x, y) != full.pixel(x, y);
+        QVERIFY(line);
+        const QPoint pivot = view->view().pixelRectToWidget(QRect(7, 8, 1, 1)).topLeft().toPoint();
+        QVERIFY(differsNear(bare, full, pivot + QPoint(2, 0)));
     }
 
     void selectionOutlineFollowsShape()

@@ -63,6 +63,9 @@ public:
     // e balde e conta-gotas num vizinho agem no pixel correspondente.
     void setTiled(bool on);
     bool isTiled() const { return tiled_; }
+    // Ver › Slices: contorno, centro 9-slice e pivô de cada slice do sprite (ligado por padrão).
+    void setSlicesVisible(bool on);
+    bool slicesVisible() const { return slicesVisible_; }
 
     bool hasFloating() const { return floating_ != nullptr; }
     // Pontos do laço sendo arrastado (vazio fora do arrasto).
@@ -163,6 +166,7 @@ private:
     // Camadas de referência visíveis por trás (behind) ou por cima do desenho, suaves no zoom atual.
     // As versões reduzidas usadas entram em `used` (vira o cache no fim da pintura).
     void drawReferences(QPainter& p, const QRectF& spriteRect, bool behind, QHash<qint64, QImage>& used);
+    void drawSlices(QPainter& p);
 
     Document* doc_ = nullptr;
     // Referências reduzidas para o tamanho na tela (chave: cacheKey da imagem original).
@@ -178,6 +182,7 @@ private:
     int frame_ = 0;
     bool gridVisible_ = true;
     bool tiled_ = false;
+    bool slicesVisible_ = true;
     int customGrid_ = 0;
     bool fitPending_ = false;
     // Vista do último "ajustar" (ao abrir ou pelo menu). Enquanto a vista for essa, mudar o tamanho
