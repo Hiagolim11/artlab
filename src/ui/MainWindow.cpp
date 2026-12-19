@@ -309,6 +309,12 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
             return std::nullopt;
         return std::pair<QString, QRgb>(dialog.name(), dialog.color());
     };
+    askTileFrames = [this](int current, const QString& title) -> std::optional<int> {
+        TileAnimationDialog dialog(current, title, this);
+        if (execDialog(dialog) != QDialog::Accepted)
+            return std::nullopt;
+        return dialog.frameCount();
+    };
     askTilesetImage = [this] {
         return QFileDialog::getOpenFileName(this, tr("Importar tileset"), documentFolder(),
                                             tr("Imagens (*.png *.gif *.bmp *.jpg *.jpeg)"));
@@ -780,6 +786,9 @@ void MainWindow::createDocks()
     connect(tilesetPanel_, &TilesetPanel::importRequested, this, &MainWindow::onImportTileset);
     connect(tilesetPanel_, &TilesetPanel::terrainRequested, this, &MainWindow::onNewTerrain);
     connect(tilesetPanel_, &TilesetPanel::tileFromSelectionRequested, this, &MainWindow::onTileFromSelection);
+    connect(tilesetPanel_, &TilesetPanel::animateTileRequested, this, &MainWindow::onAnimateTile);
+    connect(tilesetPanel_, &TilesetPanel::animateTerrainRequested, this, &MainWindow::onAnimateTerrain);
+    connect(timelinePanel_, &TimelinePanel::currentFrameChanged, tilesetPanel_, &TilesetPanel::setCurrentFrame);
     connect(canvas_, &CanvasView::tilemapToolRefused, this, [this] {
         statusBar()->showMessage(tr("O Pincel de peça e o Pincel de terreno só funcionam numa camada de tilemap."),
                                  kStatusMs);
@@ -1069,6 +1078,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
     previewPanel_->setDocument(doc_.get());
     tilesetPanel_->setDocument(doc_.get());
     tilesetPanel_->setCurrentLayer(layersPanel_->currentLayer());
+    tilesetPanel_->setCurrentFrame(timelinePanel_->currentFrame());
     player_.setDurations(frameDurations(doc_->sprite()));
     player_.setFrame(0);
     connect(doc_.get(), &Document::framesChanged, this, [this] {
@@ -1420,6 +1430,38 @@ void MainWindow::onTileFromSelection()
     if (addTile(*doc_, image) < 0)
         statusBar()->showMessage(tr("Não foi possível criar a peça: o limite é de %1 peças.").arg(kMaxTiles),
                                  kStatusMs);
+}
+
+void MainWindow::onAnimateTile(int tile)
+{
+    canvas_->finishInteraction();
+    const Tileset& ts = doc_->sprite().tileset();
+    if (tile < 0 || tile >= int(ts.tiles.size()))
+        return;
+    const std::optional<int> count = askTileFrames(tileFrameCount(ts, tile), tr("Animar peça"));
+    if (count && setTileFrameCount(*doc_, tile, *count))
+        statusBar()->showMessage(tr("Peça animada com %1 quadros.").arg(tileFrameCount(doc_->sprite().tileset(), tile)),
+                                 kStatusMs);
+}
+
+void MainWindow::onAnimateTerrain(int terrain)
+{
+    canvas_->finishInteraction();
+    const Tileset& ts = doc_->sprite().tileset();
+    if (terrain < 0 || terrain >= int(ts.terrains.size()))
+        return;
+    // Contagem atual: a maior entre as peças do terreno.
+    int current = 1;
+    for (int mask = 1; mask < 16; ++mask)
+        current = std::max(current, tileFrameCount(ts, ts.terrains[size_t(terrain)].tiles[size_t(mask)]));
+    const std::optional<int> count = askTileFrames(current, tr("Animar terreno"));
+    if (!count || !setTerrainFrameCount(*doc_, terrain, *count))
+        return;
+    const Tileset& after = doc_->sprite().tileset();
+    statusBar()->showMessage(tr("Terreno \"%1\" animado com %2 quadros.")
+                                 .arg(after.terrains[size_t(terrain)].name)
+                                 .arg(std::clamp(*count, 1, kMaxTileFrames)),
+                             kStatusMs);
 }
 
 void MainWindow::syncTilemapActions()

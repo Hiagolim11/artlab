@@ -44,6 +44,18 @@ TilemapGrid emptyGrid(int columns, int rows)
     return g;
 }
 
+// Sprite 16×16 com uma camada de tilemap cuja célula única é a peça 0, de 2 quadros (vermelho, azul).
+void makeAnimatedSprite(Sprite& s)
+{
+    s.tileset().tileSize = QSize(16, 16);
+    s.tileset().tiles = {solidTile(QSize(16, 16), kRed)};
+    s.tileset().extraFrames = {{solidTile(QSize(16, 16), kBlue)}};
+    std::vector<LayerData> layers = s.layersSnapshot();
+    layers[0].info.tilemap = emptyGrid(1, 1);
+    layers[0].info.tilemap->cells = {0};
+    s.restoreLayers(layers);
+}
+
 } // namespace
 
 class TstTilemap : public QObject
@@ -283,6 +295,99 @@ private slots:
         s->refreshTilemap(0);
         QCOMPARE(s->cel(0, 1).pixel(4, 4), kRed);
         QVERIFY(s->sameCel(0, 0, 1));
+    }
+    void tileFrameHelpers()
+    {
+        Tileset t;
+        t.tileSize = QSize(16, 16);
+        t.tiles = {solidTile(t.tileSize, kRed), solidTile(t.tileSize, kBlue)};
+        QCOMPARE(tileFrameCount(t, 0), 1);
+        QCOMPARE(tilesetCycle(t), qint64(1));
+        t.extraFrames = {{solidTile(t.tileSize, kGreen), solidTile(t.tileSize, kBlue)}, {solidTile(t.tileSize, kRed)}};
+        QCOMPARE(tileFrameCount(t, 0), 3);
+        QCOMPARE(tileFrameCount(t, 1), 2);
+        QCOMPARE(tileFrameCount(t, 5), 1);
+        QCOMPARE(tileFrameImage(t, 0, 0).pixel(0, 0), kRed);
+        QCOMPARE(tileFrameImage(t, 0, 4).pixel(0, 0), kGreen); // 4 mod 3 = 1
+        QCOMPARE(tileFrameImage(t, 0, 2).pixel(0, 0), kBlue);
+        QVERIFY(tileFrameImage(t, 7, 0).isNull());
+        QVERIFY(tileFrameImage(t, -1, 0).isNull());
+        QVERIFY(tileFrameImageRef(t, 7, 0) == nullptr);
+        tileFrameImageRef(t, 1, 3)->fill(kGreen); // 3 mod 2 = 1
+        QCOMPARE(t.extraFrames[1][0].pixel(0, 0), kGreen);
+        QCOMPARE(tilesetCycle(t), qint64(6));
+    }
+
+    void renderUsesTimelineFrame()
+    {
+        Tileset t;
+        t.tileSize = QSize(16, 16);
+        t.tiles = {solidTile(t.tileSize, kRed)};
+        t.extraFrames = {{solidTile(t.tileSize, kBlue)}};
+        TilemapGrid g = emptyGrid(1, 1);
+        g.cells = {0};
+        QCOMPARE(renderTilemap(g, t, QSize(16, 16)).pixel(3, 3), kRed);
+        QCOMPARE(renderTilemap(g, t, QSize(16, 16), 0).pixel(3, 3), kRed);
+        QCOMPARE(renderTilemap(g, t, QSize(16, 16), 1).pixel(3, 3), kBlue);
+        QCOMPARE(renderTilemap(g, t, QSize(16, 16), 2).pixel(3, 3), kRed);
+    }
+
+    void animatedLayerHasCelPerPhase()
+    {
+        auto s = Sprite::create(16, 16);
+        s->addFrame();
+        s->addFrame();
+        makeAnimatedSprite(*s);
+        QVERIFY(s->sameCel(0, 0, 2));
+        QVERIFY(!s->sameCel(0, 0, 1));
+        QCOMPARE(s->cel(0, 0).pixel(4, 4), kRed);
+        QCOMPARE(s->cel(0, 1).pixel(4, 4), kBlue);
+        QCOMPARE(s->cel(0, 2).pixel(4, 4), kRed);
+        s->tileset().extraFrames[0][0].fill(kGreen);
+        s->refreshTilemap(0);
+        QCOMPARE(s->cel(0, 1).pixel(4, 4), kGreen);
+        QCOMPARE(s->cel(0, 2).pixel(4, 4), kRed);
+        QVERIFY(s->sameCel(0, 0, 2));
+    }
+
+    void normalizeFitsAndTrimsFrames()
+    {
+        auto s = Sprite::create(16, 16);
+        SpriteStructure st = s->structureSnapshot();
+        st.tileset.tileSize = QSize(16, 16);
+        st.tileset.tiles = {solidTile(QSize(16, 16), kRed), solidTile(QSize(16, 16), kBlue)};
+        std::vector<QImage> many;
+        many.push_back(QImage(8, 8, QImage::Format_RGB32));
+        many.back().fill(kGreen);
+        for (int i = 1; i < 17; ++i)
+            many.push_back(solidTile(QSize(16, 16), kBlue));
+        st.tileset.extraFrames = {many}; // uma lista só para duas peças
+        s->restoreStructure(st);
+        const Tileset& t = s->tileset();
+        QCOMPARE(int(t.extraFrames.size()), 2);
+        QCOMPARE(int(t.extraFrames[0].size()), kMaxTileFrames - 1);
+        QVERIFY(t.extraFrames[1].empty());
+        QCOMPARE(t.extraFrames[0][0].size(), QSize(16, 16));
+        QCOMPARE(t.extraFrames[0][0].format(), QImage::Format_ARGB32);
+        QCOMPARE(t.extraFrames[0][0].pixel(2, 2), kGreen);
+        QCOMPARE(qAlpha(t.extraFrames[0][0].pixel(12, 12)), 0);
+        QCOMPARE(tileFrameCount(t, 0), kMaxTileFrames);
+        st.tileset.extraFrames = {{}, {}, {}}; // nenhuma peça anima
+        s->restoreStructure(st);
+        QVERIFY(s->tileset().extraFrames.empty());
+    }
+
+    void addFrameFollowsPhase()
+    {
+        auto s = Sprite::create(16, 16);
+        makeAnimatedSprite(*s);
+        s->addFrame();
+        s->addFrame();
+        QCOMPARE(s->frameCount(), 3);
+        QVERIFY(s->sameCel(0, 0, 2));
+        QVERIFY(!s->sameCel(0, 0, 1));
+        QCOMPARE(s->cel(0, 1).pixel(4, 4), kBlue);
+        QCOMPARE(s->cel(0, 2).pixel(4, 4), kRed);
     }
 };
 

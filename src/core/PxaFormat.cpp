@@ -197,6 +197,7 @@ void readVariants(const QJsonArray& list, Sprite& sprite)
 }
 
 const QString kTilesetFile = QStringLiteral("tileset.png");
+const QString kTilesetFramesFile = QStringLiteral("tileset-frames.png");
 
 QJsonObject tilesetToJson(const Tileset& ts)
 {
@@ -213,23 +214,59 @@ QJsonObject tilesetToJson(const Tileset& ts)
                     {"terrains", terrains}};
     if (!ts.tiles.empty())
         out.insert("file", kTilesetFile);
+    if (!ts.extraFrames.empty()) {
+        // Só com alguma peça animada: quadros de cada peça e a folha com os quadros 1…N−1 de todas, em ordem.
+        QJsonArray frames;
+        for (int i = 0; i < int(ts.tiles.size()); ++i)
+            frames.append(tileFrameCount(ts, i));
+        out.insert("frames", frames);
+        out.insert("framesFile", kTilesetFramesFile);
+    }
     return out;
 }
 
-// As peças numa folha de kTilesetSheetColumns colunas (sempre), na ordem; o resto da última linha fica transparente.
-QImage tilesetSheet(const Tileset& ts)
+// As imagens numa folha de kTilesetSheetColumns colunas (sempre), na ordem; o resto da última linha fica transparente.
+QImage tileSheet(const std::vector<const QImage*>& images, QSize tile)
 {
-    const int count = int(ts.tiles.size());
+    const int count = int(images.size());
     const int rows = (count + kTilesetSheetColumns - 1) / kTilesetSheetColumns;
-    QImage sheet(kTilesetSheetColumns * ts.tileSize.width(), rows * ts.tileSize.height(), QImage::Format_ARGB32);
+    QImage sheet(kTilesetSheetColumns * tile.width(), rows * tile.height(), QImage::Format_ARGB32);
     sheet.fill(Qt::transparent);
     for (int i = 0; i < count; ++i) {
-        const QPoint at((i % kTilesetSheetColumns) * ts.tileSize.width(), (i / kTilesetSheetColumns) * ts.tileSize.height());
-        for (int y = 0; y < ts.tileSize.height(); ++y)
-            std::memcpy(sheet.scanLine(at.y() + y) + at.x() * 4, ts.tiles[size_t(i)].constScanLine(y),
-                        size_t(ts.tileSize.width()) * 4);
+        const QPoint at((i % kTilesetSheetColumns) * tile.width(), (i / kTilesetSheetColumns) * tile.height());
+        for (int y = 0; y < tile.height(); ++y)
+            std::memcpy(sheet.scanLine(at.y() + y) + at.x() * 4, images[size_t(i)]->constScanLine(y),
+                        size_t(tile.width()) * 4);
     }
     return sheet;
+}
+
+QImage tilesetSheet(const Tileset& ts)
+{
+    std::vector<const QImage*> images;
+    for (const QImage& tile : ts.tiles)
+        images.push_back(&tile);
+    return tileSheet(images, ts.tileSize);
+}
+
+// Os quadros extras de todas as peças (peça 0 quadros 1…, peça 1…); vazio sem peça animada.
+std::vector<const QImage*> extraFrameList(const Tileset& ts)
+{
+    std::vector<const QImage*> images;
+    for (const auto& frames : ts.extraFrames)
+        for (const QImage& frame : frames)
+            images.push_back(&frame);
+    return images;
+}
+
+// Recorta `count` peças de uma folha de kTilesetSheetColumns colunas.
+std::vector<QImage> sliceSheet(const QImage& sheet, QSize tile, int count)
+{
+    std::vector<QImage> out;
+    for (int i = 0; i < count; ++i)
+        out.push_back(sheet.copy(QRect(QPoint((i % kTilesetSheetColumns) * tile.width(),
+                                              (i / kTilesetSheetColumns) * tile.height()), tile)));
+    return out;
 }
 
 // Terrenos: não-objeto é ignorado; encaixe fora das peças, repetido (em qualquer terreno) ou na máscara 0 vira −1;
@@ -407,6 +444,21 @@ bool extract(mz_zip_archive* zip, const QString& name, QByteArray* out)
     return true;
 }
 
+// A folha PNG com `count` peças, ou imagem nula se faltar, não for PNG ou o tamanho não bater.
+QImage readSheet(mz_zip_archive* zip, const QString& name, QSize tile, int count)
+{
+    QByteArray png;
+    if (!extract(zip, name, &png))
+        return {};
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer, "PNG");
+    const int rows = (count + kTilesetSheetColumns - 1) / kTilesetSheetColumns;
+    if (reader.size() != QSize(kTilesetSheetColumns * tile.width(), rows * tile.height()))
+        return {};
+    return reader.read().convertToFormat(QImage::Format_ARGB32);
+}
+
 } // namespace
 
 bool savePxa(const Sprite& sprite, const QString& path, QString* error)
@@ -449,6 +501,13 @@ bool savePxa(const Sprite& sprite, const QString& path, QString* error)
         ok = !png.isEmpty()
              && mz_zip_writer_add_mem(&zip, kTilesetFile.toUtf8().constData(), png.constData(), size_t(png.size()),
                                       MZ_NO_COMPRESSION);
+        const std::vector<const QImage*> frames = extraFrameList(sprite.tileset());
+        if (ok && !frames.empty()) {
+            const QByteArray sheet = encodePng(tileSheet(frames, sprite.tileset().tileSize));
+            ok = !sheet.isEmpty()
+                 && mz_zip_writer_add_mem(&zip, kTilesetFramesFile.toUtf8().constData(), sheet.constData(),
+                                          size_t(sheet.size()), MZ_NO_COMPRESSION);
+        }
     }
     void* buffer = nullptr;
     size_t size = 0;
@@ -640,22 +699,38 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
                     setError(error, tr("O projeto é grande demais para abrir."));
                     return nullptr;
                 }
-                QByteArray png;
-                if (!extract(&zip, kTilesetFile, &png))
-                    return fail();
-                QBuffer buffer(&png);
-                buffer.open(QIODevice::ReadOnly);
-                QImageReader reader(&buffer, "PNG");
-                const int rows = (count + kTilesetSheetColumns - 1) / kTilesetSheetColumns;
-                if (reader.size() != QSize(kTilesetSheetColumns * tileSize.width(), rows * tileSize.height()))
-                    return fail();
-                const QImage sheet = reader.read().convertToFormat(QImage::Format_ARGB32);
+                const QImage sheet = readSheet(&zip, kTilesetFile, tileSize, count);
                 if (sheet.isNull())
                     return fail();
-                for (int i = 0; i < count; ++i)
-                    ts.tiles.push_back(sheet.copy(QRect(QPoint((i % kTilesetSheetColumns) * tileSize.width(),
-                                                               (i / kTilesetSheetColumns) * tileSize.height()),
-                                                        tileSize)));
+                ts.tiles = sliceSheet(sheet, tileSize, count);
+
+                // Quadros das peças animadas: contagem limitada a 1–kMaxTileFrames (1 nas que faltam). Folha
+                // ausente ou de tamanho errado deixa as peças paradas; os quadros contam no limite de pixels.
+                const QJsonArray counts = o.value("frames").toArray();
+                std::vector<int> frames(size_t(count), 1);
+                int extras = 0;
+                for (int i = 0; i < count && i < counts.size(); ++i) {
+                    frames[size_t(i)] = std::clamp(counts.at(i).toInt(1), 1, kMaxTileFrames);
+                    extras += frames[size_t(i)] - 1;
+                }
+                if (extras > 0) {
+                    pixelsUsed += qint64(extras) * tileSize.width() * tileSize.height();
+                    if (pixelsUsed > pixelBudget) {
+                        if (tooLarge)
+                            *tooLarge = true;
+                        setError(error, tr("O projeto é grande demais para abrir."));
+                        return nullptr;
+                    }
+                    const QImage extraSheet = readSheet(&zip, kTilesetFramesFile, tileSize, extras);
+                    if (!extraSheet.isNull()) {
+                        std::vector<QImage> all = sliceSheet(extraSheet, tileSize, extras);
+                        ts.extraFrames.resize(size_t(count));
+                        size_t next = 0;
+                        for (int i = 0; i < count; ++i)
+                            for (int k = 1; k < frames[size_t(i)]; ++k)
+                                ts.extraFrames[size_t(i)].push_back(std::move(all[next++]));
+                    }
+                }
             }
             readTerrains(o.value("terrains").toArray(), ts);
         }

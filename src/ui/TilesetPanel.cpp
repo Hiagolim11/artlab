@@ -18,7 +18,8 @@ namespace {
 
 constexpr int kIconSide = 32;
 
-QIcon tileIcon(const QImage& tile)
+// Miniatura da peça; com mais de um quadro, a contagem no canto de baixo à direita.
+QIcon tileIcon(const QImage& tile, int frames)
 {
     QPixmap pm(kIconSide, kIconSide);
     pm.fill(QColor(70, 70, 70));
@@ -33,6 +34,16 @@ QIcon tileIcon(const QImage& tile)
         const QSize fitted = tile.size().scaled(kIconSide, kIconSide, Qt::KeepAspectRatio);
         const QRect target(QPoint((kIconSide - fitted.width()) / 2, (kIconSide - fitted.height()) / 2), fitted);
         p.drawImage(target, tile); // sem suavização: pixel art
+    }
+    if (frames > 1) {
+        QFont font = p.font();
+        font.setPixelSize(9);
+        font.setBold(true);
+        p.setFont(font);
+        const QRect badge(kIconSide - 13, kIconSide - 11, 13, 11);
+        p.fillRect(badge, QColor(20, 16, 14, 220));
+        p.setPen(QColor(240, 220, 170));
+        p.drawText(badge, Qt::AlignCenter, QString::number(frames));
     }
     return QIcon(pm);
 }
@@ -81,6 +92,17 @@ TilesetPanel::TilesetPanel(QWidget* parent)
     });
     connect(fromSelection_, &QPushButton::clicked, this, &TilesetPanel::tileFromSelectionRequested);
     connect(import_, &QPushButton::clicked, this, &TilesetPanel::importRequested);
+    animate_ = makeButton("tileAnimate", tr("Animar…"),
+                          tr("Quadros da peça: no quadro f da linha do tempo ela mostra o quadro f mod N"));
+    stop_ = makeButton("tileStop", tr("Parar"), tr("A peça volta a ter um quadro só (fica o primeiro)"));
+    connect(animate_, &QPushButton::clicked, this, [this] {
+        if (currentTile_ >= 0)
+            emit animateTileRequested(currentTile_);
+    });
+    connect(stop_, &QPushButton::clicked, this, [this] {
+        if (doc_)
+            setTileFrameCount(*doc_, currentTile_, 1);
+    });
 
     terrains_ = new QListWidget(this);
     terrains_->setObjectName(QStringLiteral("terrainList"));
@@ -88,12 +110,23 @@ TilesetPanel::TilesetPanel(QWidget* parent)
     connect(terrains_, &QListWidget::currentRowChanged, this, &TilesetPanel::chooseTerrain);
     addTerrain_ = makeButton("terrainAdd", tr("Novo terreno…"), tr("Terreno com autotile: 15 peças e o molde 4×4"));
     connect(addTerrain_, &QPushButton::clicked, this, &TilesetPanel::terrainRequested);
+    animateTerrain_ = makeButton("terrainAnimate", tr("Animar terreno…"),
+                                 tr("Os mesmos quadros em todas as peças do terreno escolhido"));
+    connect(animateTerrain_, &QPushButton::clicked, this, [this] {
+        if (currentTerrain_ >= 0)
+            emit animateTerrainRequested(currentTerrain_);
+    });
 
     auto* buttons = new QGridLayout;
     buttons->addWidget(add_, 0, 0);
     buttons->addWidget(fromSelection_, 0, 1);
     buttons->addWidget(delete_, 1, 0);
     buttons->addWidget(import_, 1, 1);
+    buttons->addWidget(animate_, 2, 0);
+    buttons->addWidget(stop_, 2, 1);
+    auto* terrainButtons = new QGridLayout;
+    terrainButtons->addWidget(addTerrain_, 0, 0);
+    terrainButtons->addWidget(animateTerrain_, 0, 1);
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
@@ -101,7 +134,7 @@ TilesetPanel::TilesetPanel(QWidget* parent)
     layout->addLayout(buttons);
     layout->addWidget(new QLabel(tr("Terrenos"), this));
     layout->addWidget(terrains_);
-    layout->addWidget(addTerrain_);
+    layout->addLayout(terrainButtons);
     refresh();
 }
 
@@ -131,6 +164,12 @@ void TilesetPanel::setCurrentLayer(int layer)
     updateButtons();
 }
 
+void TilesetPanel::setCurrentFrame(int frame)
+{
+    frame_ = std::max(0, frame);
+    refreshIcons();
+}
+
 void TilesetPanel::refresh()
 {
     const QSignalBlocker blockTiles(tiles_);
@@ -140,10 +179,12 @@ void TilesetPanel::refresh()
     iconKeys_.clear();
     if (doc_) {
         const Tileset& ts = doc_->sprite().tileset();
-        for (size_t i = 0; i < ts.tiles.size(); ++i) {
-            auto* item = new QListWidgetItem(tileIcon(ts.tiles[i]), QString(), tiles_);
-            item->setToolTip(tr("Peça %1").arg(i));
-            iconKeys_.push_back(ts.tiles[i].cacheKey());
+        for (int i = 0; i < int(ts.tiles.size()); ++i) {
+            const int frames = tileFrameCount(ts, i);
+            const QImage& shown = tileFrameImage(ts, i, frame_);
+            auto* item = new QListWidgetItem(tileIcon(shown, frames), QString(), tiles_);
+            item->setToolTip(frames > 1 ? tr("Peça %1 — %2 quadros").arg(i).arg(frames) : tr("Peça %1").arg(i));
+            iconKeys_.push_back(shown.cacheKey());
         }
         for (const TerrainInfo& t : ts.terrains)
             new QListWidgetItem(colorIcon(t.color), t.name, terrains_);
@@ -178,11 +219,12 @@ void TilesetPanel::refreshIcons()
         refresh();
         return;
     }
-    for (size_t i = 0; i < ts.tiles.size(); ++i) {
-        if (ts.tiles[i].cacheKey() == iconKeys_[i])
+    for (int i = 0; i < int(ts.tiles.size()); ++i) {
+        const QImage& shown = tileFrameImage(ts, i, frame_);
+        if (shown.cacheKey() == iconKeys_[size_t(i)])
             continue;
-        tiles_->item(int(i))->setIcon(tileIcon(ts.tiles[i]));
-        iconKeys_[i] = ts.tiles[i].cacheKey();
+        tiles_->item(i)->setIcon(tileIcon(shown, tileFrameCount(ts, i)));
+        iconKeys_[size_t(i)] = shown.cacheKey();
     }
 }
 
@@ -194,6 +236,9 @@ void TilesetPanel::updateButtons()
     delete_->setEnabled(sized && currentTile_ >= 0);
     import_->setEnabled(doc_ != nullptr);
     addTerrain_->setEnabled(sized);
+    animate_->setEnabled(sized && currentTile_ >= 0);
+    stop_->setEnabled(sized && currentTile_ >= 0 && tileFrameCount(doc_->sprite().tileset(), currentTile_) > 1);
+    animateTerrain_->setEnabled(sized && currentTerrain_ >= 0);
 }
 
 void TilesetPanel::chooseTile(int tile)
@@ -206,5 +251,6 @@ void TilesetPanel::chooseTile(int tile)
 void TilesetPanel::chooseTerrain(int terrain)
 {
     currentTerrain_ = terrain;
+    updateButtons();
     emit terrainChosen(terrain);
 }

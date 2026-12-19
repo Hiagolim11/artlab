@@ -264,6 +264,7 @@ class TstMainWindow : public QObject
         w.askTilemapLayer = [](QSize) { return std::optional<QSize>(); };
         w.askTerrain = [](int) { return std::optional<std::pair<QString, QRgb>>(); };
         w.askTilesetImage = [] { return QString(); };
+        w.askTileFrames = [](int, const QString&) { return std::optional<int>(); };
     }
 
     // Tilemap › Nova camada de tilemap com peças do tamanho dado; devolve a camada criada.
@@ -1582,6 +1583,89 @@ private slots:
             NewSpriteDialog d(&w);
             QCOMPARE(center(d, d.findChild<QPushButton*>(QStringLiteral("backgroundColor"))), qRgb(0, 0, 0));
         }
+    }
+
+    void animateTileFromPanel()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        newTilemapLayer(w, QSize(8, 8));
+        QImage tile(8, 8, QImage::Format_ARGB32);
+        tile.fill(Qt::red);
+        QCOMPARE(addTile(*w.document(), tile), 0);
+        auto* animate = w.tilesetPanel()->findChild<QPushButton*>(QStringLiteral("tileAnimate"));
+        QVERIFY(animate && animate->isEnabled());
+        animate->click(); // cancelou
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Nova peça"));
+        int current = 0;
+        QString title;
+        w.askTileFrames = [&](int c, const QString& t) {
+            current = c;
+            title = t;
+            return std::optional<int>(4);
+        };
+        animate->click();
+        QCOMPARE(current, 1);
+        QCOMPARE(title, QStringLiteral("Animar peça"));
+        Sprite& s = w.document()->sprite();
+        QCOMPARE(tileFrameCount(s.tileset(), 0), 4);
+        QCOMPARE(s.frameCount(), 4);
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Animar peça"));
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Peça animada com 4 quadros."));
+        animate->click();
+        QCOMPARE(current, 4); // reabre com a contagem atual
+
+        // O painel mostra o quadro da peça do quadro atual da linha do tempo.
+        s.tileset().extraFrames[0][0].fill(Qt::blue);
+        w.timelinePanel()->setCurrentFrame(1);
+        auto* list = w.tilesetPanel()->findChild<QListWidget*>(QStringLiteral("tileList"));
+        const QImage icon = list->item(0)->icon().pixmap(list->iconSize()).toImage();
+        QCOMPARE(icon.pixel(icon.width() / 2, icon.height() / 2), qRgb(0, 0, 255));
+    }
+
+    void animateTerrainFromPanel()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        newTilemapLayer(w, QSize(8, 8));
+        w.askTerrain = [](int) {
+            return std::optional<std::pair<QString, QRgb>>({QStringLiteral("Grama"), qRgb(0, 200, 0)});
+        };
+        w.findChild<QAction*>(QStringLiteral("tilemap-new-terrain"))->trigger();
+        QString title;
+        w.askTileFrames = [&](int, const QString& t) {
+            title = t;
+            return std::optional<int>(3);
+        };
+        auto* animate = w.tilesetPanel()->findChild<QPushButton*>(QStringLiteral("terrainAnimate"));
+        QVERIFY(animate && animate->isEnabled());
+        animate->click();
+        QCOMPARE(title, QStringLiteral("Animar terreno"));
+        const Sprite& s = w.document()->sprite();
+        for (int mask = 1; mask < 16; ++mask)
+            QCOMPARE(tileFrameCount(s.tileset(), s.tileset().terrains[0].tiles[size_t(mask)]), 3);
+        QCOMPARE(s.frameCount(), 3);
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Animar terreno"));
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Terreno \"Grama\" animado com 3 quadros."));
+    }
+
+    void undoAnimateOnLastFrame()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        newTilemapLayer(w, QSize(8, 8));
+        QCOMPARE(addTile(*w.document(), QImage()), 0);
+        w.askTileFrames = [](int, const QString&) { return std::optional<int>(4); };
+        w.tilesetPanel()->findChild<QPushButton*>(QStringLiteral("tileAnimate"))->click();
+        QCOMPARE(w.document()->sprite().frameCount(), 4);
+        w.timelinePanel()->setCurrentFrame(3);
+        QCOMPARE(w.canvas()->currentFrame(), 3);
+        w.document()->undoStack().undo();
+        QCOMPARE(w.document()->sprite().frameCount(), 1);
+        QCOMPARE(w.canvas()->currentFrame(), 0);
+        QCOMPARE(w.timelinePanel()->currentFrame(), 0);
+        w.document()->undoStack().redo();
+        QCOMPARE(w.document()->sprite().frameCount(), 4);
     }
 
     void exportErrorShowsMessage()

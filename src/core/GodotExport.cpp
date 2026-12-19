@@ -25,6 +25,15 @@ int atlasColumns(const Tileset& ts)
     return std::max(8, 4 * int(ts.terrains.size()));
 }
 
+// Planos do atlas: o plano k (colunas k·W…) guarda o quadro k das peças animadas, no mesmo lugar do plano 0.
+int framePlanes(const Tileset& ts)
+{
+    int planes = 1;
+    for (int i = 0; i < int(ts.tiles.size()); ++i)
+        planes = std::max(planes, tileFrameCount(ts, i));
+    return planes;
+}
+
 // Texto entre aspas no formato de recurso do Godot.
 QString quoted(const QString& text)
 {
@@ -72,7 +81,8 @@ QString byteList(const QByteArray& data)
     return parts.join(QStringLiteral(", "));
 }
 
-QString tilesetText(const Tileset& ts, const QList<QPoint>& coords, const QString& textureFile)
+QString tilesetText(const Tileset& ts, const QList<QPoint>& coords, const QString& textureFile,
+                    const std::vector<int>& durationsMs)
 {
     static const char* const kCorners[4] = {"top_left_corner", "top_right_corner", "bottom_left_corner",
                                             "bottom_right_corner"};
@@ -84,7 +94,17 @@ QString tilesetText(const Tileset& ts, const QList<QPoint>& coords, const QStrin
     t += QStringLiteral("texture = ExtResource(\"1_tex\")\n");
     t += QStringLiteral("texture_region_size = %1\n").arg(size);
     for (int i = 0; i < int(ts.tiles.size()); ++i) {
-        const QString key = QStringLiteral("%1:%2/0").arg(coords[i].x()).arg(coords[i].y());
+        const QString tile = QStringLiteral("%1:%2").arg(coords[i].x()).arg(coords[i].y());
+        const int frames = tileFrameCount(ts, i);
+        if (frames > 1) {
+            // Antes da peça: o Godot confere o espaço dos quadros com a separação já posta.
+            t += tile + QStringLiteral("/animation_separation = Vector2i(%1, 0)\n").arg(atlasColumns(ts) - 1);
+            for (int k = 0; k < frames; ++k)
+                t += tile + QStringLiteral("/animation_frame_%1/duration = %2\n")
+                                .arg(k)
+                                .arg(number(durationsMs[size_t(k) % durationsMs.size()] / 1000.0));
+        }
+        const QString key = tile + QStringLiteral("/0");
         t += key + QStringLiteral(" = 0\n");
         const TerrainCell cell = terrainCellOf(ts, i);
         if (cell.terrain < 0)
@@ -181,12 +201,17 @@ QImage godotAtlasImage(const Tileset& ts)
         rows = std::max(rows, p.y() + 1);
     const int tw = ts.tileSize.width();
     const int th = ts.tileSize.height();
-    QImage atlas(atlasColumns(ts) * tw, rows * th, QImage::Format_ARGB32);
+    const int columns = atlasColumns(ts);
+    QImage atlas(columns * framePlanes(ts) * tw, rows * th, QImage::Format_ARGB32);
     atlas.fill(Qt::transparent);
-    for (int i = 0; i < coords.size(); ++i)
-        for (int y = 0; y < th; ++y)
-            std::memcpy(atlas.scanLine(coords[i].y() * th + y) + coords[i].x() * tw * 4,
-                        ts.tiles[size_t(i)].constScanLine(y), size_t(tw) * 4);
+    for (int i = 0; i < coords.size(); ++i) {
+        for (int k = 0; k < tileFrameCount(ts, i); ++k) {
+            const QImage& frame = tileFrameImage(ts, i, k);
+            const int x = (coords[i].x() + k * columns) * tw;
+            for (int y = 0; y < th; ++y)
+                std::memcpy(atlas.scanLine(coords[i].y() * th + y) + x * 4, frame.constScanLine(y), size_t(tw) * 4);
+        }
+    }
     return atlas;
 }
 
@@ -247,8 +272,13 @@ bool exportGodotTilemap(const Sprite& sprite, const QString& basePath, QString* 
         return false;
     }
     const QString root = nodeName(QFileInfo(paths[2]).completeBaseName(), QStringLiteral("Mapa"));
+    // Quadro k de uma peça animada dura o quadro k mod F da linha do tempo.
+    std::vector<int> durations;
+    for (int f = 0; f < sprite.frameCount(); ++f)
+        durations.push_back(std::max(1, sprite.frame(f).durationMs));
     return writeFileSafely(paths[0], png, error)
-           && writeFileSafely(paths[1], tilesetText(ts, coords, QFileInfo(paths[0]).fileName()).toUtf8(), error)
+           && writeFileSafely(paths[1], tilesetText(ts, coords, QFileInfo(paths[0]).fileName(), durations).toUtf8(),
+                              error)
            && writeFileSafely(paths[2], sceneText(sprite, coords, QFileInfo(paths[1]).fileName(), root).toUtf8(),
                               error);
 }

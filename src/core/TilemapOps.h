@@ -36,6 +36,13 @@ int importTiles(Document& doc, const QImage& sheet, QSize tileSizeIfEmpty = {});
 // para a direita); `stamped` diz se carimbou. Passo "Novo terreno". Devolve o índice do terreno.
 int addTerrain(Document& doc, int layer, const QString& name, QRgb color, bool* stamped = nullptr);
 
+// Quantos quadros a peça tem (limitado a 1–kMaxTileFrames): os novos copiam o último, diminuir apaga do fim. Se a
+// linha do tempo tem menos quadros que isso, acrescenta quadros ligados ao último (como addLinkedFrame) no mesmo
+// passo. Passo "Animar peça" (count > 1) ou "Parar animação" (count 1); false sem mudança ou com peça inválida.
+bool setTileFrameCount(Document& doc, int tile, int count);
+// O mesmo em todas as peças do terreno, num passo "Animar terreno" ("Parar animação" com count 1).
+bool setTerrainFrameCount(Document& doc, int terrain, int count);
+
 // Um traço do pincel de peça ou de terreno: muda a grade e redesenha na hora; finish() empilha um único passo com
 // o texto dado (nada se a grade não mudou). Destruir sem finish() desfaz o que o traço mudou.
 class TilemapStroke

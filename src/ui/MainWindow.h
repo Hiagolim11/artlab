@@ -137,6 +137,8 @@ public:
     // Novo terreno: nome e cor; number é o N de "Terreno N".
     std::function<std::optional<std::pair<QString, QRgb>>(int number)> askTerrain;
     std::function<QString()> askTilesetImage; // "" = cancelou
+    // Animar peça ou terreno: quantos quadros (2–16); current é a contagem atual (1 = parada), title o do diálogo.
+    std::function<std::optional<int>(int current, const QString& title)> askTileFrames;
 
 protected:
     void closeEvent(QCloseEvent* ev) override;
@@ -191,6 +193,8 @@ private:
     void onNewTerrain();
     void onImportTileset();
     void onTileFromSelection();
+    void onAnimateTile(int tile);
+    void onAnimateTerrain(int terrain);
     void syncTilemapActions(); // "Novo terreno…" só com tamanho de peça
     void showTilesetPanel();
     void syncPaletteVariants();          // submenu Ver › Variação de paleta e "Paleta ligada" ← documento
