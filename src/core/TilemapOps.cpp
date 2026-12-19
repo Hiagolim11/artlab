@@ -3,7 +3,9 @@
 #include <QCoreApplication>
 #include <QPainter>
 
+#include <algorithm>
 #include <cstring>
+#include <set>
 
 #include "Document.h"
 #include "FrameOps.h"
@@ -99,6 +101,8 @@ bool deleteTile(Document& doc, int tile)
     SpriteStructure before = beginStructureEdit(doc);
     SpriteStructure after = before;
     after.tileset.tiles.erase(after.tileset.tiles.begin() + tile);
+    if (size_t(tile) < after.tileset.extraFrames.size())
+        after.tileset.extraFrames.erase(after.tileset.extraFrames.begin() + tile);
     auto remap = [tile](int& index) {
         if (index == tile)
             index = -1;
@@ -192,6 +196,67 @@ int addTerrain(Document& doc, int layer, const QString& name, QRgb color, bool* 
     return index;
 }
 
+namespace {
+
+bool setFrameCounts(Document& doc, const std::vector<int>& tiles, int count, const QString& text)
+{
+    count = std::clamp(count, 1, kMaxTileFrames);
+    const Tileset& ts = doc.sprite().tileset();
+    std::vector<int> changing;
+    for (int t : tiles)
+        if (t >= 0 && t < int(ts.tiles.size()) && tileFrameCount(ts, t) != count)
+            changing.push_back(t);
+    if (changing.empty())
+        return false;
+    SpriteStructure before = beginStructureEdit(doc);
+    SpriteStructure after = before;
+    Tileset& next = after.tileset;
+    next.extraFrames.resize(next.tiles.size());
+    for (int t : changing) {
+        auto& frames = next.extraFrames[size_t(t)];
+        if (frames.size() > size_t(count - 1))
+            frames.resize(size_t(count - 1)); // diminuir apaga do fim
+        while (int(frames.size()) < count - 1)
+            frames.push_back(frames.empty() ? next.tiles[size_t(t)] : frames.back()); // os novos copiam o último
+    }
+    // Linha do tempo curta demais para a animação: quadros ligados ao último, como Duplicar quadro ligado.
+    const int missing = std::min(count, Sprite::kMaxFrames) - int(after.frames.size());
+    if (missing > 0) {
+        const size_t last = after.frames.size() - 1;
+        for (LayerData& layer : after.layers) {
+            layer.links.resize(layer.cels.size(), 0);
+            int& id = layer.links[last];
+            if (id == 0)
+                id = *std::max_element(layer.links.begin(), layer.links.end()) + 1;
+            const int linkId = id;
+            const QImage image = layer.cels[last];
+            layer.cels.insert(layer.cels.end(), size_t(missing), image);
+            layer.links.insert(layer.links.end(), size_t(missing), linkId);
+        }
+        after.frames.insert(after.frames.end(), size_t(missing), after.frames[last]);
+    }
+    pushStructureEdit(doc, std::move(before), std::move(after), text);
+    return true;
+}
+
+} // namespace
+
+bool setTileFrameCount(Document& doc, int tile, int count)
+{
+    return setFrameCounts(doc, {tile}, count, count > 1 ? tr("Animar peça") : tr("Parar animação"));
+}
+
+bool setTerrainFrameCount(Document& doc, int terrain, int count)
+{
+    const Tileset& ts = doc.sprite().tileset();
+    if (terrain < 0 || terrain >= int(ts.terrains.size()))
+        return false;
+    std::vector<int> tiles;
+    for (int mask = 1; mask < 16; ++mask)
+        tiles.push_back(ts.terrains[size_t(terrain)].tiles[size_t(mask)]);
+    return setFrameCounts(doc, tiles, count, count > 1 ? tr("Animar terreno") : tr("Parar animação"));
+}
+
 TilemapStroke::TilemapStroke(Document& doc, int layer)
     : doc_(doc)
     , layer_(layer)
@@ -240,28 +305,39 @@ void TilemapStroke::setCells(const TilemapGrid& next)
     const Tileset& ts = s.tileset();
     const int tw = ts.tileSize.width();
     const int th = ts.tileSize.height();
-    QImage& cel = s.ensureCel(layer_, 0);
+    // O primeiro quadro de cada imagem distinta da camada (com peças animadas, uma por fase): cada uma recebe o
+    // quadro da peça que o quadro dela mostra.
+    std::vector<int> frames;
+    std::set<const QImage*> seen;
+    for (int f = 0; f < s.frameCount(); ++f)
+        if (seen.insert(&s.cel(layer_, f)).second)
+            frames.push_back(f);
     QRect dirty;
-    for (int r = 0; r < grid.rows; ++r) {
-        for (int c = 0; c < grid.columns; ++c) {
-            const size_t i = size_t(r * grid.columns + c);
-            if (grid.cells[i] == next.cells[i])
-                continue;
-            const QRect cellRect = QRect(c * tw, r * th, tw, th).intersected(cel.rect());
-            const int tile = next.cells[i];
-            for (int y = cellRect.top(); y <= cellRect.bottom(); ++y) {
-                uchar* out = cel.scanLine(y) + cellRect.left() * 4;
-                if (tile < 0)
-                    std::memset(out, 0, size_t(cellRect.width()) * 4);
-                else
-                    std::memcpy(out, ts.tiles[size_t(tile)].constScanLine(y - r * th), size_t(cellRect.width()) * 4);
+    for (int f : frames) {
+        QImage& cel = s.ensureCel(layer_, f);
+        for (int r = 0; r < grid.rows; ++r) {
+            for (int c = 0; c < grid.columns; ++c) {
+                const size_t i = size_t(r * grid.columns + c);
+                if (grid.cells[i] == next.cells[i])
+                    continue;
+                const QRect cellRect = QRect(c * tw, r * th, tw, th).intersected(cel.rect());
+                const int tile = next.cells[i];
+                for (int y = cellRect.top(); y <= cellRect.bottom(); ++y) {
+                    uchar* out = cel.scanLine(y) + cellRect.left() * 4;
+                    if (tile < 0)
+                        std::memset(out, 0, size_t(cellRect.width()) * 4);
+                    else
+                        std::memcpy(out, tileFrameImage(ts, tile, f).constScanLine(y - r * th),
+                                    size_t(cellRect.width()) * 4);
+                }
+                dirty |= cellRect;
             }
-            dirty |= cellRect;
         }
     }
     grid = next;
     changed_ = true;
-    doc_.notifyPixelsChanged(layer_, 0, dirty);
+    for (int f : frames)
+        doc_.notifyPixelsChanged(layer_, f, dirty);
 }
 
 bool TilemapStroke::finish(const QString& text)

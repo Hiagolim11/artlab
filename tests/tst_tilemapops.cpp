@@ -6,6 +6,7 @@
 #include "Document.h"
 #include "FrameOps.h"
 #include "LayerOps.h"
+#include "PaletteOps.h"
 #include "Sprite.h"
 #include "StrokeSession.h"
 #include "TilemapOps.h"
@@ -15,6 +16,8 @@ namespace {
 const QRgb kRed = qRgb(255, 0, 0);
 const QRgb kBlue = qRgb(0, 0, 255);
 const QRgb kGreen = qRgb(0, 200, 0);
+const QRgb kYellow = qRgb(255, 255, 0);
+const QRgb kWhite = qRgb(255, 255, 255);
 
 QImage solid(QSize size, QRgb color)
 {
@@ -37,6 +40,26 @@ std::unique_ptr<Document> mapDoc(QSize size, std::vector<int> cells)
     layers[0].info.tilemap = g;
     sprite->restoreLayers(layers);
     return std::make_unique<Document>(std::move(sprite));
+}
+
+// Como mapDoc, com `frames` quadros e a peça 0 animada em 2 quadros: vermelho e amarelo.
+std::unique_ptr<Document> animDoc(QSize size, std::vector<int> cells, int frames)
+{
+    auto doc = mapDoc(size, std::move(cells));
+    Sprite& s = doc->sprite();
+    for (int f = 1; f < frames; ++f)
+        s.addFrame();
+    s.tileset().extraFrames = {{solid(QSize(16, 16), kYellow)}, {}};
+    s.restoreStructure(s.structureSnapshot());
+    return doc;
+}
+
+void paintAt(Document& doc, int frame, QPoint p, QRgb color)
+{
+    StrokeSession stroke(doc, 0, frame, color, StrokeSession::Mode::Paint);
+    QVERIFY(stroke.isActive());
+    stroke.addPoint(p);
+    stroke.finish();
 }
 
 void paintLine(Document& doc, QPoint a, QPoint b, QRgb color)
@@ -383,6 +406,189 @@ private slots:
         QCOMPARE(s.layer(0).tilemap->cells, (std::vector<int>{0, 1}));
         QVERIFY(resizeCanvas(*doc, QSize(16, 16), CanvasAnchor{2, 1})); // corta a coluna da esquerda
         QCOMPARE(s.layer(0).tilemap->cells, (std::vector<int>{1}));
+    }
+    void paintingAnimatedTileEditsItsFrame()
+    {
+        auto doc = animDoc(QSize(16, 16), {0}, 2);
+        paintAt(*doc, 1, QPoint(2, 2), kGreen);
+        const Sprite& s = doc->sprite();
+        QCOMPARE(s.tileset().extraFrames[0][0].pixel(2, 2), kGreen);
+        QCOMPARE(s.tileset().extraFrames[0][0].pixel(3, 2), kYellow);
+        QCOMPARE(s.tileset().tiles[0].pixel(2, 2), kRed);
+        QCOMPARE(s.cel(0, 0).pixel(2, 2), kRed);
+        QCOMPARE(s.cel(0, 1).pixel(2, 2), kGreen);
+    }
+
+    void animatedCopiesFollowInSameFrame()
+    {
+        auto doc = animDoc(QSize(32, 16), {0, 0}, 2);
+        QSignalSpy spy(doc.get(), &Document::pixelsChanged);
+        paintAt(*doc, 1, QPoint(2, 2), kGreen);
+        const Sprite& s = doc->sprite();
+        QCOMPARE(s.cel(0, 1).pixel(18, 2), kGreen);
+        QCOMPARE(s.cel(0, 0).pixel(18, 2), kRed);
+        bool copyNotified = false;
+        for (const QList<QVariant>& args : spy)
+            copyNotified = copyNotified || (args.at(1).toInt() == 1 && args.at(2).toRect().contains(18, 2));
+        QVERIFY(copyNotified);
+    }
+
+    void undoRestoresTileFrame()
+    {
+        auto doc = animDoc(QSize(32, 16), {0, 0}, 2);
+        paintAt(*doc, 1, QPoint(2, 2), kGreen);
+        doc->undoStack().undo();
+        const Sprite& s = doc->sprite();
+        QCOMPARE(s.tileset().extraFrames[0][0].pixel(2, 2), kYellow);
+        QCOMPARE(s.cel(0, 1).pixel(2, 2), kYellow);
+        QCOMPARE(s.cel(0, 1).pixel(18, 2), kYellow);
+        doc->undoStack().redo();
+        QCOMPARE(s.cel(0, 1).pixel(18, 2), kGreen);
+    }
+
+    void stampAnimatedTileShowsEveryFrame()
+    {
+        auto doc = animDoc(QSize(32, 16), {-1, -1}, 3);
+        TilemapStroke stroke(*doc, 0);
+        stroke.stampTile(QPoint(1, 0), 0);
+        const Sprite& s = doc->sprite();
+        QCOMPARE(s.cel(0, 1).pixel(20, 2), kYellow); // já durante o traço
+        QCOMPARE(s.cel(0, 2).pixel(20, 2), kRed);
+        QVERIFY(stroke.finish(QStringLiteral("Pincel de peça")));
+        QCOMPARE(s.cel(0, 0).pixel(20, 2), kRed);
+        QCOMPARE(s.cel(0, 1).pixel(20, 2), kYellow);
+        QCOMPARE(s.cel(0, 2).pixel(20, 2), kRed);
+        doc->undoStack().undo();
+        QCOMPARE(qAlpha(s.cel(0, 1).pixel(20, 2)), 0);
+    }
+
+    void animateTileAddsLinkedFrames()
+    {
+        auto doc = mapDoc(QSize(32, 16), {0, 1});
+        Sprite& s = doc->sprite();
+        const int normal = s.addLayer(QStringLiteral("Fundo"));
+        s.setCel(normal, 0, solid(QSize(32, 16), kGreen));
+        QVERIFY(setTileFrameCount(*doc, 0, 4));
+        QCOMPARE(s.frameCount(), 4);
+        QCOMPARE(doc->undoStack().undoText(), QStringLiteral("Animar peça"));
+        QCOMPARE(tileFrameCount(s.tileset(), 0), 4);
+        QCOMPARE(tileFrameCount(s.tileset(), 1), 1);
+        for (int f = 1; f < 4; ++f) {
+            QVERIFY(s.sameCel(normal, 0, f));
+            QCOMPARE(s.cel(0, f).pixel(2, 2), kRed); // quadros novos copiam o último
+            QCOMPARE(s.tileset().extraFrames[0][size_t(f - 1)].pixel(2, 2), kRed);
+        }
+        QVERIFY(!s.sameCel(0, 0, 1));
+        doc->undoStack().undo();
+        QCOMPARE(s.frameCount(), 1);
+        QCOMPARE(tileFrameCount(s.tileset(), 0), 1);
+        QCOMPARE(s.cel(normal, 0).pixel(0, 0), kGreen);
+    }
+
+    void shrinkDropsEndFrames()
+    {
+        auto doc = animDoc(QSize(16, 16), {0}, 4);
+        Sprite& s = doc->sprite();
+        s.tileset().extraFrames[0] = {solid(QSize(16, 16), kYellow), solid(QSize(16, 16), kGreen),
+                                      solid(QSize(16, 16), kWhite)};
+        s.restoreStructure(s.structureSnapshot());
+        QVERIFY(setTileFrameCount(*doc, 0, 2));
+        QCOMPARE(tileFrameCount(s.tileset(), 0), 2);
+        QCOMPARE(s.tileset().extraFrames[0][0].pixel(0, 0), kYellow);
+        QCOMPARE(s.tileset().tiles[0].pixel(0, 0), kRed);
+        QCOMPARE(s.frameCount(), 4); // a linha do tempo fica como está
+        QCOMPARE(s.cel(0, 3).pixel(0, 0), kYellow);
+        QCOMPARE(s.cel(0, 2).pixel(0, 0), kRed);
+    }
+
+    void stopAnimationKeepsFirst()
+    {
+        auto doc = animDoc(QSize(16, 16), {0}, 2);
+        Sprite& s = doc->sprite();
+        QVERIFY(!setTileFrameCount(*doc, 1, 1)); // já parada
+        QVERIFY(!setTileFrameCount(*doc, 9, 3)); // peça inválida
+        QVERIFY(!setTileFrameCount(*doc, 0, 2)); // sem mudança
+        QVERIFY(setTileFrameCount(*doc, 0, 1));
+        QCOMPARE(doc->undoStack().undoText(), QStringLiteral("Parar animação"));
+        QCOMPARE(tileFrameCount(s.tileset(), 0), 1);
+        QVERIFY(s.tileset().extraFrames.empty());
+        QCOMPARE(s.cel(0, 1).pixel(0, 0), kRed);
+        QVERIFY(s.sameCel(0, 0, 1));
+        QVERIFY(setTileFrameCount(*doc, 0, 40)); // limitado a 16
+        QCOMPARE(tileFrameCount(s.tileset(), 0), kMaxTileFrames);
+        QCOMPARE(s.frameCount(), kMaxTileFrames);
+    }
+
+    void animateTerrainAnimatesItsTiles()
+    {
+        auto doc = mapDoc(QSize(64, 64), std::vector<int>(16, -1));
+        Sprite& s = doc->sprite();
+        QCOMPARE(addTerrain(*doc, 0, QStringLiteral("Grama"), kGreen), 0);
+        QVERIFY(setTerrainFrameCount(*doc, 0, 3));
+        QCOMPARE(doc->undoStack().undoText(), QStringLiteral("Animar terreno"));
+        for (int mask = 1; mask < 16; ++mask)
+            QCOMPARE(tileFrameCount(s.tileset(), s.tileset().terrains[0].tiles[size_t(mask)]), 3);
+        QCOMPARE(tileFrameCount(s.tileset(), 0), 1);
+        QCOMPARE(tileFrameCount(s.tileset(), 1), 1);
+        QCOMPARE(s.frameCount(), 3);
+        QVERIFY(!setTerrainFrameCount(*doc, 3, 3));
+    }
+
+    void deleteAnimatedTileRemovesFrames()
+    {
+        auto doc = mapDoc(QSize(32, 16), {0, 1});
+        Sprite& s = doc->sprite();
+        s.addFrame();
+        s.tileset().extraFrames = {{solid(QSize(16, 16), kYellow)}, {solid(QSize(16, 16), kGreen)}};
+        s.restoreStructure(s.structureSnapshot());
+        QVERIFY(deleteTile(*doc, 0));
+        QCOMPARE(int(s.tileset().extraFrames.size()), 1);
+        QCOMPARE(s.tileset().extraFrames[0][0].pixel(0, 0), kGreen);
+        QCOMPARE(s.cel(0, 1).pixel(20, 2), kGreen);
+        doc->undoStack().undo();
+        QCOMPARE(s.tileset().extraFrames[0][0].pixel(0, 0), kYellow);
+    }
+
+    void deleteFramesKeepsTileFrames()
+    {
+        auto doc = animDoc(QSize(16, 16), {0}, 4);
+        Sprite& s = doc->sprite();
+        QVERIFY(setTileFrameCount(*doc, 0, 4));
+        s.tileset().extraFrames[0][2].fill(kWhite);
+        QVERIFY(deleteFrame(*doc, 3));
+        QVERIFY(deleteFrame(*doc, 2));
+        QCOMPARE(s.frameCount(), 2);
+        paintAt(*doc, 1, QPoint(5, 5), kGreen);
+        QCOMPARE(tileFrameCount(s.tileset(), 0), 4);
+        QCOMPARE(s.tileset().extraFrames[0][0].pixel(5, 5), kGreen);
+        QCOMPARE(s.tileset().extraFrames[0][2].pixel(5, 5), kWhite);
+        QCOMPARE(s.cel(0, 1).pixel(5, 5), kGreen);
+    }
+
+    void linkedPaletteRecolorsAllTileFrames()
+    {
+        auto doc = animDoc(QSize(16, 16), {0}, 2);
+        Sprite& s = doc->sprite();
+        QImage second = solid(QSize(16, 16), kRed);
+        second.setPixel(0, 0, kYellow);
+        s.tileset().extraFrames[0] = {second};
+        s.restoreStructure(s.structureSnapshot());
+        s.palette().setColors({kRed, kYellow});
+        s.setPaletteLinked(true);
+        QVERIFY(editPaletteColor(*doc, 0, kBlue));
+        QCOMPARE(s.tileset().tiles[0].pixel(5, 5), kBlue);
+        QCOMPARE(s.tileset().extraFrames[0][0].pixel(5, 5), kBlue);
+        QCOMPARE(s.tileset().extraFrames[0][0].pixel(0, 0), kYellow);
+        QCOMPARE(s.cel(0, 1).pixel(5, 5), kBlue);
+    }
+
+    void emptyCellDiscardsInAnyFrame()
+    {
+        auto doc = animDoc(QSize(32, 16), {0, -1}, 2);
+        QSignalSpy spy(doc.get(), &Document::tilePixelsDiscarded);
+        paintAt(*doc, 1, QPoint(20, 2), kGreen);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(qAlpha(doc->sprite().cel(0, 1).pixel(20, 2)), 0);
     }
 };
 
