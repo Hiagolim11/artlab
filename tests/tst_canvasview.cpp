@@ -15,6 +15,7 @@
 #include "Sprite.h"
 #include "SpriteSlices.h"
 #include "StrokeSession.h"
+#include "TilemapOps.h"
 #include "ToolOptions.h"
 
 class TstCanvasView : public QObject
@@ -89,6 +90,22 @@ class TstCanvasView : public QObject
             for (int dx = 0; dx < 2; ++dx)
                 setPixel(topLeft.x() + dx, topLeft.y() + dy, c);
     }
+    // Documento 32×16 com a camada 1 de tilemap (peça 8×8, grade 4×2) e as peças vermelha (0) e azul (1).
+    void useTilemap()
+    {
+        view->setDocument(nullptr);
+        doc = std::make_unique<Document>(Sprite::create(32, 16));
+        QCOMPARE(addTilemapLayer(*doc, 0, QSize(8, 8)), 1);
+        for (QRgb c : {primary, secondary}) {
+            QImage tile(8, 8, QImage::Format_ARGB32);
+            tile.fill(c);
+            addTile(*doc, tile);
+        }
+        doc->undoStack().clear();
+        view->setDocument(doc.get());
+        view->setCurrentLayer(1);
+    }
+    std::vector<int> cells() const { return doc->sprite().layer(1).tilemap->cells; }
     static bool differsNear(const QImage& a, const QImage& b, QPoint p)
     {
         for (int dy = -1; dy <= 1; ++dy)
@@ -149,6 +166,75 @@ private slots:
     {
         view.reset();
         doc.reset();
+    }
+
+    void tileBrushStampsCells()
+    {
+        useTilemap();
+        view->setTool(Tool::TileBrush);
+        view->setCurrentTile(1);
+        QCOMPARE(view->currentTile(), 1);
+        drag(Qt::LeftButton, {2, 2}, {12, 2});
+        QCOMPARE(cells(), (std::vector<int>{1, 1, -1, -1, -1, -1, -1, -1}));
+        QCOMPARE(pxl(1, 10, 3), secondary);
+        QCOMPARE(doc->undoStack().count(), 1);
+        drag(Qt::RightButton, {2, 2}, {2, 2}); // botão direito esvazia
+        QCOMPARE(cells()[0], -1);
+        doc->undoStack().undo();
+        QCOMPARE(cells()[0], 1);
+    }
+
+    void tileBrushFillsSkippedCells()
+    {
+        useTilemap();
+        view->setTool(Tool::TileBrush);
+        view->setCurrentTile(0);
+        drag(Qt::LeftButton, {2, 10}, {30, 10}); // um movimento só, atravessando 4 células
+        QCOMPARE(cells(), (std::vector<int>{-1, -1, -1, -1, 0, 0, 0, 0}));
+    }
+
+    void terrainBrushPaints()
+    {
+        useTilemap();
+        const int terrain = addTerrain(*doc, 1, QStringLiteral("Grama"), qRgb(0, 200, 0));
+        QCOMPARE(terrain, 0);
+        const TerrainInfo info = doc->sprite().tileset().terrains[0];
+        view->setTool(Tool::TerrainBrush);
+        view->setCurrentTerrain(terrain);
+        QCOMPARE(view->currentTerrain(), 0);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({12, 4}));
+        QCOMPARE(cells()[1], info.tiles[15]);
+        QCOMPARE(cells()[2], info.tiles[1 | 4]);
+        QTest::mouseClick(view.get(), Qt::RightButton, {}, at({12, 4}));
+        for (int c : cells())
+            QCOMPARE(c, -1);
+    }
+
+    void tilemapToolsRefuseNormalLayer()
+    {
+        useTilemap();
+        view->setCurrentLayer(0);
+        view->setTool(Tool::TileBrush);
+        view->setCurrentTile(0);
+        QSignalSpy spy(view.get(), &CanvasView::tilemapToolRefused);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({2, 2}));
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(doc->sprite().cel(0, 0).isNull());
+        QCOMPARE(doc->undoStack().count(), 0);
+    }
+
+    void tileGridShownOnTilemapLayer()
+    {
+        useTilemap();
+        view->view().setZoom(8);
+        view->update();
+        const QImage on = view->grab().toImage();
+        view->setCurrentLayer(0);
+        const QImage off = view->grab().toImage();
+        // Borda entre a 1ª e a 2ª coluna de peças.
+        const QRectF cell = view->view().pixelRectToWidget(QRect(8, 4, 1, 1));
+        const QPoint line(int(std::floor(cell.left())), int(cell.center().y()));
+        QVERIFY(on.pixel(line) != off.pixel(line));
     }
 
     void effectsTickNeverRepaintsSprite()
