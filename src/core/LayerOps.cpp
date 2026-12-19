@@ -181,15 +181,23 @@ void insertRange(Layers& l, int at, Layers range)
     l.insert(l.begin() + at, std::make_move_iterator(range.begin()), std::make_move_iterator(range.end()));
 }
 
+// Mesmo conteúdo visível, camada por camada (imagens comparadas pela identidade dos dados): mover não mudou nada.
 bool sameOrder(const Layers& a, const Layers& b)
 {
     if (a.size() != b.size())
         return false;
-    for (size_t i = 0; i < a.size(); ++i)
-        if (a[i].info.name != b[i].info.name || a[i].info.groupId != b[i].info.groupId
-            || a[i].info.group != b[i].info.group || a[i].cels.size() != b[i].cels.size()
-            || (!a[i].cels.empty() && a[i].cels[0].cacheKey() != b[i].cels[0].cacheKey()))
+    for (size_t i = 0; i < a.size(); ++i) {
+        const LayerInfo& x = a[i].info;
+        const LayerInfo& y = b[i].info;
+        if (x.name != y.name || x.visible != y.visible || x.locked != y.locked || x.opacityPercent != y.opacityPercent
+            || x.blend != y.blend || x.group != y.group || x.groupId != y.groupId
+            || x.referenceImage.cacheKey() != y.referenceImage.cacheKey() || a[i].links != b[i].links
+            || a[i].cels.size() != b[i].cels.size())
             return false;
+        for (size_t f = 0; f < a[i].cels.size(); ++f)
+            if (a[i].cels[f].cacheKey() != b[i].cels[f].cacheKey())
+                return false;
+    }
     return true;
 }
 

@@ -82,6 +82,18 @@ private slots:
         return out;
     }
 
+    void moveSameNamedLayersWithDifferentProps()
+    {
+        addLayer(*doc, 0);
+        QVERIFY(renameLayer(*doc, 0, QStringLiteral("X")));
+        QVERIFY(renameLayer(*doc, 1, QStringLiteral("X")));
+        QVERIFY(setLayerOpacity(*doc, 0, 40));
+        QVERIFY(moveLayer(*doc, 0, 1));
+        QCOMPARE(s().layer(1).opacityPercent, 40);
+        QCOMPARE(moveLayerStep(*doc, 1, -1), 0);
+        QCOMPARE(s().layer(0).opacityPercent, 40);
+    }
+
     void addGroupWrapsLayer()
     {
         QCOMPARE(addGroup(*doc, 0), 1);
