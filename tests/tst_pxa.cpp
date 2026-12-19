@@ -64,6 +64,46 @@ QByteArray minimalJson(int version, int width)
         .toUtf8();
 }
 
+QByteArray pngOf(const QImage& image)
+{
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return png;
+}
+
+QJsonObject projectJson(const QString& path, bool* hasFramesSheet)
+{
+    const QByteArray bytes = readBytes(path);
+    mz_zip_archive zip{};
+    if (!mz_zip_reader_init_mem(&zip, bytes.constData(), size_t(bytes.size()), 0))
+        return {};
+    *hasFramesSheet = mz_zip_reader_locate_file(&zip, "tileset-frames.png", nullptr, 0) >= 0;
+    size_t size = 0;
+    void* json = mz_zip_reader_extract_file_to_heap(&zip, "project.json", &size, 0);
+    const QJsonObject o = QJsonDocument::fromJson(QByteArray(static_cast<const char*>(json), qsizetype(size))).object();
+    mz_free(json);
+    mz_zip_reader_end(&zip);
+    return o;
+}
+
+// Projeto 32×4 com 2 peças 16×16 e o trecho dado no fim do JSON do tileset.
+QByteArray framesJson(const char* extra)
+{
+    QByteArray json = minimalJson(1, 32);
+    json.replace(R"("cels":[])", QByteArray(R"("cels":[],"tileset":{"tileWidth":16,"tileHeight":16,"count":2,)"
+                                            R"("file":"tileset.png")") + extra + "}");
+    return json;
+}
+
+QByteArray solidPng(QSize size, QRgb color)
+{
+    QImage img(size, QImage::Format_ARGB32);
+    img.fill(color);
+    return pngOf(img);
+}
+
 } // namespace
 
 class TstPxa : public QObject
@@ -371,6 +411,120 @@ private slots:
         QString error;
         bool tooLarge = false;
         QVERIFY(!loadPxa(path, &error, qint64(1) << 24, &tooLarge));
+        QVERIFY(tooLarge);
+    }
+
+    void animatedTilesetRoundTrip()
+    {
+        auto tile = [](QRgb c) {
+            QImage t(16, 16, QImage::Format_ARGB32);
+            t.fill(Qt::transparent);
+            t.setPixel(3, 5, c);
+            return t;
+        };
+        auto s = Sprite::create(32, 16);
+        Tileset& ts = s->tileset();
+        ts.tileSize = QSize(16, 16);
+        ts.tiles = {tile(qRgb(255, 0, 0)), tile(qRgb(0, 200, 0))};
+        ts.extraFrames = {{tile(qRgb(0, 0, 255)), tile(qRgb(255, 255, 0))}, {}};
+        auto layers = s->layersSnapshot();
+        TilemapGrid g;
+        g.columns = 2;
+        g.rows = 1;
+        g.cells = {0, 1};
+        layers[0].info.tilemap = g;
+        s->restoreLayers(layers);
+        QString err;
+        QVERIFY2(savePxa(*s, path, &err), qPrintable(err));
+        auto r = loadPxa(path, &err);
+        QVERIFY2(r, qPrintable(err));
+        const Tileset& rt = r->tileset();
+        QCOMPARE(tileFrameCount(rt, 0), 3);
+        QCOMPARE(tileFrameCount(rt, 1), 1);
+        QCOMPARE(rt.tiles[0], ts.tiles[0]);
+        QCOMPARE(rt.tiles[1], ts.tiles[1]);
+        QCOMPARE(rt.extraFrames[0][0], ts.extraFrames[0][0]);
+        QCOMPARE(rt.extraFrames[0][1], ts.extraFrames[0][1]);
+        bool sheet = false;
+        const QJsonObject jt = projectJson(path, &sheet).value("tileset").toObject();
+        QVERIFY(sheet);
+        QCOMPARE(jt.value("frames").toArray(), (QJsonArray{3, 1}));
+        QCOMPARE(jt.value("framesFile").toString(), QStringLiteral("tileset-frames.png"));
+    }
+
+    void staticTilesetWritesNoFrames()
+    {
+        auto s = Sprite::create(16, 16);
+        s->tileset().tileSize = QSize(16, 16);
+        QImage t(16, 16, QImage::Format_ARGB32);
+        t.fill(qRgb(9, 9, 9));
+        s->tileset().tiles = {t};
+        QString err;
+        QVERIFY2(savePxa(*s, path, &err), qPrintable(err));
+        bool sheet = true;
+        const QJsonObject jt = projectJson(path, &sheet).value("tileset").toObject();
+        QVERIFY(!sheet);
+        QVERIFY(!jt.contains("frames"));
+        QVERIFY(!jt.contains("framesFile"));
+        QCOMPARE(jt.value("count").toInt(), 1);
+    }
+
+    void missingFramesSheetKeepsStill()
+    {
+        const QByteArray tiles = solidPng(QSize(16 * 16, 16), qRgb(9, 9, 9));
+        const QByteArray json = framesJson(R"(,"frames":[3,1],"framesFile":"tileset-frames.png")");
+        QString error;
+        writeBytes(path, makeZip({{"project.json", json}, {"tileset.png", tiles}}));
+        auto loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QCOMPARE(int(loaded->tileset().tiles.size()), 2);
+        QCOMPARE(tileFrameCount(loaded->tileset(), 0), 1);
+        QVERIFY(loaded->tileset().extraFrames.empty());
+        // Folha de tamanho errado (2 linhas para 2 quadros extras): também parada.
+        writeBytes(path, makeZip({{"project.json", json}, {"tileset.png", tiles},
+                                  {"tileset-frames.png", solidPng(QSize(16 * 16, 32), qRgb(1, 2, 3))}}));
+        loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QCOMPARE(tileFrameCount(loaded->tileset(), 0), 1);
+        // Folha certa: anima.
+        writeBytes(path, makeZip({{"project.json", json}, {"tileset.png", tiles},
+                                  {"tileset-frames.png", solidPng(QSize(16 * 16, 16), qRgb(1, 2, 3))}}));
+        loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QCOMPARE(tileFrameCount(loaded->tileset(), 0), 3);
+        QCOMPARE(loaded->tileset().extraFrames[0][1].pixel(0, 0), qRgb(1, 2, 3));
+    }
+
+    void frameCountsClamped()
+    {
+        const QByteArray tiles = solidPng(QSize(16 * 16, 16), qRgb(9, 9, 9));
+        const QByteArray oneRow = solidPng(QSize(16 * 16, 16), qRgb(1, 2, 3));
+        QString error;
+        // [40, 0] → 16 e 1: 15 quadros extras, uma linha.
+        writeBytes(path, makeZip({{"project.json", framesJson(R"(,"frames":[40,0])")}, {"tileset.png", tiles},
+                                  {"tileset-frames.png", oneRow}}));
+        auto loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QCOMPARE(tileFrameCount(loaded->tileset(), 0), kMaxTileFrames);
+        QCOMPARE(tileFrameCount(loaded->tileset(), 1), 1);
+        // Lista curta: a peça que falta fica parada.
+        writeBytes(path, makeZip({{"project.json", framesJson(R"(,"frames":[2])")}, {"tileset.png", tiles},
+                                  {"tileset-frames.png", oneRow}}));
+        loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QCOMPARE(tileFrameCount(loaded->tileset(), 0), 2);
+        QCOMPARE(tileFrameCount(loaded->tileset(), 1), 1);
+        // [40, 5] → 19 extras (duas linhas): a folha de uma linha não bate, tudo parado.
+        writeBytes(path, makeZip({{"project.json", framesJson(R"(,"frames":[40,5])")}, {"tileset.png", tiles},
+                                  {"tileset-frames.png", oneRow}}));
+        loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QVERIFY(loaded->tileset().extraFrames.empty());
+        // Os quadros contam no limite de pixels: 2 peças cabem, 15 quadros extras não.
+        writeBytes(path, makeZip({{"project.json", framesJson(R"(,"frames":[40,0])")}, {"tileset.png", tiles},
+                                  {"tileset-frames.png", oneRow}}));
+        bool tooLarge = false;
+        QVERIFY(!loadPxa(path, &error, 1000, &tooLarge));
         QVERIFY(tooLarge);
     }
 
