@@ -43,6 +43,7 @@ NewSpriteDialog::NewSpriteDialog(QWidget* parent)
     color_ = new QRadioButton(tr("Cor"), this);
     color_->setObjectName(QStringLiteral("colorBackground"));
     colorButton_ = new QPushButton(this);
+    colorButton_->setObjectName(QStringLiteral("backgroundColor"));
     colorButton_->setAutoDefault(false);
     colorButton_->setFixedSize(40, 22);
     colorButton_->setToolTip(tr("Escolher a cor do fundo"));
@@ -100,6 +101,5 @@ void NewSpriteDialog::pickColor()
 
 void NewSpriteDialog::updateColorButton()
 {
-    colorButton_->setStyleSheet(QStringLiteral("background-color: %1; border: 1px solid #888;")
-                                    .arg(QColor::fromRgba(background_).name(QColor::HexArgb)));
+    paintColorButton(colorButton_, background_);
 }

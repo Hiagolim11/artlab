@@ -83,6 +83,5 @@ QPushButton* ReplaceColorDialog::colorButton(const QString& objectName, const QS
 
 void ReplaceColorDialog::paintButton(QPushButton* button, QRgb color)
 {
-    button->setStyleSheet(QStringLiteral("background-color: %1; border: 1px solid #888;")
-                              .arg(QColor::fromRgba(color).name(QColor::HexArgb)));
+    paintColorButton(button, color);
 }

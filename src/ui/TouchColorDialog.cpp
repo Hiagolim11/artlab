@@ -351,3 +351,10 @@ std::optional<QRgb> pickColor(QRgb initial, QWidget* parent, const QString& titl
         return std::nullopt;
     return c.rgba();
 }
+
+void paintColorButton(QPushButton* button, QRgb color)
+{
+    button->setStyleSheet(QStringLiteral("QPushButton { background-color: %1; border: 1px solid #888; "
+                                         "border-image: none; padding: 0; min-height: 0; }")
+                              .arg(QColor::fromRgba(color).name(QColor::HexArgb)));
+}

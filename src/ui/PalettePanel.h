@@ -33,6 +33,8 @@ public:
 
 signals:
     void colorClicked(QRgb color, bool primary);
+    // O botão "Rampa…" foi clicado: a janela abre o gerador de rampa (Imagem › Gerar rampa de cores).
+    void rampRequested();
 
 private:
     friend class PaletteGrid;
@@ -53,6 +55,7 @@ private:
     PaletteGrid* grid_ = nullptr;
     QPushButton* addButton_ = nullptr;
     QPushButton* removeButton_ = nullptr;
+    QPushButton* rampButton_ = nullptr; // escondido no modo toque (a faixa não tem lugar)
     QBoxLayout* layout_ = nullptr;
     QBoxLayout* buttonsLayout_ = nullptr;
     int cell_ = kCell;

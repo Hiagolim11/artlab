@@ -7,6 +7,7 @@
 #include <optional>
 
 class QLineEdit;
+class QPushButton;
 class TouchColorSwatch;
 class TouchSvSquare;
 class TouchSlider;
@@ -46,3 +47,7 @@ private:
 // Pede uma cor: no modo toque com TouchColorDialog (por execDialog), senão QColorDialog com alfa.
 // nullopt = cancelado.
 std::optional<QRgb> pickColor(QRgb initial, QWidget* parent, const QString& title);
+
+// Pinta um botão de cor (amostra) com `color`. Tira a textura que o tema põe em todo QPushButton
+// (border-image), senão o botão mostraria a textura em vez da cor.
+void paintColorButton(QPushButton* button, QRgb color);

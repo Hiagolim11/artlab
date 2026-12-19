@@ -21,6 +21,7 @@
 #include "Playback.h"
 #include "PreviewPanel.h"
 #include "PxaFormat.h"
+#include "RampDialog.h"
 #include "Reference.h"
 #include "RegionOps.h"
 #include "CanvasSizeDialog.h"
@@ -211,6 +212,15 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
             return std::nullopt;
         return dialog.options();
     };
+    askRamp = [this](QRgb base) -> std::optional<RampOptions> {
+        RampOptions initial = lastRamp_;
+        initial.base = base;
+        RampDialog dialog(initial, this);
+        if (execDialog(dialog) != QDialog::Accepted)
+            return std::nullopt;
+        lastRamp_ = dialog.options();
+        return lastRamp_;
+    };
     askTag = [this](const FrameTag& initial, bool editing) -> std::optional<TagDialogResult> {
         TagDialog dialog(initial, editing, this);
         if (execDialog(dialog) != QDialog::Accepted)
@@ -392,6 +402,8 @@ void MainWindow::createActions()
     a = image->addAction(tr("Trocar cor…"), this, &MainWindow::onReplaceColor);
     a->setObjectName(QStringLiteral("replace-color"));
     a->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_R));
+    a = image->addAction(tr("Gerar rampa de cores…"), this, &MainWindow::onColorRamp);
+    a->setObjectName(QStringLiteral("color-ramp"));
     image->addSeparator();
     a = image->addAction(tr("Tamanho da tela…"), this, &MainWindow::onCanvasSize);
     a->setObjectName(QStringLiteral("canvas-size"));
@@ -592,6 +604,7 @@ void MainWindow::createDocks()
     palettePanel_->setCurrentColor(swatches_->primary());
     connect(swatches_, &ColorSwatches::colorsChanged, palettePanel_,
             [this](QRgb primary, QRgb) { palettePanel_->setCurrentColor(primary); });
+    connect(palettePanel_, &PalettePanel::rampRequested, this, &MainWindow::onColorRamp);
     connect(palettePanel_, &PalettePanel::colorClicked, swatches_, [this](QRgb c, bool primary) {
         primary ? swatches_->setPrimary(c) : swatches_->setSecondary(c);
     });
@@ -987,6 +1000,32 @@ void MainWindow::onReplaceColor()
                              : n == 1 ? tr("1 pixel trocado")
                                       : tr("%1 pixels trocados").arg(n),
                              kStatusMs);
+}
+
+void MainWindow::onColorRamp()
+{
+    canvas_->finishInteraction();
+    const auto o = askRamp(swatches_->primary());
+    if (!o)
+        return;
+    // Quantas cores da rampa faltam na paleta: se entrarem menos, a paleta encheu.
+    const QList<QRgb> ramp = colorRamp(*o);
+    QList<QRgb> fresh;
+    for (QRgb c : ramp)
+        if (!doc_->sprite().palette().colors().contains(c) && !fresh.contains(c))
+            fresh.append(c);
+    const int n = addPaletteColors(*doc_, ramp, tr("Adicionar rampa"));
+    QString message;
+    if (fresh.isEmpty())
+        message = tr("As cores já estão na paleta.");
+    else if (n == 0)
+        message = tr("A paleta está cheia (%1 cores).").arg(kMaxPaletteColors);
+    else {
+        message = n == 1 ? tr("1 cor adicionada à paleta") : tr("%1 cores adicionadas à paleta").arg(n);
+        if (n < fresh.size())
+            message += tr("; ela chegou a %1 cores.").arg(kMaxPaletteColors);
+    }
+    statusBar()->showMessage(message, kStatusMs);
 }
 
 void MainWindow::updateTitle()

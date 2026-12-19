@@ -28,6 +28,7 @@ add_library(artlab_ui STATIC
     SpriteSizeDialog.cpp
     TagDialog.cpp
     OutlineDialog.cpp
+    RampDialog.cpp
     ReplaceColorDialog.cpp
     LospecFetcher.cpp
     LospecDialog.cpp

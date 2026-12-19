@@ -34,12 +34,18 @@
 #include "ExportDialog.h"
 #include "FrameOps.h"
 #include "Import.h"
+#include "ColorRamp.h"
+#include "NewSpriteDialog.h"
+#include "OutlineDialog.h"
+#include "ReplaceColorDialog.h"
+#include "RampDialog.h"
 #include "LayerOps.h"
 #include "LayersPanel.h"
 #include "LospecFetcher.h"
 #include "MainWindow.h"
 #include "NewSprite.h"
 #include "PaletteFiles.h"
+#include "PaletteOps.h"
 #include "PalettePanel.h"
 #include "PreferencesDialog.h"
 #include "StartupOptions.h"
@@ -1151,6 +1157,49 @@ private slots:
         QCOMPARE(s.layerCount(), 1);
     }
 
+    void colorButtonsShowTheirColor()
+    {
+        // O tema põe uma textura (border-image) em todo QPushButton; os botões de cor dos diálogos têm de
+        // mostrar a cor escolhida mesmo assim.
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const QRgb R = qRgb(0xC0, 0x3A, 0x3A);
+        const QRgb G = qRgb(0x3A, 0x8C, 0x4E);
+        auto center = [](QWidget& dialog, QPushButton* b) {
+            dialog.show();
+            QCoreApplication::processEvents();
+            const QImage img = b->grab().toImage();
+            return img.pixel(img.width() / 2, img.height() / 2) | 0xff000000;
+        };
+        {
+            RampOptions o;
+            o.base = R;
+            RampDialog d(o, &w);
+            QCOMPARE(center(d, d.findChild<QPushButton*>(QStringLiteral("rampBase"))), R);
+        }
+        {
+            ReplaceColorDialog d(R, G, &w);
+            QCOMPARE(center(d, d.findChild<QPushButton*>(QStringLiteral("replaceFrom"))), R);
+            QCOMPARE(center(d, d.findChild<QPushButton*>(QStringLiteral("replaceTo"))), G);
+        }
+        {
+            OutlineDialog d(G, &w);
+            QCOMPARE(center(d, d.findChild<QPushButton*>(QStringLiteral("outlineColor"))), G);
+        }
+        {
+            FrameTag t;
+            t.color = G;
+            TagDialog d(t, false, &w);
+            QCOMPARE(center(d, d.findChild<QPushButton*>(QStringLiteral("tagColor"))), G);
+        }
+        {
+            NewSpriteDialog d(&w);
+            QCOMPARE(center(d, d.findChild<QPushButton*>(QStringLiteral("backgroundColor"))), qRgb(0, 0, 0));
+        }
+    }
+
     void exportErrorShowsMessage()
     {
         QTemporaryDir out;
@@ -2184,6 +2233,80 @@ private slots:
         w.askOutline = [](QRgb) { return std::optional<OutlineOptions>(); };
         a->trigger();
         QCOMPARE(w.document()->undoStack().count(), steps);
+    }
+
+    void colorRampAddsToPalette()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        auto* a = w.findChild<QAction*>(QStringLiteral("color-ramp"));
+        QVERIFY(a);
+        QCOMPARE(a->text(), QStringLiteral("Gerar rampa de cores…"));
+        QMenu* image = nullptr;
+        for (QAction* m : w.menuBar()->actions())
+            if (m->text() == QStringLiteral("Imagem"))
+                image = m->menu();
+        QVERIFY(image);
+        const QList<QAction*> items = image->actions();
+        QCOMPARE(items.at(items.indexOf(a) - 1)->objectName(), QStringLiteral("replace-color"));
+
+        const QList<QRgb> before = w.document()->sprite().palette().colors();
+        RampOptions asked;
+        QRgb askedBase = 0;
+        w.askRamp = [&](QRgb base) {
+            askedBase = base;
+            asked.base = qRgb(17, 140, 99); // longe das cores da paleta padrão
+            return std::optional<RampOptions>(asked);
+        };
+        a->trigger();
+        QCOMPARE(askedBase, w.swatches()->primary());
+        const QList<QRgb> after = w.document()->sprite().palette().colors();
+        QCOMPARE(after.size(), before.size() + 5);
+        QCOMPARE(after.mid(before.size()), colorRamp(asked));
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("5 cores adicionadas à paleta"));
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Adicionar rampa"));
+
+        a->trigger();
+        QCOMPARE(w.document()->sprite().palette().colors().size(), after.size());
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("As cores já estão na paleta."));
+
+        w.document()->undoStack().undo();
+        QCOMPARE(w.document()->sprite().palette().colors(), before);
+
+        // O botão do painel Paleta pede a mesma coisa.
+        int calls = 0;
+        w.askRamp = [&](QRgb) {
+            ++calls;
+            return std::optional<RampOptions>();
+        };
+        auto* ramp = w.findChild<QPushButton*>(QStringLiteral("rampButton"));
+        QVERIFY(ramp);
+        ramp->click();
+        QCOMPARE(calls, 1);
+    }
+
+    void colorRampOnFullPalette()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        auto* a = w.findChild<QAction*>(QStringLiteral("color-ramp"));
+        QVERIFY(a);
+        // Paleta com 254 cores cinza-azuladas que a rampa verde não repete.
+        QList<QRgb> colors;
+        for (int i = 0; i < 254; ++i)
+            colors.append(qRgb(i, i, 255));
+        QVERIFY(setPaletteColors(*w.document(), colors, QStringLiteral("x")));
+        RampOptions o;
+        o.base = qRgb(17, 140, 99);
+        w.askRamp = [&](QRgb) { return std::optional<RampOptions>(o); };
+        a->trigger();
+        QCOMPARE(w.document()->sprite().palette().colors().size(), 256);
+        QCOMPARE(w.statusBar()->currentMessage(),
+                 QStringLiteral("2 cores adicionadas à paleta; ela chegou a 256 cores."));
+        o.base = qRgb(200, 60, 20);
+        a->trigger();
+        QCOMPARE(w.document()->sprite().palette().colors().size(), 256);
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("A paleta está cheia (256 cores)."));
     }
 
     void replaceColorActionRecolors()

@@ -47,6 +47,14 @@ espelhar, girar, contorno e trocar cor respeitam o formato da seleção.
 camada ou no sprite todo, e só dentro da seleção se houver uma. A **Tolerância** pega também as cores
 parecidas (em %, como no Balde; 0 = só a cor exata). Camadas ocultas ou travadas ficam como estão.
 
+### Rampa de cores
+
+**Imagem › Gerar rampa de cores…** (ou o botão **Rampa…** no painel Paleta) monta uma rampa do escuro ao
+claro a partir da cor principal, com o "hue shifting" da pixel art: as sombras puxam para o azul e as luzes
+para o amarelo, e a saturação cai um pouco nas pontas. Escolha quantas cores (2–16), o giro do matiz, a perda
+de saturação e a faixa de claridade, olhando a prévia. **Adicionar** põe no fim da paleta só as cores que ainda
+não estão nela (até 256), num passo de desfazer. Com número ímpar a cor base fica no meio; cinza continua cinza.
+
 ### Degradê
 
 A ferramenta **Degradê** (Shift+G) preenche arrastando da cor primária (no clique) até a secundária (onde soltar);

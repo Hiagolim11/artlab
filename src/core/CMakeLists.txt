@@ -36,6 +36,7 @@ add_library(artlab_core STATIC
     Tags.cpp
     Ink.cpp
     Outline.cpp
+    ColorRamp.cpp
     ColorReplace.cpp
     SelectionShapes.cpp
     Lospec.cpp
