@@ -8,6 +8,7 @@
 class QComboBox;
 class QLineEdit;
 class QPushButton;
+class QSpinBox;
 
 // Tilemap › Nova camada de tilemap: o tamanho da peça (tileSizeChoices; padrão 16×16).
 class NewTilemapLayerDialog : public QDialog
@@ -40,4 +41,18 @@ private:
     QLineEdit* name_ = nullptr;
     QPushButton* colorButton_ = nullptr;
     QRgb color_ = qRgb(86, 156, 64);
+};
+
+// Painel Tileset › Animar… / Animar terreno…: quantos quadros (2–kMaxTileFrames). Abre na contagem atual, ou em 4
+// se a peça está parada.
+class TileAnimationDialog : public QDialog
+{
+    Q_OBJECT
+public:
+    TileAnimationDialog(int current, const QString& title, QWidget* parent = nullptr);
+
+    int frameCount() const;
+
+private:
+    QSpinBox* spin_ = nullptr;
 };

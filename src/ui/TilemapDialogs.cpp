@@ -1,6 +1,7 @@
 #include "TilemapDialogs.h"
 
 #include "DialogPresentation.h"
+#include "Tilemap.h"
 #include "NewSpriteDialog.h"
 #include "TouchColorDialog.h"
 
@@ -10,6 +11,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QVBoxLayout>
 
 namespace {
@@ -108,4 +110,32 @@ void NewTerrainDialog::pickColor()
         return;
     color_ = *c | 0xff000000; // a guia é opaca
     paintColorButton(colorButton_, color_);
+}
+
+TileAnimationDialog::TileAnimationDialog(int current, const QString& title, QWidget* parent)
+    : QDialog(parent)
+{
+    setWindowTitle(title);
+    spin_ = new QSpinBox(this);
+    spin_->setObjectName(QStringLiteral("tileFramesSpin"));
+    spin_->setRange(2, kMaxTileFrames);
+    spin_->setValue(current > 1 ? current : 4);
+
+    auto* hint = new QLabel(tr("No quadro f da linha do tempo a peça mostra o quadro f mod N: pinte cada quadro da "
+                               "peça no mapa, no quadro da linha do tempo correspondente. Para tudo recomeçar junto, "
+                               "use na linha do tempo um múltiplo das contagens das peças."),
+                            this);
+    hint->setWordWrap(true);
+
+    auto* form = new QFormLayout;
+    form->addRow(tr("Quadros:"), spin_);
+    auto* layout = new QVBoxLayout(touchDialogBody(this));
+    layout->addLayout(form);
+    layout->addWidget(hint);
+    addDialogButtons(this, okCancel(this, tr("Animar")));
+}
+
+int TileAnimationDialog::frameCount() const
+{
+    return spin_->value();
 }

@@ -174,10 +174,29 @@ inteiras). Tudo fica salvo no `.pxa`.
 **Exportar para o Godot (4.3 ou mais novo):** em **Exportar**, escolha **Godot 4 (tilemap)** e um nome, por exemplo
 `fase1.tscn`. Saem três arquivos, que devem ficar juntos na mesma pasta do projeto Godot:
 
-- `fase1_tileset.png`: as peças (cada terreno num bloco 4×4, as outras embaixo);
+- `fase1_tileset.png`: as peças (cada terreno num bloco 4×4, as outras embaixo; com peças animadas, os outros
+  quadros ficam em cópias desse bloco à direita);
 - `fase1_tileset.tres`: o TileSet com os terrenos no modo **Match Corners**, pronto para pintar com o terreno no
   Godot também;
 - `fase1.tscn`: uma cena com um **TileMapLayer** por camada de tilemap (camada oculta sai com `visible = false`).
+
+#### Peças animadas
+
+Água, tochas e lava: uma peça pode ter de 2 a 16 quadros, e o mapa anima seguindo a linha do tempo.
+
+1. Escolha a peça no painel **Tileset** e clique em **Animar…**; diga quantos quadros ela tem. Os quadros novos
+   começam iguais ao último. Para um terreno inteiro, escolha o terreno e use **Animar terreno…**: todas as peças
+   dele ganham os mesmos quadros.
+2. Se a linha do tempo tiver menos quadros que a peça, o ArtLab acrescenta quadros ligados ao último (as camadas
+   comuns ficam iguais neles).
+3. No quadro f da linha do tempo, a peça mostra o quadro **f mod N** (N = quadros da peça). Vá ao quadro da linha
+   do tempo e pinte a peça no mapa: muda aquele quadro dela, em todas as células com ela. As miniaturas do painel
+   mostram o quadro atual e a contagem no canto.
+4. **Parar** volta a peça para um quadro só (fica o primeiro). Tudo é desfeito com Ctrl+Z e fica salvo no `.pxa`.
+
+Dica: com peças de contagens diferentes (por exemplo 3 e 4), use na linha do tempo um múltiplo de todas (12) para a
+animação recomeçar junta. Cada quadro da peça dura o tempo do quadro correspondente da linha do tempo, e a
+exportação para o Godot leva a animação junto (as chaves de animação do TileSet já vêm preenchidas).
 
 ## Compilar
 

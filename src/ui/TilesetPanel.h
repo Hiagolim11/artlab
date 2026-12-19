@@ -10,7 +10,7 @@ class QPushButton;
 
 // Painel Tileset: as peças do sprite (miniaturas) e os terrenos. Escolher uma peça ou um terreno define o que o
 // Pincel de peça e o Pincel de terreno pintam. Nova peça e Apagar peça mudam o documento direto (TilemapOps);
-// importar, criar terreno e criar peça da seleção pedem à janela (sinais), que pergunta o que falta.
+// importar, criar terreno, criar peça da seleção e animar pedem à janela (sinais), que pergunta o que falta.
 class TilesetPanel : public QWidget
 {
     Q_OBJECT
@@ -19,6 +19,8 @@ public:
 
     void setDocument(Document* doc); // nullptr permitido
     void setCurrentLayer(int layer);
+    // Quadro da linha do tempo: as miniaturas mostram o quadro de cada peça nele.
+    void setCurrentFrame(int frame);
     int currentTile() const { return currentTile_; }
     int currentTerrain() const { return currentTerrain_; }
 
@@ -28,6 +30,8 @@ signals:
     void importRequested();
     void terrainRequested();
     void tileFromSelectionRequested();
+    void animateTileRequested(int tile);
+    void animateTerrainRequested(int terrain);
 
 private:
     void refresh();      // listas inteiras (estrutura mudou)
@@ -41,8 +45,9 @@ private:
     int layer_ = -1;
     int currentTile_ = -1;
     int currentTerrain_ = -1;
+    int frame_ = 0;
     bool iconsPending_ = false;
-    std::vector<qint64> iconKeys_; // cacheKey da imagem de cada peça na última miniatura
+    std::vector<qint64> iconKeys_; // cacheKey da imagem mostrada de cada peça na última miniatura
     QListWidget* tiles_ = nullptr;
     QListWidget* terrains_ = nullptr;
     QPushButton* add_ = nullptr;
@@ -50,4 +55,7 @@ private:
     QPushButton* delete_ = nullptr;
     QPushButton* import_ = nullptr;
     QPushButton* addTerrain_ = nullptr;
+    QPushButton* animate_ = nullptr;
+    QPushButton* stop_ = nullptr;
+    QPushButton* animateTerrain_ = nullptr;
 };
