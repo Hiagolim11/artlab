@@ -11,6 +11,7 @@
 #include "Theme.h"
 #include "FrameOps.h"
 #include "LayerOps.h"
+#include "PaletteVariants.h"
 #include "Sprite.h"
 #include "SpriteSlices.h"
 #include "StrokeSession.h"
@@ -522,6 +523,31 @@ private slots:
         QCOMPARE(px(0, 0), 0u);
         QCOMPARE(px(2, 2), 0u);
         QCOMPARE(doc->undoStack().count(), 1);
+    }
+
+    void variantChangesDisplayNotPixels()
+    {
+        const QRgb red = qRgba(255, 0, 0, 255);
+        const QRgb blue = qRgba(0, 0, 255, 255);
+        setPixel(3, 3, red);
+        doc->sprite().paletteVariants() = {PaletteVariant{QStringLiteral("azul"), {{red, blue}}}};
+        view->setDocument(doc.get());
+        QCOMPARE(view->paletteVariant(), -1);
+        QCOMPARE(screen({3, 3}), red);
+        view->setPaletteVariant(0);
+        QCOMPARE(view->paletteVariant(), 0);
+        QCOMPARE(screen({3, 3}), blue);
+        QCOMPARE(px(3, 3), red);
+        // pintar com a variação à vista: o pixel novo é real (vermelho) e aparece trocado
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({5, 5}));
+        QCOMPARE(px(5, 5), red);
+        QCOMPARE(screen({5, 5}), blue);
+        view->setTool(Tool::Eyedropper);
+        QSignalSpy spy(view.get(), &CanvasView::colorPicked);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({3, 3}));
+        QCOMPARE(spy.last().at(0).value<QRgb>(), red);
+        view->setPaletteVariant(7); // não existe: original
+        QCOMPARE(screen({3, 3}), red);
     }
 
     void eyedropperButtons()

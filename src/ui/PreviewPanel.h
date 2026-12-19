@@ -31,6 +31,9 @@ public:
     void setTag(int index);                       // −1 (ou inválido) = Tudo; recomeça do início
     int tag() const { return tag_; }
     QList<int> sequence() const { return sequence_; } // quadros de uma volta
+    // Variação de paleta mostrada (−1 = original; índice que não existe mostra o original).
+    void setPaletteVariant(int index);
+    int paletteVariant() const { return paletteVariant_; }
 
 private:
     friend class PreviewView;
@@ -45,6 +48,7 @@ private:
     AnimationPlayer player_;
     int scale_ = 2;
     int tag_ = -1;
+    int paletteVariant_ = -1;
     QString tagName_; // para achar a tag de novo quando as tags mudam
     QList<int> sequence_;
     QList<QImage> cache_; // composto por quadro; nulo = refazer

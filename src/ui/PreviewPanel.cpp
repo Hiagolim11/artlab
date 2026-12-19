@@ -2,6 +2,7 @@
 
 #include "Composite.h"
 #include "Document.h"
+#include "PaletteVariants.h"
 #include "Playback.h"
 #include "Sprite.h"
 #include "Tags.h"
@@ -197,9 +198,22 @@ void PreviewPanel::rebuildSequence()
 const QImage& PreviewPanel::frameImage(int frame)
 {
     QImage& img = cache_[frame];
-    if (img.isNull())
+    if (img.isNull()) {
         img = compositeFrame(doc_->sprite(), frame);
+        const auto& variants = doc_->sprite().paletteVariants();
+        if (paletteVariant_ >= 0 && paletteVariant_ < int(variants.size()))
+            img = applyPaletteVariant(img, variants[size_t(paletteVariant_)]);
+    }
     return img;
+}
+
+void PreviewPanel::setPaletteVariant(int index)
+{
+    if (index == paletteVariant_)
+        return;
+    paletteVariant_ = index;
+    cache_ = QList<QImage>(cache_.size()); // sem mexer na reprodução
+    view_->update();
 }
 
 void PreviewPanel::paintView(QPainter& p, const QRect& area)
