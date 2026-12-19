@@ -255,12 +255,10 @@ void PalettePanel::cellDoubleClicked(int index)
 {
     if (!askColor)
         return;
-    QList<QRgb> colors = doc_->sprite().palette().colors();
-    const auto chosen = askColor(colors.at(index));
+    const auto chosen = askColor(doc_->sprite().palette().colors().at(index));
     if (!chosen || !doc_ || index >= colorCount())
         return;
-    colors[index] = *chosen;
-    setPaletteColors(*doc_, colors, tr("Editar cor"));
+    editPaletteColor(*doc_, index, *chosen); // com a paleta ligada, recolore os pixels também
 }
 
 void PalettePanel::addColor()

@@ -17,6 +17,7 @@
 #include "NewSpriteDialog.h"
 #include "PaletteFiles.h"
 #include "PaletteOps.h"
+#include "PaletteVariantsDialog.h"
 #include "PalettePanel.h"
 #include "Playback.h"
 #include "PreviewPanel.h"
@@ -246,6 +247,13 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
             return std::nullopt;
         return dialog.slices();
     };
+    askPaletteVariants = [this](const std::vector<PaletteVariant>& variants,
+                                int current) -> std::optional<std::vector<PaletteVariant>> {
+        PaletteVariantsDialog dialog(variants, doc_->sprite().palette().colors(), current, this);
+        if (execDialog(dialog) != QDialog::Accepted)
+            return std::nullopt;
+        return dialog.variants();
+    };
     askTag = [this](const FrameTag& initial, bool editing) -> std::optional<TagDialogResult> {
         TagDialog dialog(initial, editing, this);
         if (execDialog(dialog) != QDialog::Accepted)
@@ -442,6 +450,18 @@ void MainWindow::createActions()
     a->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_R));
     a = image->addAction(tr("Gerar rampa de cores…"), this, &MainWindow::onColorRamp);
     a->setObjectName(QStringLiteral("color-ramp"));
+    a = image->addAction(tr("Variações de paleta…"), this, &MainWindow::onEditPaletteVariants);
+    a->setObjectName(QStringLiteral("palette-variants"));
+    a->setToolTip(tr("O mesmo desenho com outras cores (ex.: inimigo vermelho e azul), visto e exportado à parte"));
+    paletteLinkedAction_ = image->addAction(tr("Paleta ligada ao desenho"));
+    paletteLinkedAction_->setObjectName(QStringLiteral("palette-linked"));
+    paletteLinkedAction_->setCheckable(true);
+    paletteLinkedAction_->setToolTip(tr("Editar uma cor da paleta troca essa cor em todos os pixels"));
+    connect(paletteLinkedAction_, &QAction::triggered, this, [this](bool on) {
+        canvas_->finishInteraction();
+        setPaletteLinked(*doc_, on);
+        syncPaletteVariants(); // sem mudança (ou recusado), a marca volta ao estado do documento
+    });
     a = image->addAction(tr("Slices…"), this, &MainWindow::onEditSlices);
     a->setObjectName(QStringLiteral("slices"));
     a->setToolTip(tr("Edita as slices do sprite: nome, retângulo, centro 9-slice e pivô"));
@@ -523,6 +543,16 @@ void MainWindow::createActions()
     showSlicesAction_->setChecked(canvas_->slicesVisible());
     showSlicesAction_->setToolTip(tr("Mostra o contorno, o centro 9-slice e o pivô de cada slice"));
     connect(showSlicesAction_, &QAction::toggled, canvas_, &CanvasView::setSlicesVisible);
+    variantMenu_ = viewMenu_->addMenu(tr("Variação de paleta"));
+    variantMenu_->setObjectName(QStringLiteral("variant-menu"));
+    variantMenu_->menuAction()->setToolTip(tr("Mostra uma variação de paleta no canvas e na Prévia"));
+    variantGroup_ = new QActionGroup(this);
+    variantGroup_->setExclusive(true);
+    originalVariantAction_ = variantMenu_->addAction(tr("Original"));
+    originalVariantAction_->setCheckable(true);
+    originalVariantAction_->setChecked(true);
+    variantGroup_->addAction(originalVariantAction_);
+    connect(originalVariantAction_, &QAction::triggered, this, [this] { showPaletteVariant(-1); });
 
     swapAction_ = new QAction(tr("Trocar cores"), this);
     swapAction_->setShortcut(QKeySequence(Qt::Key_X));
@@ -955,11 +985,15 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
         updateFrameLabel();
     });
     connect(doc_.get(), &Document::onionChanged, this, &MainWindow::syncOnionAction);
+    connect(doc_.get(), &Document::layersChanged, this, &MainWindow::syncPaletteVariants);
     connect(doc_.get(), &Document::sizeChanged, this, [this] {
         updateSizeLabel();
         toolOptionsPanel_->setSpriteSize(doc_->sprite().size());
     });
     syncOnionAction();
+    viewedVariant_ = -1; // documento novo começa nas cores originais
+    viewedVariantName_.clear();
+    syncPaletteVariants();
     updateFrameLabel();
     toolOptionsPanel_->setSpriteSize(doc_->sprite().size());
     QUndoStack* stack = &doc_->undoStack();
@@ -1223,6 +1257,73 @@ void MainWindow::onEditSlices()
     const std::vector<SpriteSlice>& slices = doc_->sprite().slices();
     if (const auto result = askSpriteSlices(slices, slices.empty() ? -1 : 0))
         setSlices(*doc_, *result, tr("Editar slices"));
+}
+
+void MainWindow::onEditPaletteVariants()
+{
+    canvas_->finishInteraction();
+    const std::vector<PaletteVariant> variants = doc_->sprite().paletteVariants();
+    const int current = viewedVariant_ >= 0 ? viewedVariant_ : (variants.empty() ? -1 : 0);
+    const auto result = askPaletteVariants(variants, current);
+    if (!result || !setPaletteVariants(*doc_, *result, tr("Variações de paleta")))
+        return;
+    if (viewedVariant_ < 0 && !doc_->sprite().paletteVariants().empty())
+        statusBar()->showMessage(tr("Para ver uma variação no canvas, use Ver › Variação de paleta."), kStatusMs);
+}
+
+void MainWindow::syncPaletteVariants()
+{
+    if (!doc_ || !variantMenu_)
+        return;
+    const Sprite& sprite = doc_->sprite();
+    {
+        const QSignalBlocker blocker(paletteLinkedAction_);
+        paletteLinkedAction_->setChecked(sprite.paletteLinked());
+    }
+    QStringList names;
+    for (const PaletteVariant& v : sprite.paletteVariants())
+        names.append(v.name);
+    // A variação vista é seguida pelo nome; um nome trocado (mesma quantidade) mantém a posição; se sumiu, Original.
+    int viewed = -1;
+    if (viewedVariant_ >= 0) {
+        viewed = int(names.indexOf(viewedVariantName_));
+        if (viewed < 0 && viewedVariant_ < names.size() && names.size() == variantNames_.size())
+            viewed = viewedVariant_;
+    }
+    if (names != variantNames_) {
+        qDeleteAll(variantActions_);
+        variantActions_.clear();
+        for (int i = 0; i < names.size(); ++i) {
+            QAction* a = variantMenu_->addAction(QString(names[i]).replace(QLatin1Char('&'), QStringLiteral("&&")));
+            a->setCheckable(true);
+            variantGroup_->addAction(a);
+            connect(a, &QAction::triggered, this, [this, i] { showPaletteVariant(i); });
+            variantActions_.append(a);
+        }
+        variantNames_ = names;
+    }
+    setViewedVariant(viewed);
+}
+
+void MainWindow::setViewedVariant(int index)
+{
+    if (index < 0 || index >= variantNames_.size())
+        index = -1;
+    viewedVariant_ = index;
+    viewedVariantName_ = index >= 0 ? variantNames_[index] : QString();
+    canvas_->setPaletteVariant(index);
+    if (previewPanel_)
+        previewPanel_->setPaletteVariant(index);
+    if (QAction* a = index >= 0 ? variantActions_.value(index) : originalVariantAction_)
+        a->setChecked(true);
+}
+
+void MainWindow::showPaletteVariant(int index)
+{
+    setViewedVariant(index);
+    if (viewedVariant_ >= 0)
+        statusBar()->showMessage(tr("Vendo a variação \"%1\". A pintura usa as cores reais.").arg(viewedVariantName_),
+                                 kStatusMs);
 }
 
 void MainWindow::onRotateAny()
@@ -1580,49 +1681,65 @@ void MainWindow::onExport()
         return;
     lastExport_ = *request;
 
-    const Sprite& sprite = doc_->sprite();
+    // "Cada variação": o original e cada variação num arquivo (inclusive com "Cada tag").
+    const bool eachVariant = request->variant == kExportEachVariant;
+    const QStringList paths = eachVariant ? variantExportPaths(doc_->sprite(), request->path)
+                                          : QStringList{request->path};
+    QStringList written;
     QString error;
-    bool ok = false;
-    QString shown = QFileInfo(request->path).fileName();
-    if (request->tag == kExportEachTag) {
-        QStringList written;
-        if (!exportTags(sprite, request->kind, request->path, request->options, request->sheet, &written, &error)) {
+    for (int i = 0; i < paths.size(); ++i) {
+        ExportOptions options = request->options;
+        if (eachVariant)
+            options.paletteVariant = i - 1;
+        if (!exportOne(*request, paths[i], options, &written, &error)) {
             showError(error);
             return;
         }
-        shown = QFileInfo(written.value(0)).fileName();
-        if (written.size() > 1) {
-            const QString count = (request->kind == ExportKind::PngSequence ? tr("%1 sequências") : tr("%1 arquivos"))
-                                      .arg(written.size());
-            shown = tr("%1 (%2 … %3)").arg(count, shown, QFileInfo(written.last()).fileName());
-        }
-        statusBar()->showMessage(tr("Exportado: %1").arg(shown), kStatusMs);
-        return;
     }
-    ExportOptions options = request->options;
-    if (request->tag >= 0 && request->tag < int(sprite.tags().size()))
-        options = tagExportOptions(options, sprite.tags().at(size_t(request->tag)), request->kind);
-    switch (request->kind) {
-    case ExportKind::Spritesheet:
-        ok = exportSpritesheet(sprite, request->path, options, request->sheet, &error);
-        break;
-    case ExportKind::Gif:
-        ok = exportGif(sprite, request->path, options, &error);
-        break;
-    case ExportKind::PngSequence: {
-        ok = exportPngSequence(sprite, request->path, options, &error);
-        const QStringList paths = pngSequencePaths(request->path, int(exportFrameList(sprite, options).size()));
-        shown = QFileInfo(paths.first()).fileName();
-        if (paths.size() > 1)
-            shown = tr("%1 … %2").arg(shown, QFileInfo(paths.last()).fileName());
-        break;
-    }
-    }
-    if (!ok) {
-        showError(error);
-        return;
+    QString shown = QFileInfo(written.value(0)).fileName();
+    if (written.size() > 1) {
+        const QString count = (request->kind == ExportKind::PngSequence ? tr("%1 sequências") : tr("%1 arquivos"))
+                                  .arg(written.size());
+        shown = tr("%1 (%2 … %3)").arg(count, shown, QFileInfo(written.last()).fileName());
+    } else if (request->kind == ExportKind::PngSequence) {
+        ExportOptions options = request->options;
+        if (request->tag >= 0 && request->tag < int(doc_->sprite().tags().size()))
+            options = tagExportOptions(options, doc_->sprite().tags().at(size_t(request->tag)), request->kind);
+        const QStringList sequence =
+            pngSequencePaths(request->path, int(exportFrameList(doc_->sprite(), options).size()));
+        if (sequence.size() > 1)
+            shown = tr("%1 … %2").arg(shown, QFileInfo(sequence.last()).fileName());
     }
     statusBar()->showMessage(tr("Exportado: %1").arg(shown), kStatusMs);
+}
+
+// Uma exportação (uma tag, o intervalo ou cada tag) em path; written recebe os arquivos principais.
+bool MainWindow::exportOne(const ExportRequest& request, const QString& path, const ExportOptions& base,
+                           QStringList* written, QString* error)
+{
+    const Sprite& sprite = doc_->sprite();
+    if (request.tag == kExportEachTag)
+        return exportTags(sprite, request.kind, path, base, request.sheet, written, error);
+    ExportOptions options = base;
+    if (request.tag >= 0 && request.tag < int(sprite.tags().size()))
+        options = tagExportOptions(options, sprite.tags().at(size_t(request.tag)), request.kind);
+    bool ok = false;
+    QString main = path;
+    switch (request.kind) {
+    case ExportKind::Spritesheet:
+        ok = exportSpritesheet(sprite, path, options, request.sheet, error);
+        break;
+    case ExportKind::Gif:
+        ok = exportGif(sprite, path, options, error);
+        break;
+    case ExportKind::PngSequence:
+        ok = exportPngSequence(sprite, path, options, error);
+        main = pngSequencePaths(path, int(exportFrameList(sprite, options).size())).value(0);
+        break;
+    }
+    if (ok)
+        written->append(main);
+    return ok;
 }
 
 // ---- Paletas ----

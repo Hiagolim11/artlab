@@ -41,6 +41,8 @@
 #include "RampDialog.h"
 #include "Rotate.h"
 #include "LayerOps.h"
+#include "PaletteVariants.h"
+#include "PreviewPanel.h"
 #include "LayersPanel.h"
 #include "LospecFetcher.h"
 #include "MainWindow.h"
@@ -787,14 +789,15 @@ private slots:
                               "Prévia", "Abrir recente", "Importar", "PNG…", "Sequência de PNGs…", "Spritesheet…",
                               "Exportar…", "Importar paleta…", "Exportar paleta…", "Limpar lista",
                               "Nenhum arquivo recente", "Preferências…", "Atalhos de teclado…", "Cripta de Pedra", "Grimório Sangrento",
-                              "Completos", "Reduzidos", "Desligados", "Sobre o ArtLab…", "Slices…", "Nova slice da seleção"})
+                              "Completos", "Reduzidos", "Desligados", "Sobre o ArtLab…", "Slices…", "Nova slice da seleção",
+                              "Variações de paleta…", "Paleta ligada ao desenho", "Variação de paleta", "Original"})
             QVERIFY2(findAction(&w, QString::fromUtf8(t)), t);
         QStringList view;
         for (QAction* a : findAction(&w, QStringLiteral("Ver"))->menu()->actions())
             if (!a->isSeparator())
                 view << a->text();
-        QCOMPARE(view, (QStringList{"Ajustar à janela", "100%", "Grade de pixel", "Grade personalizada", "Modo ladrilho", "Slices", "Painéis",
-                                    "Tema", "Efeitos"}));
+        QCOMPARE(view, (QStringList{"Ajustar à janela", "100%", "Grade de pixel", "Grade personalizada", "Modo ladrilho", "Slices",
+                                    "Variação de paleta", "Painéis", "Tema", "Efeitos"}));
         QStringList file;
         for (QAction* a : w.menuBar()->actions().first()->menu()->actions())
             file << (a->isSeparator() ? QStringLiteral("—") : a->text());
@@ -812,6 +815,116 @@ private slots:
         for (QAction* a : findAction(&w, QStringLiteral("Importar"))->menu()->actions())
             importItems << a->text();
         QCOMPARE(importItems, (QStringList{"PNG…", "Sequência de PNGs…", "Spritesheet…", "Imagem de referência…"}));
+    }
+
+    void variantsMenuFollowsDocument()
+    {
+        MainWindow w;
+        auto* edit = w.findChild<QAction*>(QStringLiteral("palette-variants"));
+        QVERIFY(edit);
+        QCOMPARE(edit->text(), QStringLiteral("Variações de paleta…"));
+        auto* menu = w.findChild<QMenu*>(QStringLiteral("variant-menu"));
+        QVERIFY(menu);
+        QCOMPARE(menu->title(), QStringLiteral("Variação de paleta"));
+        const auto items = [&] {
+            QStringList out;
+            for (QAction* a : menu->actions())
+                out << a->text();
+            return out;
+        };
+        QCOMPARE(items(), QStringList{QStringLiteral("Original")});
+        QVERIFY(menu->actions().first()->isChecked());
+
+        int seenCurrent = -2;
+        w.askPaletteVariants = [&](const std::vector<PaletteVariant>& variants, int current) {
+            seenCurrent = current;
+            std::vector<PaletteVariant> out = variants;
+            out.push_back(PaletteVariant{QStringLiteral("Fogo"), {}});
+            out.push_back(PaletteVariant{QStringLiteral("Gelo"), {}});
+            return std::optional<std::vector<PaletteVariant>>(out);
+        };
+        edit->trigger();
+        QCOMPARE(seenCurrent, -1);
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Variações de paleta"));
+        QCOMPARE(items(), (QStringList{QStringLiteral("Original"), QStringLiteral("Fogo"), QStringLiteral("Gelo")}));
+
+        menu->actions().at(2)->trigger();
+        QVERIFY(menu->actions().at(2)->isChecked());
+        QVERIFY(!menu->actions().first()->isChecked());
+        QCOMPARE(w.canvas()->paletteVariant(), 1);
+        QCOMPARE(w.previewPanel()->paletteVariant(), 1);
+        QCOMPARE(w.statusBar()->currentMessage(),
+                 QStringLiteral("Vendo a variação \"Gelo\". A pintura usa as cores reais."));
+        edit->trigger();
+        QCOMPARE(seenCurrent, 1); // o diálogo abre na variação vista
+
+        w.document()->undoStack().undo();
+        w.document()->undoStack().undo();
+        QCOMPARE(items(), QStringList{QStringLiteral("Original")});
+        QVERIFY(menu->actions().first()->isChecked());
+        QCOMPARE(w.canvas()->paletteVariant(), -1);
+        QCOMPARE(w.previewPanel()->paletteVariant(), -1);
+    }
+
+    void paletteLinkedToggleIsUndoable()
+    {
+        MainWindow w;
+        auto* linked = w.findChild<QAction*>(QStringLiteral("palette-linked"));
+        QVERIFY(linked);
+        QCOMPARE(linked->text(), QStringLiteral("Paleta ligada ao desenho"));
+        QVERIFY(linked->isCheckable());
+        QVERIFY(!linked->isChecked());
+        linked->trigger();
+        QVERIFY(linked->isChecked());
+        QVERIFY(w.document()->sprite().paletteLinked());
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Paleta ligada ao desenho"));
+        w.document()->undoStack().undo();
+        QVERIFY(!linked->isChecked());
+        QVERIFY(!w.document()->sprite().paletteLinked());
+        w.document()->undoStack().redo();
+        QVERIFY(linked->isChecked());
+    }
+
+    void exportEachVariantWritesFiles()
+    {
+        QTemporaryDir out;
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        const QRgb red = qRgba(255, 0, 0, 255);
+        const QRgb green = qRgba(0, 255, 0, 255);
+        const QRgb blue = qRgba(0, 0, 255, 255);
+        w.document()->sprite().ensureCel(0, 0).setPixel(0, 0, red);
+        w.document()->sprite().paletteVariants() = {PaletteVariant{QStringLiteral("a"), {{red, green}}},
+                                                    PaletteVariant{QStringLiteral("b"), {{red, blue}}}};
+        const QString base = out.filePath(QStringLiteral("x.png"));
+        w.askExport = [&](const ExportRequest& in) {
+            ExportRequest r = in;
+            r.kind = ExportKind::Spritesheet;
+            r.path = base;
+            r.variant = kExportEachVariant;
+            return std::optional<ExportRequest>(r);
+        };
+        findAction(&w, QStringLiteral("Exportar…"))->trigger();
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+        QCOMPARE(QImage(base).pixel(0, 0), red);
+        QCOMPARE(QImage(out.filePath(QStringLiteral("x_a.png"))).pixel(0, 0), green);
+        QCOMPARE(QImage(out.filePath(QStringLiteral("x_b.png"))).pixel(0, 0), blue);
+        QVERIFY(QFile::exists(out.filePath(QStringLiteral("x_b.json"))));
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Exportado: 3 arquivos (x.png … x_b.png)"));
+
+        w.document()->sprite().tags() = {FrameTag{QStringLiteral("andar"), 0, 0}};
+        w.askExport = [&](const ExportRequest& in) {
+            ExportRequest r = in;
+            r.path = base;
+            r.tag = kExportEachTag;
+            r.variant = kExportEachVariant;
+            return std::optional<ExportRequest>(r);
+        };
+        findAction(&w, QStringLiteral("Exportar…"))->trigger();
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+        QCOMPARE(QImage(out.filePath(QStringLiteral("x_andar.png"))).pixel(0, 0), red);
+        QCOMPARE(QImage(out.filePath(QStringLiteral("x_a_andar.png"))).pixel(0, 0), green);
+        QCOMPARE(QImage(out.filePath(QStringLiteral("x_b_andar.png"))).pixel(0, 0), blue);
     }
 
     void titleShowsModified()

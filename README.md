@@ -128,6 +128,22 @@ edita as que já existem. Em cada slice dá para marcar:
 mudam junto com **Tamanho da tela** e **Redimensionar sprite**, e no JSON saem multiplicadas pela escala da
 exportação.
 
+### Variações de paleta
+
+Uma variação troca cores do desenho sem mexer nele: o mesmo slime em verde, vermelho e azul, ou o herói com outra
+roupa. Em **Imagem › Variações de paleta…** crie uma variação (**Nova** ou **Duplicar**) e, na tabela, clique na
+coluna **Na variação** ao lado de cada cor da paleta para escolher a cor que a substitui. **Restaurar** volta a cor
+escolhida para a original.
+
+- **Ver › Variação de paleta** mostra uma variação no canvas e na Prévia. É só visual: a pintura e o conta-gotas
+  usam as cores reais.
+- Em **Exportar**, o campo **Paleta** exporta o original, uma variação ou **Cada variação num arquivo**
+  (`slime.png`, `slime_vermelho.png`, `slime_azul.png`…; com **Cada tag**, `slime_vermelho_andar.png`).
+- **Imagem › Paleta ligada ao desenho:** com a opção marcada, editar uma cor da paleta (duplo clique) troca essa cor
+  em todos os pixels do sprite e nas variações, num passo só de Desfazer.
+
+As variações e a opção ficam salvas no `.pxa`.
+
 ## Compilar
 
 Precisa de CMake 3.25+, Ninja, um compilador C++20 (GCC 11+, MSVC 2022) e Qt 6.8.
