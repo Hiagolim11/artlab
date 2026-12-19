@@ -45,6 +45,7 @@
 #include "MainWindow.h"
 #include "NewSprite.h"
 #include "PaletteFiles.h"
+#include "PaletteOps.h"
 #include "PalettePanel.h"
 #include "PreferencesDialog.h"
 #include "StartupOptions.h"
@@ -2282,6 +2283,30 @@ private slots:
         QVERIFY(ramp);
         ramp->click();
         QCOMPARE(calls, 1);
+    }
+
+    void colorRampOnFullPalette()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        auto* a = w.findChild<QAction*>(QStringLiteral("color-ramp"));
+        QVERIFY(a);
+        // Paleta com 254 cores cinza-azuladas que a rampa verde não repete.
+        QList<QRgb> colors;
+        for (int i = 0; i < 254; ++i)
+            colors.append(qRgb(i, i, 255));
+        QVERIFY(setPaletteColors(*w.document(), colors, QStringLiteral("x")));
+        RampOptions o;
+        o.base = qRgb(17, 140, 99);
+        w.askRamp = [&](QRgb) { return std::optional<RampOptions>(o); };
+        a->trigger();
+        QCOMPARE(w.document()->sprite().palette().colors().size(), 256);
+        QCOMPARE(w.statusBar()->currentMessage(),
+                 QStringLiteral("2 cores adicionadas à paleta; ela chegou a 256 cores."));
+        o.base = qRgb(200, 60, 20);
+        a->trigger();
+        QCOMPARE(w.document()->sprite().palette().colors().size(), 256);
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("A paleta está cheia (256 cores)."));
     }
 
     void replaceColorActionRecolors()

@@ -1008,11 +1008,24 @@ void MainWindow::onColorRamp()
     const auto o = askRamp(swatches_->primary());
     if (!o)
         return;
-    const int n = addPaletteColors(*doc_, colorRamp(*o), tr("Adicionar rampa"));
-    statusBar()->showMessage(n == 0   ? tr("As cores já estão na paleta.")
-                             : n == 1 ? tr("1 cor adicionada à paleta")
-                                      : tr("%1 cores adicionadas à paleta").arg(n),
-                             kStatusMs);
+    // Quantas cores da rampa faltam na paleta: se entrarem menos, a paleta encheu.
+    const QList<QRgb> ramp = colorRamp(*o);
+    QList<QRgb> fresh;
+    for (QRgb c : ramp)
+        if (!doc_->sprite().palette().colors().contains(c) && !fresh.contains(c))
+            fresh.append(c);
+    const int n = addPaletteColors(*doc_, ramp, tr("Adicionar rampa"));
+    QString message;
+    if (fresh.isEmpty())
+        message = tr("As cores já estão na paleta.");
+    else if (n == 0)
+        message = tr("A paleta está cheia (%1 cores).").arg(kMaxPaletteColors);
+    else {
+        message = n == 1 ? tr("1 cor adicionada à paleta") : tr("%1 cores adicionadas à paleta").arg(n);
+        if (n < fresh.size())
+            message += tr("; ela chegou a %1 cores.").arg(kMaxPaletteColors);
+    }
+    statusBar()->showMessage(message, kStatusMs);
 }
 
 void MainWindow::updateTitle()
