@@ -123,6 +123,10 @@ QJsonObject projectJson(const Sprite& s)
             layer.insert("reference", referencePath(l));
         if (info.blend != BlendMode::Normal)
             layer.insert("blend", blendKey(info.blend));
+        if (info.group)
+            layer.insert("group", true);
+        if (info.groupId > 0)
+            layer.insert("groupId", info.groupId);
         if (!snapshot[size_t(l)].links.empty()) {
             // Cada cel continua com o próprio PNG (versões antigas abrem); "links" só diz quais são a mesma.
             QJsonArray links;
@@ -314,6 +318,8 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
         info.locked = o.value("locked").toBool(false);
         info.opacityPercent = qBound(0, o.value("opacity").toInt(100), 100);
         info.blend = blendFromKey(o.value("blend").toString());
+        info.group = o.value("group").toBool(false);
+        info.groupId = o.value("groupId").toInt(0);
         if (o.contains("reference")) {
             // O tamanho vem do cabeçalho do PNG, antes de decodificar; conta no mesmo limite de memória das cels.
             QByteArray png;
@@ -387,6 +393,8 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
     std::stable_sort(sprite->tags().begin(), sprite->tags().end(),
                      [](const FrameTag& a, const FrameTag& b) { return a.from < b.from; });
 
+    sprite->normalizeGroups(); // número de grupo fora do lugar vira camada solta
+
     // Extrai os PNGs em ordem (o leitor do zip é de uma thread só) e decodifica em paralelo.
     struct CelData
     {
@@ -401,7 +409,7 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
         const QJsonObject o = v.toObject();
         CelData cel{o.value("layer").toInt(-1), o.value("frame").toInt(-1), {}, {}};
         if (cel.layer < 0 || cel.layer >= sprite->layerCount() || cel.frame < 0 || cel.frame >= sprite->frameCount()
-            || sprite->layer(cel.layer).isReference())
+            || sprite->layer(cel.layer).isReference() || sprite->isGroup(cel.layer))
             return fail();
         if (!extract(&zip, o.value("file").toString(), &cel.png))
             return fail();

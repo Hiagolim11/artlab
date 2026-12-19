@@ -43,7 +43,7 @@ std::optional<QRgb> referenceColorAt(const Sprite& sprite, QPointF p)
 {
     for (int l = sprite.layerCount() - 1; l >= 0; --l) {
         const LayerInfo& info = sprite.layer(l);
-        if (!info.isReference() || !info.visible || info.opacityPercent <= 0)
+        if (!info.isReference() || !sprite.layerShown(l) || info.opacityPercent <= 0)
             continue;
         const QImage& image = info.referenceImage;
         const QRectF r = referenceRect(image.size(), sprite.size());

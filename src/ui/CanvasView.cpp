@@ -716,7 +716,7 @@ void CanvasView::drawReferences(QPainter& p, const QRectF& spriteRect, bool behi
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
     for (int l = 0; l < s.layerCount(); ++l) {
         const LayerInfo& info = s.layer(l);
-        if (!info.isReference() || !info.visible || info.opacityPercent <= 0 || referenceBehind(s, l) != behind)
+        if (!info.isReference() || !s.layerShown(l) || info.opacityPercent <= 0 || referenceBehind(s, l) != behind)
             continue;
         const QImage& image = info.referenceImage;
         const QRectF r = referenceRect(image.size(), s.size());

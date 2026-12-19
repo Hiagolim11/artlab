@@ -20,6 +20,10 @@ struct LayerInfo
     bool locked = false;
     int opacityPercent = 100;
     BlendMode blend = BlendMode::Normal;
+    // Linha de grupo: não tem pixels; o grupo são as camadas logo abaixo dela com o mesmo groupId.
+    bool group = false;
+    // No grupo: número único > 0. Numa camada: o número do grupo em que está (0 = solta).
+    int groupId = 0;
     // Não nula = camada de referência (ver Reference.h): a imagem vale para todos os quadros e as cels ficam vazias.
     QImage referenceImage;
 
@@ -105,8 +109,20 @@ public:
     // cel nula ou exatamente desse tamanho.
     void restoreSized(QSize size, SpriteStructure structure);
 
-    // A cel existe e a camada pode ser editada (visível e destravada).
+    // A cel existe e a camada pode ser editada: visível, destravada, não é referência nem linha de grupo, e o
+    // grupo dela (se houver) está visível e destravado.
     bool isEditable(int layer, int frame) const;
+
+    // Grupos de um nível (ver LayerInfo::group). restoreLayers e normalizeGroups garantem que as camadas de um
+    // grupo ficam logo abaixo dele; uma camada com groupId fora disso vira solta.
+    bool isGroup(int layer) const;
+    // Índice da linha do grupo da camada, ou -1 (solta, linha de grupo ou índice inválido).
+    int groupOf(int layer) const;
+    // A camada mais baixa do grupo; a própria linha se o grupo está vazio.
+    int groupBottom(int group) const;
+    // Visível e, se estiver num grupo, o grupo também.
+    bool layerShown(int layer) const;
+    void normalizeGroups();
 
     // Numa cel ligada, ensureCel e setCel mudam a imagem de todos os quadros ligados.
     const QImage& cel(int layer, int frame) const;
