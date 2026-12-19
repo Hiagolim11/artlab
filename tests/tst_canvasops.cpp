@@ -3,6 +3,7 @@
 #include "CanvasOps.h"
 #include "Document.h"
 #include "Sprite.h"
+#include "SpriteSlices.h"
 
 class TstCanvasOps : public QObject
 {
@@ -30,6 +31,46 @@ class TstCanvasOps : public QObject
     }
 
 private slots:
+    void resizeCanvasMovesSlices()
+    {
+        make(16, 16);
+        SpriteSlice a;
+        a.name = QStringLiteral("a");
+        a.bounds = QRect(2, 2, 4, 4);
+        SpriteSlice b;
+        b.name = QStringLiteral("b");
+        b.bounds = QRect(10, 10, 4, 4);
+        s().slices() = {a, b};
+        QVERIFY(resizeCanvas(*doc, {20, 20}, CanvasAnchor{1, 1}));
+        QCOMPARE(s().slices().size(), size_t(2));
+        QCOMPARE(s().slices()[0].bounds, QRect(4, 4, 4, 4));
+        QVERIFY(resizeCanvas(*doc, {8, 8}, CanvasAnchor{0, 0}));
+        QCOMPARE(s().slices().size(), size_t(1));
+        QCOMPARE(s().slices()[0].name, QStringLiteral("a"));
+        doc->undoStack().undo();
+        doc->undoStack().undo();
+        QCOMPARE(s().slices().size(), size_t(2));
+        QCOMPARE(s().slices()[0], a);
+        QCOMPARE(s().slices()[1], b);
+    }
+
+    void scaleSpriteScalesSlices()
+    {
+        make(16, 16);
+        SpriteSlice a;
+        a.name = QStringLiteral("a");
+        a.bounds = QRect(2, 2, 4, 4);
+        a.center = QRect(1, 1, 2, 2);
+        a.pivot = QPoint(2, 4);
+        s().slices() = {a};
+        QVERIFY(scaleSprite(*doc, {32, 32}));
+        QCOMPARE(s().slices()[0].bounds, QRect(4, 4, 8, 8));
+        QCOMPARE(*s().slices()[0].center, QRect(2, 2, 4, 4));
+        QCOMPARE(*s().slices()[0].pivot, QPoint(4, 8));
+        doc->undoStack().undo();
+        QCOMPARE(s().slices()[0], a);
+    }
+
     void resizeKeepsLinks()
     {
         make(4, 4);

@@ -192,12 +192,30 @@ QByteArray spritesheetJson(const Sprite& sprite, const ExportOptions& options, c
                                 {"direction", tagDirectionKey(t.direction)},
                                 {"color", QColor::fromRgba(t.color).name(QColor::HexRgb) + QStringLiteral("ff")}});
     }
+    // Slices no formato do Aseprite: uma chave no quadro 0 (vale para todos), tudo multiplicado pela escala.
+    const int scale = clampScale(options.scale);
+    const auto rectJson = [scale](const QRect& r) {
+        return QJsonObject{{"x", r.x() * scale}, {"y", r.y() * scale}, {"w", r.width() * scale},
+                           {"h", r.height() * scale}};
+    };
+    QJsonArray slices;
+    for (const SpriteSlice& slice : sprite.slices()) {
+        QJsonObject key{{"frame", 0}, {"bounds", rectJson(slice.bounds)}};
+        if (slice.center)
+            key.insert("center", rectJson(*slice.center));
+        if (slice.pivot)
+            key.insert("pivot", QJsonObject{{"x", slice.pivot->x() * scale}, {"y", slice.pivot->y() * scale}});
+        slices.append(QJsonObject{{"name", slice.name},
+                                  {"color", QColor::fromRgba(slice.color).name(QColor::HexRgb) + QStringLiteral("ff")},
+                                  {"keys", QJsonArray{key}}});
+    }
     const QJsonObject meta{
         {"app", "ArtLab"},
         {"image", imageFileName},
         {"size", QJsonObject{{"w", sheetSize.width()}, {"h", sheetSize.height()}}},
-        {"scale", clampScale(options.scale)},
+        {"scale", scale},
         {"frameTags", tags},
+        {"slices", slices},
     };
     return QJsonDocument(QJsonObject{{"frames", list}, {"meta", meta}}).toJson(QJsonDocument::Indented);
 }

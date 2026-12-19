@@ -322,3 +322,26 @@ bool removeTag(Document& doc, int index)
     push(doc, std::move(before), std::move(next), tr("Apagar tag"));
     return true;
 }
+
+bool setSlices(Document& doc, std::vector<SpriteSlice> slices, const QString& text)
+{
+    const QSize size = doc.sprite().size();
+    std::vector<SpriteSlice> clean;
+    for (SpriteSlice& slice : slices) {
+        if (int(clean.size()) >= kMaxSlices)
+            break;
+        std::optional<SpriteSlice> s = clampSlice(std::move(slice), size);
+        if (!s)
+            continue;
+        if (s->name.trimmed().isEmpty())
+            s->name = tr("Slice %1").arg(clean.size() + 1);
+        clean.push_back(std::move(*s));
+    }
+    if (clean == doc.sprite().slices())
+        return false;
+    SpriteStructure before = beginEdit(doc);
+    SpriteStructure next = before;
+    next.slices = std::move(clean);
+    push(doc, std::move(before), std::move(next), text);
+    return true;
+}

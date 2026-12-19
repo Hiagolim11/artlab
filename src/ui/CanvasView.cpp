@@ -195,6 +195,14 @@ void CanvasView::setGridVisible(bool on)
     update();
 }
 
+void CanvasView::setSlicesVisible(bool on)
+{
+    if (on == slicesVisible_)
+        return;
+    slicesVisible_ = on;
+    update();
+}
+
 void CanvasView::setCustomGrid(int cell)
 {
     cell = std::max(cell, 0);
@@ -584,6 +592,9 @@ void CanvasView::paintEvent(QPaintEvent* ev)
         }
     }
 
+    if (slicesVisible_)
+        drawSlices(p);
+
     // Seleção (qualquer formato): tracejado preto sobre linha branca, por dentro dos pixels.
     const QRegion sel = doc_->selection();
     if (!sel.isEmpty()) {
@@ -705,6 +716,55 @@ void CanvasView::pick(QPoint pixel, bool primary)
             return;
         }
     emit colorPicked(*c, primary);
+}
+
+// Contorno na cor da slice (borda de baixo/direita um pixel de tela para dentro, como a seleção), linhas do centro
+// 9-slice tracejadas, pivô em cruz (11 px de tela) com sombra preta e o nome em cima quando a slice tem ao menos
+// 24 px na tela.
+void CanvasView::drawSlices(QPainter& p)
+{
+    const int z = view_.zoom();
+    const QPointF o = view_.offset();
+    const auto wx = [&](int x) { return std::floor(o.x() + x * z); };
+    const auto wy = [&](int y) { return std::floor(o.y() + y * z); };
+    const QFontMetrics metrics(p.font());
+    p.setBrush(Qt::NoBrush);
+    for (const SpriteSlice& slice : doc_->sprite().slices()) {
+        const QRect& b = slice.bounds;
+        const QColor color = QColor::fromRgb(slice.color);
+        const qreal left = wx(b.left());
+        const qreal top = wy(b.top());
+        const qreal right = wx(b.left() + b.width()) - 1;
+        const qreal bottom = wy(b.top() + b.height()) - 1;
+        p.setPen(QPen(color, 0));
+        p.drawRect(QRectF(QPointF(left, top), QPointF(right, bottom)));
+        if (slice.center) {
+            QPen dash(color, 0, Qt::CustomDashLine);
+            dash.setDashPattern({3, 2});
+            p.setPen(dash);
+            const QRect c = slice.center->translated(b.topLeft());
+            for (const int x : {c.left(), c.left() + c.width()})
+                p.drawLine(QPointF(wx(x), top), QPointF(wx(x), bottom));
+            for (const int y : {c.top(), c.top() + c.height()})
+                p.drawLine(QPointF(left, wy(y)), QPointF(right, wy(y)));
+        }
+        if (slice.pivot) {
+            const QPointF at(wx(b.left() + slice.pivot->x()), wy(b.top() + slice.pivot->y()));
+            const QLineF across(at - QPointF(5, 0), at + QPointF(5, 0));
+            const QLineF down(at - QPointF(0, 5), at + QPointF(0, 5));
+            p.setPen(QPen(Qt::black, 3));
+            p.drawLine(across);
+            p.drawLine(down);
+            p.setPen(QPen(color, 0));
+            p.drawLine(across);
+            p.drawLine(down);
+        }
+        if (right - left + 1 >= 24 && !slice.name.isEmpty()) {
+            p.setPen(color);
+            const qreal baseline = top >= metrics.height() ? top - metrics.descent() - 1 : top + metrics.ascent() + 1;
+            p.drawText(QPointF(left + 2, baseline), metrics.elidedText(slice.name, Qt::ElideRight, int(right - left)));
+        }
+    }
 }
 
 void CanvasView::drawReferences(QPainter& p, const QRectF& spriteRect, bool behind, QHash<qint64, QImage>& used)

@@ -33,6 +33,7 @@
 #include "RotateDialog.h"
 #include "ShortcutsDialog.h"
 #include "SpriteSizeDialog.h"
+#include "SpriteSlicesDialog.h"
 #include "Sprite.h"
 #include "TimelinePanel.h"
 #include "ToolOptionsPanel.h"
@@ -238,6 +239,13 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
         lastRotate_ = dialog.options();
         return lastRotate_;
     };
+    askSpriteSlices = [this](const std::vector<SpriteSlice>& slices,
+                             int current) -> std::optional<std::vector<SpriteSlice>> {
+        SpriteSlicesDialog dialog(slices, doc_->sprite().size(), current, this);
+        if (execDialog(dialog) != QDialog::Accepted)
+            return std::nullopt;
+        return dialog.slices();
+    };
     askTag = [this](const FrameTag& initial, bool editing) -> std::optional<TagDialogResult> {
         TagDialog dialog(initial, editing, this);
         if (execDialog(dialog) != QDialog::Accepted)
@@ -406,6 +414,9 @@ void MainWindow::createActions()
     a = edit->addAction(tr("Novo pincel da seleção"), this, &MainWindow::onBrushFromSelection);
     a->setObjectName(QStringLiteral("brush-from-selection"));
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
+    a = edit->addAction(tr("Nova slice da seleção"), this, &MainWindow::onSliceFromSelection);
+    a->setObjectName(QStringLiteral("slice-from-selection"));
+    a->setToolTip(tr("Região com nome para a engine (9-slice e pivô); sem seleção, o sprite inteiro"));
     edit->addSeparator();
     a = edit->addAction(tr("Preferências…"), this, &MainWindow::onPreferences);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Comma));
@@ -431,6 +442,9 @@ void MainWindow::createActions()
     a->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_R));
     a = image->addAction(tr("Gerar rampa de cores…"), this, &MainWindow::onColorRamp);
     a->setObjectName(QStringLiteral("color-ramp"));
+    a = image->addAction(tr("Slices…"), this, &MainWindow::onEditSlices);
+    a->setObjectName(QStringLiteral("slices"));
+    a->setToolTip(tr("Edita as slices do sprite: nome, retângulo, centro 9-slice e pivô"));
     image->addSeparator();
     a = image->addAction(tr("Tamanho da tela…"), this, &MainWindow::onCanvasSize);
     a->setObjectName(QStringLiteral("canvas-size"));
@@ -503,6 +517,12 @@ void MainWindow::createActions()
     a->setChecked(canvas_->isTiled());
     a->setToolTip(tr("Repete o quadro 3×3 e deixa os traços atravessarem as bordas"));
     connect(a, &QAction::toggled, canvas_, &CanvasView::setTiled);
+    showSlicesAction_ = viewMenu_->addAction(tr("Slices"));
+    showSlicesAction_->setObjectName(QStringLiteral("show-slices"));
+    showSlicesAction_->setCheckable(true);
+    showSlicesAction_->setChecked(canvas_->slicesVisible());
+    showSlicesAction_->setToolTip(tr("Mostra o contorno, o centro 9-slice e o pivô de cada slice"));
+    connect(showSlicesAction_, &QAction::toggled, canvas_, &CanvasView::setSlicesVisible);
 
     swapAction_ = new QAction(tr("Trocar cores"), this);
     swapAction_->setShortcut(QKeySequence(Qt::Key_X));
@@ -1174,6 +1194,35 @@ void MainWindow::onBrushFromSelection()
     canvas_->setToolOptions(toolOptionsPanel_->options());
     canvas_->setTool(Tool::Pencil);
     statusBar()->showMessage(tr("Pincel personalizado: %1×%2 px").arg(image.width()).arg(image.height()), kStatusMs);
+}
+
+void MainWindow::onSliceFromSelection()
+{
+    canvas_->finishInteraction();
+    const Sprite& sprite = doc_->sprite();
+    std::vector<SpriteSlice> slices = sprite.slices();
+    if (int(slices.size()) >= kMaxSlices) {
+        statusBar()->showMessage(tr("Limite de %1 slices.").arg(kMaxSlices), kStatusMs);
+        return;
+    }
+    const QRect whole(QPoint(0, 0), sprite.size());
+    const QRect area = doc_->selection().boundingRect().intersected(whole);
+    SpriteSlice slice;
+    slice.name = tr("Slice %1").arg(slices.size() + 1);
+    slice.color = defaultSliceColor(int(slices.size()));
+    slice.bounds = area.isEmpty() ? whole : area;
+    slices.push_back(slice);
+    const auto result = askSpriteSlices(slices, int(slices.size()) - 1);
+    if (result && setSlices(*doc_, *result, tr("Nova slice")))
+        showSlicesAction_->setChecked(true);
+}
+
+void MainWindow::onEditSlices()
+{
+    canvas_->finishInteraction();
+    const std::vector<SpriteSlice>& slices = doc_->sprite().slices();
+    if (const auto result = askSpriteSlices(slices, slices.empty() ? -1 : 0))
+        setSlices(*doc_, *result, tr("Editar slices"));
 }
 
 void MainWindow::onRotateAny()

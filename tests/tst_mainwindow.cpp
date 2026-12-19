@@ -57,6 +57,7 @@
 #include "RegionOps.h"
 #include "Shortcuts.h"
 #include "Sprite.h"
+#include "SpriteSlices.h"
 #include "StrokeSession.h"
 #include "TagDialog.h"
 #include "Tags.h"
@@ -786,13 +787,13 @@ private slots:
                               "Prévia", "Abrir recente", "Importar", "PNG…", "Sequência de PNGs…", "Spritesheet…",
                               "Exportar…", "Importar paleta…", "Exportar paleta…", "Limpar lista",
                               "Nenhum arquivo recente", "Preferências…", "Atalhos de teclado…", "Cripta de Pedra", "Grimório Sangrento",
-                              "Completos", "Reduzidos", "Desligados", "Sobre o ArtLab…"})
+                              "Completos", "Reduzidos", "Desligados", "Sobre o ArtLab…", "Slices…", "Nova slice da seleção"})
             QVERIFY2(findAction(&w, QString::fromUtf8(t)), t);
         QStringList view;
         for (QAction* a : findAction(&w, QStringLiteral("Ver"))->menu()->actions())
             if (!a->isSeparator())
                 view << a->text();
-        QCOMPARE(view, (QStringList{"Ajustar à janela", "100%", "Grade de pixel", "Grade personalizada", "Modo ladrilho", "Painéis",
+        QCOMPARE(view, (QStringList{"Ajustar à janela", "100%", "Grade de pixel", "Grade personalizada", "Modo ladrilho", "Slices", "Painéis",
                                     "Tema", "Efeitos"}));
         QStringList file;
         for (QAction* a : w.menuBar()->actions().first()->menu()->actions())
@@ -804,7 +805,8 @@ private slots:
         for (QAction* a : findAction(&w, QStringLiteral("Editar"))->menu()->actions())
             edit << (a->isSeparator() ? QStringLiteral("—") : a->text());
         QCOMPARE(edit, (QStringList{"Desfazer", "Refazer", "—", "Recortar", "Copiar", "Colar", "Apagar", "—",
-                                    "Selecionar tudo", "Desmarcar", "Inverter seleção", "Novo pincel da seleção", "—",
+                                    "Selecionar tudo", "Desmarcar", "Inverter seleção", "Novo pincel da seleção",
+                                    "Nova slice da seleção", "—",
                                     "Preferências…", "Atalhos de teclado…"}));
         QStringList importItems;
         for (QAction* a : findAction(&w, QStringLiteral("Importar"))->menu()->actions())
@@ -2311,6 +2313,103 @@ private slots:
         a->trigger();
         QCOMPARE(w.document()->sprite().palette().colors().size(), 256);
         QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("A paleta está cheia (256 cores)."));
+    }
+
+    void sliceFromSelectionCreates()
+    {
+        MainWindow w;
+        QVERIFY(showActive(w));
+        auto* a = w.findChild<QAction*>(QStringLiteral("slice-from-selection"));
+        QVERIFY(a);
+        QCOMPARE(a->text(), QStringLiteral("Nova slice da seleção"));
+        auto* show = w.findChild<QAction*>(QStringLiteral("show-slices"));
+        QVERIFY(show);
+        show->setChecked(false);
+        std::vector<SpriteSlice> seen;
+        int seenCurrent = -2;
+        w.askSpriteSlices = [&](const std::vector<SpriteSlice>& slices, int current) {
+            seen = slices;
+            seenCurrent = current;
+            return std::optional<std::vector<SpriteSlice>>(slices);
+        };
+        w.document()->setSelection(QRect(2, 3, 4, 5));
+        a->trigger();
+        QCOMPARE(seen.size(), size_t(1));
+        QCOMPARE(seenCurrent, 0);
+        QCOMPARE(seen[0].bounds, QRect(2, 3, 4, 5));
+        QCOMPARE(seen[0].name, QStringLiteral("Slice 1"));
+        QCOMPARE(w.document()->sprite().slices().size(), size_t(1));
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Nova slice"));
+        QVERIFY(show->isChecked());
+        QVERIFY(w.canvas()->slicesVisible());
+        w.document()->undoStack().undo();
+        QVERIFY(w.document()->sprite().slices().empty());
+    }
+
+    void sliceWithoutSelectionCoversSprite()
+    {
+        MainWindow w;
+        std::vector<SpriteSlice> seen;
+        w.askSpriteSlices = [&](const std::vector<SpriteSlice>& slices, int) {
+            seen = slices;
+            return std::optional<std::vector<SpriteSlice>>();
+        };
+        w.findChild<QAction*>(QStringLiteral("slice-from-selection"))->trigger();
+        QCOMPARE(seen.size(), size_t(1));
+        QCOMPARE(seen[0].bounds, QRect(QPoint(0, 0), w.document()->sprite().size()));
+        QVERIFY(w.document()->sprite().slices().empty()); // cancelou
+        QCOMPARE(w.document()->undoStack().count(), 0);
+
+        SpriteSlice one;
+        one.name = QStringLiteral("x");
+        one.bounds = QRect(0, 0, 1, 1);
+        w.document()->sprite().slices() = std::vector<SpriteSlice>(size_t(kMaxSlices), one);
+        seen.clear();
+        w.findChild<QAction*>(QStringLiteral("slice-from-selection"))->trigger();
+        QVERIFY(seen.empty());
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Limite de 256 slices."));
+    }
+
+    void slicesDialogCancelChangesNothing()
+    {
+        MainWindow w;
+        auto* a = w.findChild<QAction*>(QStringLiteral("slices"));
+        QVERIFY(a);
+        QCOMPARE(a->text(), QStringLiteral("Slices…"));
+        int seenCurrent = -2;
+        std::optional<std::vector<SpriteSlice>> answer;
+        w.askSpriteSlices = [&](const std::vector<SpriteSlice>&, int current) {
+            seenCurrent = current;
+            return answer;
+        };
+        a->trigger();
+        QCOMPARE(seenCurrent, -1);
+        QCOMPARE(w.document()->undoStack().count(), 0);
+
+        SpriteSlice s;
+        s.name = QStringLiteral("pe");
+        s.bounds = QRect(0, 0, 2, 2);
+        QVERIFY(setSlices(*w.document(), {s}, QStringLiteral("Nova slice")));
+        a->trigger();
+        QCOMPARE(seenCurrent, 0);
+        QCOMPARE(w.document()->undoStack().count(), 1);
+        s.pivot = QPoint(1, 2);
+        answer = std::vector<SpriteSlice>{s};
+        a->trigger();
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Editar slices"));
+        QCOMPARE(*w.document()->sprite().slices()[0].pivot, QPoint(1, 2));
+    }
+
+    void showSlicesToggle()
+    {
+        MainWindow w;
+        auto* show = w.findChild<QAction*>(QStringLiteral("show-slices"));
+        QVERIFY(show);
+        QVERIFY(show->isCheckable());
+        QVERIFY(show->isChecked());
+        QVERIFY(w.canvas()->slicesVisible());
+        show->setChecked(false);
+        QVERIFY(!w.canvas()->slicesVisible());
     }
 
     void brushFromSelection()

@@ -11,6 +11,7 @@
 
 #include "Blend.h"
 #include "Palette.h"
+#include "SpriteSlices.h"
 #include "Tags.h"
 
 struct LayerInfo
@@ -57,12 +58,13 @@ struct LayerData
     std::vector<int> links = {};
 };
 
-// Camadas, quadros e tags inteiros, para desfazer operações de quadro.
+// Camadas, quadros, tags e slices inteiros, para desfazer operações de quadro.
 struct SpriteStructure
 {
     std::vector<LayerData> layers;
     std::vector<FrameInfo> frames;
     std::vector<FrameTag> tags;
+    std::vector<SpriteSlice> slices;
 };
 
 class Sprite
@@ -138,6 +140,9 @@ public:
     // Tags de animação, ordenadas por from e sem sobreposição (FrameOps garante).
     std::vector<FrameTag>& tags() { return tags_; }
     const std::vector<FrameTag>& tags() const { return tags_; }
+    // Slices (regiões para a engine), na ordem da lista; setSlices e as operações de tela as mantêm dentro do sprite.
+    std::vector<SpriteSlice>& slices() { return slices_; }
+    const std::vector<SpriteSlice>& slices() const { return slices_; }
 
     OnionSettings& onion() { return onion_; }
     const OnionSettings& onion() const { return onion_; }
@@ -154,4 +159,5 @@ private:
     Palette palette_;
     OnionSettings onion_;
     std::vector<FrameTag> tags_;
+    std::vector<SpriteSlice> slices_;
 };

@@ -2,6 +2,7 @@
 
 #include "NewSprite.h"
 #include "Sprite.h"
+#include "SpriteSlices.h"
 
 class TstSprite : public QObject
 {
@@ -34,6 +35,27 @@ class TstSprite : public QObject
     }
 
 private slots:
+    void slicesTravelWithStructure()
+    {
+        auto s = Sprite::create(8, 8);
+        SpriteSlice a;
+        a.name = QStringLiteral("botao");
+        a.bounds = QRect(1, 1, 4, 4);
+        a.center = QRect(1, 1, 2, 2);
+        a.pivot = QPoint(2, 4);
+        s->slices().push_back(a);
+        SpriteStructure snap = s->structureSnapshot();
+        QCOMPARE(snap.slices.size(), size_t(1));
+        QCOMPARE(snap.slices.front(), a);
+        s->slices().clear();
+        s->restoreStructure(snap);
+        QCOMPARE(s->slices().size(), size_t(1));
+        QCOMPARE(s->slices().front(), a);
+        const Sprite copy(*s);
+        QCOMPARE(copy.slices().size(), size_t(1));
+        QCOMPARE(copy.slices().front(), a);
+    }
+
     void groupHelpers()
     {
         auto s = withGroups({{false, 7}, {false, 7}, {true, 7}, {false, 0}});

@@ -70,6 +70,90 @@ bool hexToColor(const QString& hex, QRgb* out)
     return true;
 }
 
+QJsonObject rectToJson(const QRect& r)
+{
+    return QJsonObject{{"x", r.x()}, {"y", r.y()}, {"w", r.width()}, {"h", r.height()}};
+}
+
+// Inteiro pequeno (nada de contas que estourem com ele); nullopt se faltar ou não for número.
+std::optional<int> smallInt(const QJsonValue& value)
+{
+    constexpr int kLimit = 1 << 16;
+    if (!value.isDouble())
+        return std::nullopt;
+    const int v = value.toInt(kLimit + 1);
+    if (v < -kLimit || v > kLimit)
+        return std::nullopt;
+    return v;
+}
+
+std::optional<QRect> jsonToRect(const QJsonObject& o)
+{
+    const auto x = smallInt(o.value("x"));
+    const auto y = smallInt(o.value("y"));
+    const auto w = smallInt(o.value("w"));
+    const auto h = smallInt(o.value("h"));
+    if (!x || !y || !w || !h)
+        return std::nullopt;
+    return QRect(*x, *y, *w, *h);
+}
+
+std::optional<QPoint> jsonToPoint(const QJsonObject& o)
+{
+    const auto x = smallInt(o.value("x"));
+    const auto y = smallInt(o.value("y"));
+    if (!x || !y)
+        return std::nullopt;
+    return QPoint(*x, *y);
+}
+
+QJsonArray slicesToJson(const std::vector<SpriteSlice>& slices)
+{
+    QJsonArray out;
+    for (const SpriteSlice& slice : slices) {
+        QJsonObject o = rectToJson(slice.bounds);
+        o.insert("name", slice.name);
+        o.insert("color", colorToHex(slice.color));
+        if (slice.center)
+            o.insert("center", rectToJson(*slice.center));
+        if (slice.pivot)
+            o.insert("pivot", QJsonObject{{"x", slice.pivot->x()}, {"y", slice.pivot->y()}});
+        out.append(o);
+    }
+    return out;
+}
+
+// Uma slice inválida (sem retângulo, fora do sprite, não-objeto) é ignorada sozinha; as válidas passam por
+// clampSlice. Nome vazio vira "Slice N"; depois de kMaxSlices, o resto é ignorado.
+void readSlices(const QJsonArray& list, Sprite& sprite)
+{
+    std::vector<SpriteSlice>& slices = sprite.slices();
+    for (const QJsonValue& v : list) {
+        if (int(slices.size()) >= kMaxSlices)
+            break;
+        if (!v.isObject())
+            continue;
+        const QJsonObject o = v.toObject();
+        const std::optional<QRect> bounds = jsonToRect(o);
+        if (!bounds)
+            continue;
+        SpriteSlice slice;
+        slice.name = o.value("name").toString();
+        slice.bounds = *bounds;
+        QRgb color = 0;
+        if (hexToColor(o.value("color").toString(), &color))
+            slice.color = color;
+        slice.center = jsonToRect(o.value("center").toObject());
+        slice.pivot = jsonToPoint(o.value("pivot").toObject());
+        std::optional<SpriteSlice> clean = clampSlice(std::move(slice), sprite.size());
+        if (!clean)
+            continue;
+        if (clean->name.trimmed().isEmpty())
+            clean->name = tr("Slice %1").arg(slices.size() + 1);
+        slices.push_back(std::move(*clean));
+    }
+}
+
 // Roda body(i) para i em [0, n) em várias threads (QImage e os codecs PNG do Qt são reentrantes).
 template <class F>
 void parallelFor(int n, F body)
@@ -168,6 +252,7 @@ QJsonObject projectJson(const Sprite& s)
                                              {"after", o.after},
                                              {"opacity", o.opacityPercent}}},
                        {"tags", tags},
+                       {"slices", slicesToJson(s.slices())},
                        {"cels", cels}};
 }
 
@@ -392,6 +477,8 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
     }
     std::stable_sort(sprite->tags().begin(), sprite->tags().end(),
                      [](const FrameTag& a, const FrameTag& b) { return a.from < b.from; });
+
+    readSlices(root.value("slices").toArray(), *sprite);
 
     sprite->normalizeGroups(); // número de grupo fora do lugar vira camada solta
 
