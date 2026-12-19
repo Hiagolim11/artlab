@@ -10,6 +10,7 @@
 #include <QSpinBox>
 
 #include "ExportDialog.h"
+#include "PaletteVariants.h"
 #include "SliceDialog.h"
 #include "Sprite.h"
 
@@ -323,6 +324,45 @@ private slots:
         QCOMPARE(frames->itemText(0), QStringLiteral("Intervalo"));
         QVERIFY(!frames->isEnabled());
         QCOMPARE(d.request().tag, -1);
+    }
+
+    void paletteComboChoosesVariant()
+    {
+        auto sprite = makeSprite();
+        ExportRequest initial;
+        initial.path = QStringLiteral("a/x.png");
+        initial.variant = 4;
+        {
+            ExportDialog d(*sprite, initial);
+            auto* palette = child<QComboBox>(&d, "paletteCombo");
+            QCOMPARE(palette->count(), 1);
+            QCOMPARE(palette->itemText(0), QStringLiteral("Original"));
+            QVERIFY(!palette->isEnabled());
+            QCOMPARE(d.request().variant, -1);
+            QCOMPARE(d.request().options.paletteVariant, -1);
+        }
+        sprite->paletteVariants() = {PaletteVariant{QStringLiteral("A"), {}}, PaletteVariant{QStringLiteral("B"), {}}};
+        ExportDialog d(*sprite, initial);
+        auto* palette = child<QComboBox>(&d, "paletteCombo");
+        QVERIFY(palette->isEnabled());
+        QStringList items;
+        for (int i = 0; i < palette->count(); ++i)
+            items.append(palette->itemText(i));
+        QCOMPARE(items, (QStringList{QStringLiteral("Original"), QStringLiteral("Variação: A"),
+                                     QStringLiteral("Variação: B"), QStringLiteral("Cada variação num arquivo")}));
+        QCOMPARE(d.request().variant, -1);
+        palette->setCurrentIndex(2);
+        QCOMPARE(d.request().variant, 1);
+        QCOMPARE(d.request().options.paletteVariant, 1);
+        palette->setCurrentIndex(3);
+        QCOMPARE(d.request().variant, kExportEachVariant);
+        QCOMPARE(d.request().options.paletteVariant, -1);
+        initial.variant = kExportEachVariant;
+        ExportDialog again(*sprite, initial);
+        QCOMPARE(again.request().variant, kExportEachVariant);
+        initial.variant = 0;
+        ExportDialog first(*sprite, initial);
+        QCOMPARE(first.request().variant, 0);
     }
 
     void initialTagIsSelected()

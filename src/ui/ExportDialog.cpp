@@ -100,6 +100,20 @@ ExportDialog::ExportDialog(const Sprite& sprite, const ExportRequest& initial, Q
     rangeRow->addWidget(to_);
     rangeRow->addStretch();
 
+    const auto& variants = sprite.paletteVariants();
+    palette_ = new QComboBox(this);
+    palette_->setObjectName(QStringLiteral("paletteCombo"));
+    palette_->addItem(tr("Original"));
+    for (size_t i = 0; i < variants.size(); ++i)
+        palette_->addItem(tr("Variação: %1").arg(variants[i].name.trimmed().isEmpty()
+                                                     ? tr("Variação %1").arg(i + 1)
+                                                     : variants[i].name));
+    if (!variants.empty())
+        palette_->addItem(tr("Cada variação num arquivo"));
+    palette_->setEnabled(!variants.empty());
+    palette_->setToolTip(tr("Cores originais, uma variação de paleta ou o original e cada variação num arquivo "
+                            "com o nome dela"));
+
     sheetGroup_ = new QGroupBox(tr("Spritesheet"), this);
     sheetGroup_->setObjectName(QStringLiteral("sheetGroup"));
     layout_ = new QComboBox(sheetGroup_);
@@ -127,6 +141,7 @@ ExportDialog::ExportDialog(const Sprite& sprite, const ExportRequest& initial, Q
     form->addRow(QString(), visibleOnly_);
     form->addRow(tr("Quadros:"), frames_);
     form->addRow(QString(), rangeRow);
+    form->addRow(tr("Paleta:"), palette_);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     buttons->setObjectName(QStringLiteral("buttons"));
@@ -157,6 +172,11 @@ ExportDialog::ExportDialog(const Sprite& sprite, const ExportRequest& initial, Q
     else if (initial.tag == kExportEachTag && tagCount > 0)
         frames_->setCurrentIndex(tagCount + 1);
     onFramesChanged();
+    const int variantCount = int(variants.size());
+    if (initial.variant >= 0 && initial.variant < variantCount)
+        palette_->setCurrentIndex(initial.variant + 1);
+    else if (initial.variant == kExportEachVariant && variantCount > 0)
+        palette_->setCurrentIndex(variantCount + 1);
     layout_->setCurrentIndex(int(initial.sheet.layout));
     columns_->setValue(initial.sheet.columns);
     spacing_->setValue(initial.sheet.spacing);
@@ -209,7 +229,19 @@ ExportRequest ExportDialog::request() const
     r.sheet.columns = columns_->value();
     r.sheet.spacing = spacing_->value();
     r.tag = selectedTag();
+    r.variant = selectedVariant();
+    r.options.paletteVariant = std::max(r.variant, -1);
     return r;
+}
+
+// Índice da variação escolhida, -1 (original) ou kExportEachVariant.
+int ExportDialog::selectedVariant() const
+{
+    const int index = palette_->currentIndex();
+    const int count = int(sprite_.paletteVariants().size());
+    if (index <= 0 || count == 0)
+        return -1;
+    return index <= count ? index - 1 : kExportEachVariant;
 }
 
 void ExportDialog::onKindChanged()
