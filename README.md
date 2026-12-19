@@ -198,6 +198,13 @@ Dica: com peças de contagens diferentes (por exemplo 3 e 4), use na linha do te
 animação recomeçar junta. Cada quadro da peça dura o tempo do quadro correspondente da linha do tempo, e a
 exportação para o Godot leva a animação junto (as chaves de animação do TileSet já vêm preenchidas).
 
+## Exemplo
+
+Em [`exemplos/mago`](exemplos/mago) há um mago dark fantasy com animação de parado e ataque com espada:
+o projeto `.pxa` para abrir no ArtLab, os GIFs e a spritesheet com JSON para usar no jogo.
+
+![Mago](exemplos/mago/mago_vitrine.gif)
+
 ## Compilar
 
 Precisa de CMake 3.25+, Ninja, um compilador C++20 (GCC 11+, MSVC 2022) e Qt 6.8.
