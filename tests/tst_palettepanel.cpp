@@ -3,6 +3,7 @@
 #include <QPushButton>
 
 #include "Document.h"
+#include "FrameOps.h"
 #include "PalettePanel.h"
 #include "Sprite.h"
 
@@ -110,6 +111,21 @@ private slots:
         QCOMPARE(colors().at(2), B);
         QCOMPARE(doc->undoStack().count(), 1);
         QCOMPARE(doc->undoStack().text(0), QStringLiteral("Editar cor"));
+    }
+
+    void doubleClickRecolorsWhenLinked()
+    {
+        const QRgb old = colors().at(2);
+        doc->sprite().ensureCel(0, 0).setPixel(4, 4, old);
+        QVERIFY(setPaletteLinked(*doc, true));
+        panel->askColor = [&](QRgb) -> std::optional<QRgb> { return B; };
+        QTest::mouseDClick(grid, Qt::LeftButton, {}, panel->cellRect(2).center() + QPoint(1, 1));
+        QCOMPARE(colors().at(2), B);
+        QCOMPARE(doc->sprite().cel(0, 0).pixel(4, 4), B);
+        QCOMPARE(doc->undoStack().undoText(), QStringLiteral("Editar cor"));
+        doc->undoStack().undo();
+        QCOMPARE(doc->sprite().cel(0, 0).pixel(4, 4), old);
+        QCOMPARE(colors().at(2), old);
     }
 
     void cancelledEditPushesNothing()

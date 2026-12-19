@@ -7,6 +7,7 @@
 #include "ColorRamp.h"
 #include "ColorReplace.h"
 #include "Outline.h"
+#include "PaletteVariants.h"
 #include "Recovery.h"
 #include "Rotate.h"
 #include "Shortcuts.h"
@@ -124,6 +125,11 @@ public:
     // nullopt se cancelou.
     std::function<std::optional<std::vector<SpriteSlice>>(const std::vector<SpriteSlice>& slices, int current)>
         askSpriteSlices;
+    // Imagem › Variações de paleta…: a lista editada (current = a vista no canvas ou a primeira, −1 sem variações),
+    // ou nullopt se cancelou.
+    std::function<std::optional<std::vector<PaletteVariant>>(const std::vector<PaletteVariant>& variants,
+                                                             int current)>
+        askPaletteVariants;
 
 protected:
     void closeEvent(QCloseEvent* ev) override;
@@ -173,6 +179,12 @@ private:
     void onBrushFromSelection();
     void onSliceFromSelection();
     void onEditSlices();
+    void onEditPaletteVariants();
+    void syncPaletteVariants();          // submenu Ver › Variação de paleta e "Paleta ligada" ← documento
+    void setViewedVariant(int index);    // canvas, Prévia e a marca no submenu (−1 = Original)
+    void showPaletteVariant(int index);  // escolha no submenu
+    bool exportOne(const ExportRequest& request, const QString& path, const ExportOptions& options,
+                   QStringList* written, QString* error);
     void onCanvasSize();
     void onSpriteSize();
     void newTag();          // nos quadros selecionados da timeline
@@ -256,6 +268,14 @@ private:
     QAction* redoAction_ = nullptr;
     QAction* swapAction_ = nullptr;
     QAction* showSlicesAction_ = nullptr; // Ver › Slices
+    QAction* paletteLinkedAction_ = nullptr; // Imagem › Paleta ligada ao desenho
+    QMenu* variantMenu_ = nullptr;           // Ver › Variação de paleta
+    QActionGroup* variantGroup_ = nullptr;
+    QAction* originalVariantAction_ = nullptr;
+    QList<QAction*> variantActions_;
+    QStringList variantNames_;  // nomes no submenu (refeito só quando mudam)
+    int viewedVariant_ = -1;    // a vista no canvas e na Prévia
+    QString viewedVariantName_; // para seguir a variação vista quando a lista muda
     // Modo toque.
     TouchShell* shell_ = nullptr;
     QMenu* touchMenu_ = nullptr;

@@ -5,6 +5,7 @@
 #include "LayerOps.h"
 #include "PaintCommand.h"
 #include "Sprite.h"
+#include "PaletteVariants.h"
 #include "SpriteSlices.h"
 #include "Tags.h"
 
@@ -53,6 +54,34 @@ class TstFrameOps : public QObject
     }
 
 private slots:
+    void setPaletteVariantsIsUndoable()
+    {
+        const PaletteVariant a{QStringLiteral("azul"), {ColorSwap{R, B}}};
+        const PaletteVariant unnamed{QString(), {ColorSwap{R, G}, ColorSwap{G, G}}};
+        QVERIFY(setPaletteVariants(*doc, {a, unnamed}, QStringLiteral("Variações de paleta")));
+        QCOMPARE(doc->undoStack().text(0), QStringLiteral("Variações de paleta"));
+        QCOMPARE(s().paletteVariants().size(), size_t(2));
+        QCOMPARE(s().paletteVariants()[1].name, QStringLiteral("Variação 2"));
+        QCOMPARE(s().paletteVariants()[1].swaps.size(), size_t(1)); // G→G saiu
+        QVERIFY(!setPaletteVariants(*doc, s().paletteVariants(), QStringLiteral("Variações de paleta")));
+        QVERIFY(setPaletteVariants(*doc, std::vector<PaletteVariant>(70, a), QStringLiteral("Variações de paleta")));
+        QCOMPARE(int(s().paletteVariants().size()), kMaxPaletteVariants);
+        doc->undoStack().undo();
+        doc->undoStack().undo();
+        QVERIFY(s().paletteVariants().empty());
+    }
+
+    void setPaletteLinkedIsUndoable()
+    {
+        QVERIFY(!s().paletteLinked());
+        QVERIFY(!setPaletteLinked(*doc, false));
+        QVERIFY(setPaletteLinked(*doc, true));
+        QVERIFY(s().paletteLinked());
+        QCOMPARE(doc->undoStack().text(0), QStringLiteral("Paleta ligada ao desenho"));
+        doc->undoStack().undo();
+        QVERIFY(!s().paletteLinked());
+    }
+
     void setSlicesIsUndoable()
     {
         SpriteSlice a;

@@ -17,6 +17,9 @@ class Sprite;
 
 // ExportRequest::tag: −1 = o intervalo de/até; ≥ 0 = só essa tag; kExportEachTag = cada tag num arquivo.
 constexpr int kExportEachTag = -2;
+// ExportRequest::variant: −1 = cores originais; ≥ 0 = essa variação de paleta; kExportEachVariant = o original e
+// cada variação num arquivo (variantExportPaths).
+constexpr int kExportEachVariant = -2;
 
 struct ExportRequest
 {
@@ -25,12 +28,14 @@ struct ExportRequest
     ExportOptions options;
     SheetOptions sheet;
     int tag = -1;
+    int variant = -1;
 
     bool operator==(const ExportRequest&) const = default;
 };
 
 // "Exportar": tipo (spritesheet, GIF, PNGs soltos), arquivo, escala, camadas, quadros (intervalo,
-// uma tag ou cada tag num arquivo) e disposição da folha, com o tamanho do resultado.
+// uma tag ou cada tag num arquivo), paleta (original, uma variação ou cada uma num arquivo) e disposição da folha,
+// com o tamanho do resultado.
 class ExportDialog : public QDialog
 {
     Q_OBJECT
@@ -50,6 +55,7 @@ private:
     void onFramesChanged();
     void updateState();
     int selectedTag() const;
+    int selectedVariant() const;
 
     const Sprite& sprite_;
     QComboBox* kind_ = nullptr;
@@ -57,6 +63,7 @@ private:
     QSpinBox* scale_ = nullptr;
     QCheckBox* visibleOnly_ = nullptr;
     QComboBox* frames_ = nullptr;
+    QComboBox* palette_ = nullptr;
     QSpinBox* from_ = nullptr;
     QSpinBox* to_ = nullptr;
     QGroupBox* sheetGroup_ = nullptr;

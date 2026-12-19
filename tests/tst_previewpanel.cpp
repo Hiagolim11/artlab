@@ -7,6 +7,7 @@
 #include "AnimationPlayer.h"
 #include "Document.h"
 #include "FrameOps.h"
+#include "PaletteVariants.h"
 #include "PreviewPanel.h"
 #include "Sprite.h"
 #include "Tags.h"
@@ -97,6 +98,23 @@ private slots:
         play->click();
         QVERIFY(!panel->player().isPlaying());
         QCOMPARE(play->text(), QStringLiteral("Tocar"));
+    }
+
+    void previewShowsVariant()
+    {
+        panel->player().pause();
+        doc->sprite().ensureCel(0, 0).setPixel(1, 1, colors[0]);
+        QVERIFY(setPaletteVariants(*doc, {PaletteVariant{QStringLiteral("verde"), {{colors[0], colors[1]}}}},
+                                   QStringLiteral("Variações de paleta")));
+        QCOMPARE(panel->paletteVariant(), -1);
+        QVERIFY(countOnScreen(colors[0]) > 0);
+        panel->setPaletteVariant(0);
+        QCOMPARE(panel->paletteVariant(), 0);
+        QCOMPARE(countOnScreen(colors[0]), 0);
+        QVERIFY(countOnScreen(colors[1]) > 0);
+        QCOMPARE(doc->sprite().cel(0, 0).pixel(1, 1), colors[0]);
+        doc->undoStack().undo(); // a variação some: volta ao original
+        QVERIFY(countOnScreen(colors[0]) > 0);
     }
 
     void independentFromEditor()

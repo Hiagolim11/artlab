@@ -4,6 +4,7 @@
 #include "Document.h"
 #include "FloatingSelection.h"
 #include "FloodFill.h"
+#include "PaletteVariants.h"
 #include "Gradient.h"
 #include "Reference.h"
 #include "ShapeAlgorithms.h"
@@ -203,6 +204,22 @@ void CanvasView::setSlicesVisible(bool on)
     update();
 }
 
+void CanvasView::setPaletteVariant(int index)
+{
+    if (index == paletteVariant_)
+        return;
+    paletteVariant_ = index;
+    variantComposite_ = QImage();
+    update();
+}
+
+const PaletteVariant* CanvasView::activeVariant() const
+{
+    if (!doc_ || paletteVariant_ < 0 || paletteVariant_ >= int(doc_->sprite().paletteVariants().size()))
+        return nullptr;
+    return &doc_->sprite().paletteVariants()[size_t(paletteVariant_)];
+}
+
 void CanvasView::setCustomGrid(int cell)
 {
     cell = std::max(cell, 0);
@@ -354,8 +371,14 @@ const QImage& CanvasView::composite()
     if (compositeDirty_ || composite_.isNull()) {
         composite_ = compositeFrame(doc_->sprite(), frame_);
         compositeDirty_ = false;
+        variantComposite_ = QImage();
     }
-    return composite_;
+    const PaletteVariant* variant = activeVariant();
+    if (!variant)
+        return composite_;
+    if (variantComposite_.isNull())
+        variantComposite_ = applyPaletteVariant(composite_, *variant);
+    return variantComposite_;
 }
 
 const QList<QImage>& CanvasView::onionImages()
@@ -389,8 +412,18 @@ void CanvasView::onPixelsChanged(int /*layer*/, int frame, const QRect& rect)
         return;
     }
     // Recompõe só a área alterada; o composto inteiro só quando ainda não existe.
-    if (!compositeDirty_ && !composite_.isNull())
+    if (!compositeDirty_ && !composite_.isNull()) {
         compositeRegion(composite_, doc_->sprite(), frame_, rect);
+        const PaletteVariant* variant = activeVariant();
+        if (!variant) {
+            variantComposite_ = QImage();
+        } else if (!variantComposite_.isNull()) {
+            const QRect area = rect & composite_.rect();
+            QPainter p(&variantComposite_);
+            p.setCompositionMode(QPainter::CompositionMode_Source);
+            p.drawImage(area.topLeft(), applyPaletteVariant(composite_.copy(area), *variant));
+        }
+    }
     updatePixels(rect);
 }
 

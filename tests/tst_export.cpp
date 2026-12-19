@@ -6,6 +6,7 @@
 #include <QTemporaryDir>
 
 #include "Export.h"
+#include "PaletteVariants.h"
 #include "Sprite.h"
 #include "SpriteSlices.h"
 #include "Tags.h"
@@ -357,6 +358,39 @@ private slots:
         QCOMPARE(tagFileName(QStringLiteral("a/b:c")), QStringLiteral("a_b_c"));
         QCOMPARE(tagFileName(QStringLiteral("../x")), QStringLiteral("x"));
         QCOMPARE(tagFileName(QStringLiteral("  ")), QStringLiteral("tag"));
+    }
+
+    void renderUsesVariant()
+    {
+        auto sp = Sprite::create(2, 2);
+        sp->ensureCel(0, 0).setPixel(0, 0, red);
+        sp->paletteVariants() = {PaletteVariant{QStringLiteral("verde"), {{red, green}}}};
+        ExportOptions o = opts();
+        QCOMPARE(renderExportFrame(*sp, 0, o).pixel(0, 0), red);
+        o.paletteVariant = 0;
+        QCOMPARE(renderExportFrame(*sp, 0, o).pixel(0, 0), green);
+        QCOMPARE(renderExportFrame(*sp, 0, o).pixel(1, 1), qRgba(0, 0, 0, 0));
+        QString error;
+        const QString png = dir.filePath(QStringLiteral("variante.png"));
+        QVERIFY2(exportSpritesheet(*sp, png, o, sheet(SheetLayout::Row), &error), qPrintable(error));
+        QCOMPARE(QImage(png).pixel(0, 0), green);
+        const QString gif = dir.filePath(QStringLiteral("variante.gif"));
+        QVERIFY2(exportGif(*sp, gif, o, &error), qPrintable(error));
+        QCOMPARE(QImage(gif).convertToFormat(QImage::Format_ARGB32).pixel(0, 0), green);
+        o.paletteVariant = 5; // inválida: original
+        QCOMPARE(renderExportFrame(*sp, 0, o).pixel(0, 0), red);
+    }
+
+    void variantPathsAreUnique()
+    {
+        auto sp = Sprite::create(4, 4);
+        sp->paletteVariants() = {PaletteVariant{QStringLiteral("Vermelho"), {}},
+                                 PaletteVariant{QStringLiteral("vermelho"), {}}, PaletteVariant{}};
+        const QString base = dir.filePath(QStringLiteral("x.png"));
+        QCOMPARE(variantExportPaths(*sp, base),
+                 (QStringList{base, dir.filePath(QStringLiteral("x_Vermelho.png")),
+                              dir.filePath(QStringLiteral("x_vermelho_2.png")),
+                              dir.filePath(QStringLiteral("x_Variação_3.png"))}));
     }
 
     void tagExportPathsAreUnique()

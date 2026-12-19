@@ -345,3 +345,34 @@ bool setSlices(Document& doc, std::vector<SpriteSlice> slices, const QString& te
     push(doc, std::move(before), std::move(next), text);
     return true;
 }
+
+bool setPaletteVariants(Document& doc, std::vector<PaletteVariant> variants, const QString& text)
+{
+    std::vector<PaletteVariant> clean;
+    for (PaletteVariant& v : variants) {
+        if (int(clean.size()) >= kMaxPaletteVariants)
+            break;
+        PaletteVariant c = cleanVariant(std::move(v));
+        if (c.name.trimmed().isEmpty())
+            c.name = tr("Variação %1").arg(clean.size() + 1);
+        clean.push_back(std::move(c));
+    }
+    if (clean == doc.sprite().paletteVariants())
+        return false;
+    SpriteStructure before = beginEdit(doc);
+    SpriteStructure next = before;
+    next.paletteVariants = std::move(clean);
+    push(doc, std::move(before), std::move(next), text);
+    return true;
+}
+
+bool setPaletteLinked(Document& doc, bool on)
+{
+    if (doc.sprite().paletteLinked() == on)
+        return false;
+    SpriteStructure before = beginEdit(doc);
+    SpriteStructure next = before;
+    next.paletteLinked = on;
+    push(doc, std::move(before), std::move(next), tr("Paleta ligada ao desenho"));
+    return true;
+}

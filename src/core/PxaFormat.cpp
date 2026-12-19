@@ -154,6 +154,45 @@ void readSlices(const QJsonArray& list, Sprite& sprite)
     }
 }
 
+QJsonArray variantsToJson(const std::vector<PaletteVariant>& variants)
+{
+    QJsonArray out;
+    for (const PaletteVariant& variant : variants) {
+        QJsonArray swaps;
+        for (const ColorSwap& swap : variant.swaps)
+            swaps.append(QJsonObject{{"from", colorToHex(swap.from)}, {"to", colorToHex(swap.to)}});
+        out.append(QJsonObject{{"name", variant.name}, {"swaps", swaps}});
+    }
+    return out;
+}
+
+// Não-objeto é ignorado; uma troca inválida (não-objeto, cor ruim) some sozinha e a variação fica. Nome vazio
+// vira "Variação N"; depois de kMaxPaletteVariants, o resto é ignorado.
+void readVariants(const QJsonArray& list, Sprite& sprite)
+{
+    std::vector<PaletteVariant>& variants = sprite.paletteVariants();
+    for (const QJsonValue& v : list) {
+        if (int(variants.size()) >= kMaxPaletteVariants)
+            break;
+        if (!v.isObject())
+            continue;
+        const QJsonObject o = v.toObject();
+        PaletteVariant variant;
+        variant.name = o.value("name").toString();
+        for (const QJsonValue& s : o.value("swaps").toArray()) {
+            const QJsonObject swap = s.toObject();
+            ColorSwap clean;
+            if (hexToColor(swap.value("from").toString(), &clean.from)
+                && hexToColor(swap.value("to").toString(), &clean.to))
+                variant.swaps.push_back(clean);
+        }
+        variant = cleanVariant(std::move(variant));
+        if (variant.name.trimmed().isEmpty())
+            variant.name = tr("Variação %1").arg(variants.size() + 1);
+        variants.push_back(std::move(variant));
+    }
+}
+
 // Roda body(i) para i em [0, n) em várias threads (QImage e os codecs PNG do Qt são reentrantes).
 template <class F>
 void parallelFor(int n, F body)
@@ -253,6 +292,8 @@ QJsonObject projectJson(const Sprite& s)
                                              {"opacity", o.opacityPercent}}},
                        {"tags", tags},
                        {"slices", slicesToJson(s.slices())},
+                       {"paletteVariants", variantsToJson(s.paletteVariants())},
+                       {"paletteLinked", s.paletteLinked()},
                        {"cels", cels}};
 }
 
@@ -479,6 +520,8 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
                      [](const FrameTag& a, const FrameTag& b) { return a.from < b.from; });
 
     readSlices(root.value("slices").toArray(), *sprite);
+    readVariants(root.value("paletteVariants").toArray(), *sprite);
+    sprite->setPaletteLinked(root.value("paletteLinked").toBool(false));
 
     sprite->normalizeGroups(); // número de grupo fora do lugar vira camada solta
 

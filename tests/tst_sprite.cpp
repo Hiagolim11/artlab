@@ -2,6 +2,7 @@
 
 #include "NewSprite.h"
 #include "Sprite.h"
+#include "PaletteVariants.h"
 #include "SpriteSlices.h"
 
 class TstSprite : public QObject
@@ -35,6 +36,25 @@ class TstSprite : public QObject
     }
 
 private slots:
+    void variantsTravelWithStructure()
+    {
+        auto s = Sprite::create(4, 4);
+        const PaletteVariant v{QStringLiteral("azul"), {ColorSwap{qRgb(255, 0, 0), qRgb(0, 0, 255)}}};
+        s->paletteVariants().push_back(v);
+        s->setPaletteLinked(true);
+        SpriteStructure snap = s->structureSnapshot();
+        QCOMPARE(snap.paletteVariants.size(), size_t(1));
+        QVERIFY(snap.paletteLinked);
+        s->paletteVariants().clear();
+        s->setPaletteLinked(false);
+        s->restoreStructure(snap);
+        QCOMPARE(s->paletteVariants().front(), v);
+        QVERIFY(s->paletteLinked());
+        const Sprite copy(*s);
+        QCOMPARE(copy.paletteVariants().front(), v);
+        QVERIFY(copy.paletteLinked());
+    }
+
     void slicesTravelWithStructure()
     {
         auto s = Sprite::create(8, 8);

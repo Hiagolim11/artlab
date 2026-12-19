@@ -18,6 +18,7 @@
 #include <memory>
 
 class Document;
+struct PaletteVariant;
 class QTouchEvent;
 class FloatingSelection;
 class GradientSession;
@@ -66,6 +67,10 @@ public:
     // Ver › Slices: contorno, centro 9-slice e pivô de cada slice do sprite (ligado por padrão).
     void setSlicesVisible(bool on);
     bool slicesVisible() const { return slicesVisible_; }
+    // Variação de paleta só na tela (−1 = original; índice que não existe mostra o original). Pintura,
+    // conta-gotas e arquivo continuam com as cores reais.
+    void setPaletteVariant(int index);
+    int paletteVariant() const { return paletteVariant_; }
 
     bool hasFloating() const { return floating_ != nullptr; }
     // Pontos do laço sendo arrastado (vazio fora do arrasto).
@@ -160,7 +165,8 @@ private:
     QPoint toolPixel(QPoint p) const;   // dobrado para dentro do sprite no modo ladrilho
     void updatePixels(const QRect& r);  // repinta a área (e as cópias dos vizinhos no modo ladrilho)
     bool showsBrushFootprint() const;
-    const QImage& composite();
+    const QImage& composite(); // o mostrado: com a variação de paleta, se houver
+    const PaletteVariant* activeVariant() const;
     // Silhuetas do onion skin do quadro atual (refeitas só quando algo muda).
     const QList<QImage>& onionImages();
     // Camadas de referência visíveis por trás (behind) ou por cima do desenho, suaves no zoom atual.
@@ -192,6 +198,8 @@ private:
     QPointF fitOffset_;
 
     QImage composite_;
+    QImage variantComposite_; // composite_ com a variação; nulo = refazer
+    int paletteVariant_ = -1;
     bool compositeDirty_ = true;
     QList<OnionFrame> onionFrames_;
     QList<QImage> onionImages_;
