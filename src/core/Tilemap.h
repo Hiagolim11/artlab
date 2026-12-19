@@ -15,6 +15,8 @@
 
 constexpr int kMaxTiles = 1024;
 constexpr int kMaxTileSize = 256;
+constexpr int kMaxTerrains = 32;
+constexpr int kTilesetSheetColumns = 16; // folha das peças no .pxa
 
 // Máscara de cada posição do molde 4×4 do terreno, linha a linha. Os cantos vizinhos batem: o bloco
 // desenhado como uma imagem só não tem emendas. A máscara 0 (célula vazia) fica no canto de baixo à esquerda.

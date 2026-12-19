@@ -12,6 +12,9 @@
 #include <miniz.h>
 
 #include <algorithm>
+#include <optional>
+#include <cstring>
+#include <set>
 #include <atomic>
 #include <thread>
 #include <vector>
@@ -193,6 +196,85 @@ void readVariants(const QJsonArray& list, Sprite& sprite)
     }
 }
 
+const QString kTilesetFile = QStringLiteral("tileset.png");
+
+QJsonObject tilesetToJson(const Tileset& ts)
+{
+    QJsonArray terrains;
+    for (const TerrainInfo& t : ts.terrains) {
+        QJsonArray tiles;
+        for (int tile : t.tiles)
+            tiles.append(tile);
+        terrains.append(QJsonObject{{"name", t.name}, {"color", colorToHex(t.color)}, {"tiles", tiles}});
+    }
+    QJsonObject out{{"tileWidth", ts.tileSize.width()},
+                    {"tileHeight", ts.tileSize.height()},
+                    {"count", int(ts.tiles.size())},
+                    {"terrains", terrains}};
+    if (!ts.tiles.empty())
+        out.insert("file", kTilesetFile);
+    return out;
+}
+
+// As peças numa folha de kTilesetSheetColumns colunas (sempre), na ordem; o resto da última linha fica transparente.
+QImage tilesetSheet(const Tileset& ts)
+{
+    const int count = int(ts.tiles.size());
+    const int rows = (count + kTilesetSheetColumns - 1) / kTilesetSheetColumns;
+    QImage sheet(kTilesetSheetColumns * ts.tileSize.width(), rows * ts.tileSize.height(), QImage::Format_ARGB32);
+    sheet.fill(Qt::transparent);
+    for (int i = 0; i < count; ++i) {
+        const QPoint at((i % kTilesetSheetColumns) * ts.tileSize.width(), (i / kTilesetSheetColumns) * ts.tileSize.height());
+        for (int y = 0; y < ts.tileSize.height(); ++y)
+            std::memcpy(sheet.scanLine(at.y() + y) + at.x() * 4, ts.tiles[size_t(i)].constScanLine(y),
+                        size_t(ts.tileSize.width()) * 4);
+    }
+    return sheet;
+}
+
+// Terrenos: não-objeto é ignorado; encaixe fora das peças, repetido (em qualquer terreno) ou na máscara 0 vira −1;
+// nome vazio vira "Terreno N"; depois de kMaxTerrains, o resto é ignorado.
+void readTerrains(const QJsonArray& list, Tileset& ts)
+{
+    std::set<int> used;
+    for (const QJsonValue& v : list) {
+        if (int(ts.terrains.size()) >= kMaxTerrains)
+            break;
+        if (!v.isObject())
+            continue;
+        const QJsonObject o = v.toObject();
+        TerrainInfo terrain;
+        terrain.name = o.value("name").toString().trimmed();
+        if (terrain.name.isEmpty())
+            terrain.name = tr("Terreno %1").arg(ts.terrains.size() + 1);
+        QRgb color = 0;
+        if (hexToColor(o.value("color").toString(), &color))
+            terrain.color = color;
+        const QJsonArray tiles = o.value("tiles").toArray();
+        for (int mask = 1; mask < 16 && mask < tiles.size(); ++mask) {
+            const int tile = tiles.at(mask).toInt(-1);
+            if (tile < 0 || tile >= int(ts.tiles.size()) || !used.insert(tile).second)
+                continue;
+            terrain.tiles[size_t(mask)] = tile;
+        }
+        ts.terrains.push_back(terrain);
+    }
+}
+
+std::optional<TilemapGrid> readTilemap(const QJsonObject& o)
+{
+    constexpr int kMaxGridSide = 4096; // a grade é refeita do tamanho do sprite; isto só limita a leitura
+    TilemapGrid g;
+    g.columns = std::clamp(o.value("columns").toInt(0), 0, kMaxGridSide);
+    g.rows = std::clamp(o.value("rows").toInt(0), 0, kMaxGridSide);
+    const QJsonArray cells = o.value("cells").toArray();
+    const qsizetype n = std::min<qsizetype>(cells.size(), qsizetype(g.columns) * g.rows);
+    g.cells.assign(size_t(g.columns) * size_t(g.rows), -1);
+    for (qsizetype i = 0; i < n; ++i)
+        g.cells[size_t(i)] = cells.at(i).toInt(-1);
+    return g;
+}
+
 // Roda body(i) para i em [0, n) em várias threads (QImage e os codecs PNG do Qt são reentrantes).
 template <class F>
 void parallelFor(int n, F body)
@@ -250,7 +332,14 @@ QJsonObject projectJson(const Sprite& s)
             layer.insert("group", true);
         if (info.groupId > 0)
             layer.insert("groupId", info.groupId);
-        if (!snapshot[size_t(l)].links.empty()) {
+        if (info.isTilemap()) {
+            // A imagem sai da grade: as cels e as ligações dela não são gravadas.
+            const TilemapGrid& g = *info.tilemap;
+            QJsonArray cells;
+            for (int c : g.cells)
+                cells.append(c);
+            layer.insert("tilemap", QJsonObject{{"columns", g.columns}, {"rows", g.rows}, {"cells", cells}});
+        } else if (!snapshot[size_t(l)].links.empty()) {
             // Cada cel continua com o próprio PNG (versões antigas abrem); "links" só diz quais são a mesma.
             QJsonArray links;
             for (int id : snapshot[size_t(l)].links)
@@ -267,7 +356,7 @@ QJsonObject projectJson(const Sprite& s)
     QJsonArray cels;
     for (int l = 0; l < s.layerCount(); ++l)
         for (int f = 0; f < s.frameCount(); ++f)
-            if (!s.cel(l, f).isNull())
+            if (!s.cel(l, f).isNull() && !s.layer(l).isTilemap())
                 cels.append(QJsonObject{{"layer", l}, {"frame", f}, {"file", celPath(l, f)}});
 
     QJsonArray tags;
@@ -279,7 +368,7 @@ QJsonObject projectJson(const Sprite& s)
                                 {"direction", tagDirectionKey(t.direction)}});
 
     const OnionSettings& o = s.onion();
-    return QJsonObject{{"format", "artlab-pxa"},
+    QJsonObject root{{"format", "artlab-pxa"},
                        {"version", kPxaVersion},
                        {"width", s.width()},
                        {"height", s.height()},
@@ -295,6 +384,9 @@ QJsonObject projectJson(const Sprite& s)
                        {"paletteVariants", variantsToJson(s.paletteVariants())},
                        {"paletteLinked", s.paletteLinked()},
                        {"cels", cels}};
+    if (s.tileset().hasTileSize())
+        root.insert("tileset", tilesetToJson(s.tileset()));
+    return root;
 }
 
 // Fecha o leitor/escritor do miniz ao sair do escopo.
@@ -332,7 +424,7 @@ bool savePxa(const Sprite& sprite, const QString& path, QString* error)
     std::vector<std::pair<int, int>> cels;
     for (int l = 0; l < sprite.layerCount(); ++l)
         for (int f = 0; f < sprite.frameCount(); ++f)
-            if (!sprite.cel(l, f).isNull())
+            if (!sprite.cel(l, f).isNull() && !sprite.layer(l).isTilemap())
                 cels.emplace_back(l, f);
     std::vector<QByteArray> pngs(cels.size());
     parallelFor(int(cels.size()), [&](int i) {
@@ -351,6 +443,12 @@ bool savePxa(const Sprite& sprite, const QString& path, QString* error)
         ok = !png.isEmpty()
              && mz_zip_writer_add_mem(&zip, referencePath(l).toUtf8().constData(), png.constData(),
                                       size_t(png.size()), MZ_NO_COMPRESSION);
+    }
+    if (ok && sprite.tileset().hasTileSize() && !sprite.tileset().tiles.empty()) {
+        const QByteArray png = encodePng(tilesetSheet(sprite.tileset()));
+        ok = !png.isEmpty()
+             && mz_zip_writer_add_mem(&zip, kTilesetFile.toUtf8().constData(), png.constData(), size_t(png.size()),
+                                      MZ_NO_COMPRESSION);
     }
     void* buffer = nullptr;
     size_t size = 0;
@@ -446,6 +544,8 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
         info.blend = blendFromKey(o.value("blend").toString());
         info.group = o.value("group").toBool(false);
         info.groupId = o.value("groupId").toInt(0);
+        if (o.value("tilemap").isObject() && !info.group && !o.contains("reference"))
+            info.tilemap = readTilemap(o.value("tilemap").toObject()); // acertada ao restaurar, com o tileset
         if (o.contains("reference")) {
             // O tamanho vem do cabeçalho do PNG, antes de decodificar; conta no mesmo limite de memória das cels.
             QByteArray png;
@@ -523,6 +623,44 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
     readVariants(root.value("paletteVariants").toArray(), *sprite);
     sprite->setPaletteLinked(root.value("paletteLinked").toBool(false));
 
+    // Tileset: tamanho de peça fora de 1–kMaxTileSize descarta tudo (as camadas de tilemap viram comuns, vazias).
+    if (root.value("tileset").isObject()) {
+        const QJsonObject o = root.value("tileset").toObject();
+        const QSize tileSize(o.value("tileWidth").toInt(0), o.value("tileHeight").toInt(0));
+        const int count = o.value("count").toInt(0);
+        if (tileSize.width() >= 1 && tileSize.height() >= 1 && tileSize.width() <= kMaxTileSize
+            && tileSize.height() <= kMaxTileSize && count >= 0 && count <= kMaxTiles) {
+            Tileset& ts = sprite->tileset();
+            ts.tileSize = tileSize;
+            if (count > 0) {
+                pixelsUsed += qint64(count) * tileSize.width() * tileSize.height();
+                if (pixelsUsed > pixelBudget) {
+                    if (tooLarge)
+                        *tooLarge = true;
+                    setError(error, tr("O projeto é grande demais para abrir."));
+                    return nullptr;
+                }
+                QByteArray png;
+                if (!extract(&zip, kTilesetFile, &png))
+                    return fail();
+                QBuffer buffer(&png);
+                buffer.open(QIODevice::ReadOnly);
+                QImageReader reader(&buffer, "PNG");
+                const int rows = (count + kTilesetSheetColumns - 1) / kTilesetSheetColumns;
+                if (reader.size() != QSize(kTilesetSheetColumns * tileSize.width(), rows * tileSize.height()))
+                    return fail();
+                const QImage sheet = reader.read().convertToFormat(QImage::Format_ARGB32);
+                if (sheet.isNull())
+                    return fail();
+                for (int i = 0; i < count; ++i)
+                    ts.tiles.push_back(sheet.copy(QRect(QPoint((i % kTilesetSheetColumns) * tileSize.width(),
+                                                               (i / kTilesetSheetColumns) * tileSize.height()),
+                                                        tileSize)));
+            }
+            readTerrains(o.value("terrains").toArray(), ts);
+        }
+    }
+
     sprite->normalizeGroups(); // número de grupo fora do lugar vira camada solta
 
     // Extrai os PNGs em ordem (o leitor do zip é de uma thread só) e decodifica em paralelo.
@@ -541,6 +679,8 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
         if (cel.layer < 0 || cel.layer >= sprite->layerCount() || cel.frame < 0 || cel.frame >= sprite->frameCount()
             || sprite->layer(cel.layer).isReference() || sprite->isGroup(cel.layer))
             return fail();
+        if (sprite->layer(cel.layer).isTilemap())
+            continue; // a imagem do tilemap sai da grade
         if (!extract(&zip, o.value("file").toString(), &cel.png))
             return fail();
         cels.push_back(std::move(cel));
@@ -559,7 +699,7 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
     bool anyLinks = false;
     for (int i = 0; i < layers.size(); ++i) {
         const QJsonValue value = layers.at(i).toObject().value("links");
-        if (!value.isArray() || sprite->layer(i).isReference())
+        if (!value.isArray() || sprite->layer(i).isReference() || sprite->layer(i).isTilemap())
             continue;
         const QJsonArray ids = value.toArray();
         if (ids.size() != sprite->frameCount())
@@ -570,7 +710,7 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
             links[size_t(f)] = std::max(0, ids.at(f).toInt(0));
         anyLinks = true;
     }
-    if (anyLinks)
-        sprite->restoreLayers(std::move(linked));
+    // Restaurar também acerta e desenha as camadas de tilemap (Sprite::normalizeTilemaps).
+    sprite->restoreLayers(anyLinks ? std::move(linked) : sprite->layersSnapshot());
     return sprite;
 }

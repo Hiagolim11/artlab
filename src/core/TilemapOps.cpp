@@ -10,8 +10,6 @@
 
 namespace {
 
-constexpr int kMaxTerrains = 32;
-
 QString tr(const char* text)
 {
     return QCoreApplication::translate("TilemapOps", text);
