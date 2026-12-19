@@ -2,6 +2,8 @@
 
 #include <QPainter>
 
+#include <optional>
+
 #include "PaintCommand.h"
 #include "Sprite.h"
 
@@ -13,15 +15,48 @@ QImage compositeArea(const Sprite& sprite, int frame, const QRect& r, bool inclu
     out.fill(Qt::transparent);
     {
         QPainter p(&out);
-        p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        // As camadas de um grupo (logo abaixo da linha dele) são juntadas à parte; ao chegar na linha do grupo, o
+        // resultado entra com a opacidade e o modo do grupo.
+        QImage groupImage;
+        std::optional<QPainter> groupPainter;
+        auto flushGroup = [&](const LayerInfo* group) {
+            if (!groupPainter)
+                return;
+            groupPainter.reset();
+            const bool shown = !group || ((group->visible || includeHidden) && group->opacityPercent > 0);
+            if (shown) {
+                p.setOpacity(group ? group->opacityPercent / 100.0 : 1.0);
+                p.setCompositionMode(group ? compositionMode(group->blend) : QPainter::CompositionMode_SourceOver);
+                p.drawImage(QPoint(0, 0), groupImage);
+            }
+            groupImage = QImage();
+        };
         for (int l = 0; l < sprite.layerCount(); ++l) {
             const LayerInfo& info = sprite.layer(l);
+            if (info.group) {
+                flushGroup(&info);
+                continue;
+            }
+            const bool member = info.groupId > 0;
+            if (!member)
+                flushGroup(nullptr); // não acontece com grupos normalizados
             const QImage& cel = sprite.cel(l, frame);
             if ((!info.visible && !includeHidden) || cel.isNull() || info.opacityPercent <= 0)
                 continue;
-            p.setOpacity(info.opacityPercent / 100.0);
-            p.drawImage(QPoint(0, 0), cel, r);
+            QPainter* target = &p;
+            if (member) {
+                if (!groupPainter) {
+                    groupImage = QImage(r.size(), QImage::Format_ARGB32_Premultiplied);
+                    groupImage.fill(Qt::transparent);
+                    groupPainter.emplace(&groupImage);
+                }
+                target = &*groupPainter;
+            }
+            target->setOpacity(info.opacityPercent / 100.0);
+            target->setCompositionMode(compositionMode(info.blend));
+            target->drawImage(QPoint(0, 0), cel, r);
         }
+        flushGroup(nullptr);
     }
     return out.convertToFormat(QImage::Format_ARGB32);
 }

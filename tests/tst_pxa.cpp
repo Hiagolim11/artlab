@@ -184,6 +184,102 @@ private slots:
         QVERIFY(!jl.at(1).toObject().contains("links"));
     }
 
+    void blendRoundTrip()
+    {
+        auto s = Sprite::create(4, 4);
+        s->addLayer(QStringLiteral("Sombra"));
+        s->layer(1).blend = BlendMode::Multiply;
+        QString err;
+        QVERIFY2(savePxa(*s, path, &err), qPrintable(err));
+        auto r = loadPxa(path, &err);
+        QVERIFY2(r, qPrintable(err));
+        QCOMPARE(r->layer(0).blend, BlendMode::Normal);
+        QCOMPARE(r->layer(1).blend, BlendMode::Multiply);
+        const QByteArray bytes = readBytes(path);
+        mz_zip_archive zip{};
+        QVERIFY(mz_zip_reader_init_mem(&zip, bytes.constData(), size_t(bytes.size()), 0));
+        size_t size = 0;
+        void* json = mz_zip_reader_extract_file_to_heap(&zip, "project.json", &size, 0);
+        const QJsonObject o = QJsonDocument::fromJson(QByteArray(static_cast<const char*>(json), qsizetype(size))).object();
+        mz_free(json);
+        mz_zip_reader_end(&zip);
+        const QJsonArray jl = o.value("layers").toArray();
+        QVERIFY(!jl.at(0).toObject().contains("blend"));
+        QCOMPARE(jl.at(1).toObject().value("blend").toString(), QStringLiteral("multiply"));
+    }
+
+    void unknownBlendIsNormal()
+    {
+        for (const char* blend : {R"("??")", R"(3)", R"("screen")"}) {
+            QByteArray json = minimalJson(1, 4);
+            json.replace(R"("opacity":100})", QByteArray(R"("opacity":100,"blend":)") + blend + "}");
+            writeBytes(path, makeZip({{"project.json", json}}));
+            QString error;
+            auto loaded = loadPxa(path, &error);
+            QVERIFY2(loaded, qPrintable(error));
+            QCOMPARE(loaded->layer(0).blend, QByteArray(blend) == R"("screen")" ? BlendMode::Screen : BlendMode::Normal);
+        }
+    }
+
+    void groupsRoundTrip()
+    {
+        auto s = Sprite::create(4, 4);
+        s->addLayer(QStringLiteral("Braço"));
+        s->addLayer(QStringLiteral("Personagem"));
+        s->addLayer(QStringLiteral("Brilho"));
+        auto snap = s->layersSnapshot();
+        snap[2].info.group = true;
+        snap[2].info.groupId = 4;
+        snap[2].info.opacityPercent = 70;
+        snap[2].info.blend = BlendMode::Screen;
+        snap[1].info.groupId = 4;
+        snap[0].info.groupId = 4;
+        s->restoreLayers(snap);
+        QString err;
+        QVERIFY2(savePxa(*s, path, &err), qPrintable(err));
+        auto r = loadPxa(path, &err);
+        QVERIFY2(r, qPrintable(err));
+        QVERIFY(r->isGroup(2));
+        QCOMPARE(r->groupOf(0), 2);
+        QCOMPARE(r->groupOf(1), 2);
+        QCOMPARE(r->groupOf(3), -1);
+        QCOMPARE(r->layer(2).opacityPercent, 70);
+        QCOMPARE(r->layer(2).blend, BlendMode::Screen);
+
+        const QByteArray bytes = readBytes(path);
+        mz_zip_archive zip{};
+        QVERIFY(mz_zip_reader_init_mem(&zip, bytes.constData(), size_t(bytes.size()), 0));
+        size_t size = 0;
+        void* json = mz_zip_reader_extract_file_to_heap(&zip, "project.json", &size, 0);
+        const QJsonObject o = QJsonDocument::fromJson(QByteArray(static_cast<const char*>(json), qsizetype(size))).object();
+        mz_free(json);
+        mz_zip_reader_end(&zip);
+        const QJsonArray jl = o.value("layers").toArray();
+        QCOMPARE(jl.at(2).toObject().value("group").toBool(), true);
+        QCOMPARE(jl.at(2).toObject().value("groupId").toInt(), 4);
+        QCOMPARE(jl.at(0).toObject().value("groupId").toInt(), 4);
+        QVERIFY(!jl.at(0).toObject().contains("group"));
+        QVERIFY(!jl.at(3).toObject().contains("groupId"));
+        QVERIFY(!jl.at(3).toObject().contains("group"));
+    }
+
+    void groupCelsRefused()
+    {
+        QByteArray json = minimalJson(1, 4);
+        json.replace(R"("opacity":100})", R"("opacity":100,"group":true,"groupId":1})");
+        json.replace(R"("cels":[])", R"("cels":[{"layer":0,"frame":0,"file":"cels/0_0.png"}])");
+        QImage cel(4, 4, QImage::Format_ARGB32);
+        cel.fill(Qt::red);
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        cel.save(&buffer, "PNG");
+        writeBytes(path, makeZip({{"project.json", json}, {"cels/0_0.png", png}}));
+        QString error;
+        QVERIFY(!loadPxa(path, &error));
+        QVERIFY(!error.isEmpty());
+    }
+
     void badLinksOpenUnlinked()
     {
         for (const char* links : {R"([1])", R"([-1,-1])", R"(["a","a"])", R"(7)"}) {

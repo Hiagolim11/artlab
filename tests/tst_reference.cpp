@@ -51,6 +51,21 @@ private slots:
         QCOMPARE(referenceColorAt(*wide, QPointF(1, 2)), std::optional<QRgb>(kRed));
     }
 
+    void referenceInHiddenGroupIsHidden()
+    {
+        auto sp = Sprite::create(4, 4);
+        sp->layer(0).referenceImage = solid(2, 2, kRed);
+        sp->addLayer(QStringLiteral("grupo"));
+        auto snap = sp->layersSnapshot();
+        snap[1].info.group = true;
+        snap[1].info.groupId = 1;
+        snap[0].info.groupId = 1;
+        sp->restoreLayers(snap);
+        QCOMPARE(referenceColorAt(*sp, QPointF(1, 1)), std::optional<QRgb>(kRed));
+        sp->layer(1).visible = false;
+        QCOMPARE(referenceColorAt(*sp, QPointF(1, 1)), std::nullopt);
+    }
+
     void referenceBehindOnlyBelowNormal()
     {
         auto sp = Sprite::create(4, 4);

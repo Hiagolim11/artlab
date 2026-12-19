@@ -6,7 +6,10 @@
 #include "TouchLayout.h"
 #include "UiMode.h"
 
+#include <QComboBox>
+#include <QEvent>
 #include <QGridLayout>
+#include <QMouseEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
@@ -44,16 +47,74 @@ QIcon lockIcon()
     return icon;
 }
 
-// Modo toque: cada linha da lista tem pelo menos a altura de um dedo.
-class TouchRowDelegate : public QStyledItemDelegate
+constexpr int kKindRole = Qt::UserRole + 1;      // RowKind
+constexpr int kCollapsedRole = Qt::UserRole + 2; // linha de grupo recolhida
+constexpr int kIndent = 14;                      // recuo das camadas do grupo; seta da linha do grupo
+enum RowKind { LooseRow = 0, MemberRow = 1, GroupRow = 2 };
+
+// Recua as camadas de grupo e desenha a seta da linha do grupo; no modo toque, cada linha tem pelo menos a
+// altura de um dedo.
+class LayerRowDelegate : public QStyledItemDelegate
 {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
+
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
         QSize s = QStyledItemDelegate::sizeHint(option, index);
-        s.setHeight(std::max(s.height(), kTouchTarget));
+        if (touchUi())
+            s.setHeight(std::max(s.height(), kTouchTarget));
         return s;
+    }
+
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        const int kind = index.data(kKindRole).toInt();
+        if (kind == LooseRow) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        QStyleOptionViewItem shifted = option;
+        shifted.rect.setLeft(option.rect.left() + kIndent);
+        if (option.state & QStyle::State_Selected)
+            painter->fillRect(QRect(option.rect.left(), option.rect.top(), kIndent, option.rect.height()),
+                              option.palette.brush(QPalette::Highlight));
+        QStyledItemDelegate::paint(painter, shifted, index);
+        if (kind == GroupRow) {
+            // Seta: ▸ recolhido, ▾ aberto.
+            const bool collapsed = index.data(kCollapsedRole).toBool();
+            const QPointF c(option.rect.left() + kIndent / 2.0, option.rect.center().y() + 0.5);
+            QPolygonF arrow;
+            if (collapsed)
+                arrow << c + QPointF(-2, -4) << c + QPointF(3, 0) << c + QPointF(-2, 4);
+            else
+                arrow << c + QPointF(-4, -2) << c + QPointF(4, -2) << c + QPointF(0, 3);
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing, true);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(option.palette.color(option.state & QStyle::State_Selected ? QPalette::HighlightedText
+                                                                                         : QPalette::Text));
+            painter->drawPolygon(arrow);
+            painter->restore();
+        }
+    }
+
+    bool editorEvent(QEvent* event, QAbstractItemModel* model, const QStyleOptionViewItem& option,
+                     const QModelIndex& index) override
+    {
+        QStyleOptionViewItem shifted = option;
+        if (index.data(kKindRole).toInt() != LooseRow)
+            shifted.rect.setLeft(option.rect.left() + kIndent);
+        return QStyledItemDelegate::editorEvent(event, model, shifted, index);
+    }
+
+    void updateEditorGeometry(QWidget* editor, const QStyleOptionViewItem& option,
+                              const QModelIndex& index) const override
+    {
+        QStyleOptionViewItem shifted = option;
+        if (index.data(kKindRole).toInt() != LooseRow)
+            shifted.rect.setLeft(option.rect.left() + kIndent);
+        QStyledItemDelegate::updateEditorGeometry(editor, shifted, index);
     }
 };
 
@@ -69,8 +130,8 @@ LayersPanel::LayersPanel(QWidget* parent)
     list_->setSelectionMode(QAbstractItemView::SingleSelection);
     list_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     list_->setIconSize(QSize(12, 12));
-    if (touchUi())
-        list_->setItemDelegate(new TouchRowDelegate(list_));
+    list_->setItemDelegate(new LayerRowDelegate(list_));
+    list_->viewport()->installEventFilter(this);
     connect(list_, &QListWidget::itemChanged, this, &LayersPanel::onItemChanged);
     connect(list_, &QListWidget::currentRowChanged, this, &LayersPanel::onCurrentRowChanged);
     connect(list_->model(), &QAbstractItemModel::rowsMoved, this,
@@ -100,6 +161,16 @@ LayersPanel::LayersPanel(QWidget* parent)
             setLayerOpacity(*doc_, current_, v);
     });
 
+    blendCombo_ = new QComboBox(this);
+    blendCombo_->setObjectName(QStringLiteral("blendCombo"));
+    blendCombo_->setToolTip(tr("Modo de mistura: como a camada se junta com as de baixo"));
+    for (int i = 0; i < kBlendModeCount; ++i)
+        blendCombo_->addItem(blendName(BlendMode(i)));
+    connect(blendCombo_, &QComboBox::currentIndexChanged, this, [this](int index) {
+        if (doc_ && !syncing_ && index >= 0)
+            setLayerBlend(*doc_, current_, BlendMode(index));
+    });
+
     auto makeButton = [this](const QString& text, const char* name, const QString& tip) {
         auto* b = new QPushButton(text, this);
         b->setObjectName(QLatin1String(name));
@@ -112,6 +183,13 @@ LayersPanel::LayersPanel(QWidget* parent)
     upButton_ = makeButton(tr("Subir"), "moveLayerUpButton", tr("Subir camada"));
     downButton_ = makeButton(tr("Descer"), "moveLayerDownButton", tr("Descer camada"));
     mergeButton_ = makeButton(tr("Mesclar abaixo"), "mergeDownButton", tr("Mesclar com a de baixo"));
+    groupButton_ = makeButton(tr("Agrupar"), "groupButton",
+                              tr("Põe a camada atual num grupo novo; Subir/Descer na borda do grupo entra ou sai dele"));
+    connect(groupButton_, &QPushButton::clicked, this, [this] {
+        const int index = addGroup(*doc_, current_);
+        if (index >= 0)
+            setCurrentLayer(index);
+    });
 
     connect(addButton_, &QPushButton::clicked, this, [this] {
         const int index = addLayer(*doc_, current_);
@@ -125,12 +203,14 @@ LayersPanel::LayersPanel(QWidget* parent)
     });
     connect(deleteButton_, &QPushButton::clicked, this, [this] { deleteLayer(*doc_, current_); });
     connect(upButton_, &QPushButton::clicked, this, [this] {
-        if (moveLayer(*doc_, current_, current_ + 1))
-            setCurrentLayer(current_ + 1);
+        const int index = moveLayerStep(*doc_, current_, +1);
+        if (index >= 0)
+            setCurrentLayer(index);
     });
     connect(downButton_, &QPushButton::clicked, this, [this] {
-        if (moveLayer(*doc_, current_, current_ - 1))
-            setCurrentLayer(current_ - 1);
+        const int index = moveLayerStep(*doc_, current_, -1);
+        if (index >= 0)
+            setCurrentLayer(index);
     });
     connect(mergeButton_, &QPushButton::clicked, this, [this] {
         const int below = current_ - 1;
@@ -151,6 +231,8 @@ LayersPanel::LayersPanel(QWidget* parent)
     buttons->addWidget(upButton_, 1, 0);
     buttons->addWidget(downButton_, 1, 1);
     buttons->addWidget(mergeButton_, 1, 2);
+    buttons->addWidget(groupButton_, 2, 0);
+    buttons->addWidget(blendCombo_, 2, 1, 1, 2);
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
@@ -207,7 +289,8 @@ void LayersPanel::rebuild()
     list_->clear();
     const int n = layerCount();
     for (int row = 0; row < n; ++row) {
-        const LayerInfo& info = doc_->sprite().layer(layerForRow(row));
+        const int layer = layerForRow(row);
+        const LayerInfo& info = doc_->sprite().layer(layer);
         auto* item = new QListWidgetItem(info.name);
         item->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled | Qt::ItemIsEditable | Qt::ItemIsUserCheckable
                        | Qt::ItemIsDragEnabled);
@@ -221,12 +304,71 @@ void LayersPanel::rebuild()
         }
         if (info.locked)
             item->setIcon(lockIcon());
+        const Sprite& s = doc_->sprite();
+        if (s.isGroup(layer)) {
+            QFont font = item->font();
+            font.setBold(true);
+            item->setFont(font);
+            item->setData(kKindRole, GroupRow);
+            item->setToolTip(tr("Grupo: marque para mostrar; a seta recolhe; duplo clique renomeia"));
+        } else {
+            item->setData(kKindRole, s.groupOf(layer) >= 0 ? MemberRow : LooseRow);
+        }
         list_->addItem(item);
     }
+    applyCollapsed();
     if (n > 0)
         list_->setCurrentRow(rowForLayer(current_));
     syncing_ = was;
     updateControls();
+}
+
+void LayersPanel::applyCollapsed()
+{
+    if (!doc_)
+        return;
+    const Sprite& s = doc_->sprite();
+    QSet<int> present;
+    for (int layer = 0; layer < s.layerCount(); ++layer) {
+        QListWidgetItem* item = list_->item(rowForLayer(layer));
+        if (!item)
+            continue;
+        if (s.isGroup(layer)) {
+            present.insert(s.layer(layer).groupId);
+            item->setData(kCollapsedRole, collapsed_.contains(s.layer(layer).groupId));
+            list_->setRowHidden(rowForLayer(layer), false);
+        } else {
+            const int g = s.groupOf(layer);
+            list_->setRowHidden(rowForLayer(layer), g >= 0 && collapsed_.contains(s.layer(g).groupId));
+        }
+    }
+    collapsed_.intersect(present); // grupos que sumiram
+}
+
+bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == list_->viewport() && doc_
+        && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)) {
+        const QPoint pos = static_cast<QMouseEvent*>(event)->position().toPoint();
+        const QModelIndex index = list_->indexAt(pos);
+        if (index.isValid() && index.data(kKindRole).toInt() == GroupRow
+            && pos.x() < list_->visualRect(index).left() + kIndent) {
+            if (event->type() == QEvent::MouseButtonPress) {
+                const int id = doc_->sprite().layer(layerForRow(index.row())).groupId;
+                if (collapsed_.contains(id))
+                    collapsed_.remove(id);
+                else
+                    collapsed_.insert(id);
+                const bool was = syncing_;
+                syncing_ = true;
+                applyCollapsed();
+                syncing_ = was;
+                list_->viewport()->update();
+            }
+            return true; // a seta não seleciona nem começa a arrastar
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void LayersPanel::updateControls()
@@ -236,12 +378,33 @@ void LayersPanel::updateControls()
     addButton_->setEnabled(has);
     duplicateButton_->setEnabled(has);
     deleteButton_->setEnabled(has && n > 1);
-    upButton_->setEnabled(has && current_ < n - 1);
-    downButton_->setEnabled(has && current_ > 0);
-    mergeButton_->setEnabled(has && current_ > 0 && !doc_->sprite().layer(current_).isReference()
-                             && !doc_->sprite().layer(current_ - 1).isReference());
+    bool canUp = false;
+    bool canDown = false;
+    bool canMerge = false;
+    bool canGroup = false;
+    if (has) {
+        const Sprite& s = doc_->sprite();
+        if (s.isGroup(current_)) {
+            canUp = current_ < n - 1;
+            canDown = s.groupBottom(current_) > 0;
+        } else if (s.groupOf(current_) >= 0) {
+            canUp = canDown = true; // na borda, entra/sai do grupo
+        } else {
+            canUp = current_ < n - 1;
+            canDown = current_ > 0;
+            canGroup = true;
+        }
+        canMerge = current_ > 0 && !s.layer(current_).isReference() && !s.layer(current_ - 1).isReference()
+                   && !s.isGroup(current_) && !s.isGroup(current_ - 1)
+                   && s.layer(current_).groupId == s.layer(current_ - 1).groupId;
+    }
+    upButton_->setEnabled(canUp);
+    downButton_->setEnabled(canDown);
+    mergeButton_->setEnabled(canMerge);
+    groupButton_->setEnabled(canGroup && n < Sprite::kMaxLayers);
     lockButton_->setEnabled(has);
     opacitySlider_->setEnabled(has);
+    blendCombo_->setEnabled(has);
 
     const bool was = syncing_;
     syncing_ = true;
@@ -249,9 +412,11 @@ void LayersPanel::updateControls()
         const LayerInfo& info = doc_->sprite().layer(current_);
         lockButton_->setChecked(info.locked);
         opacitySlider_->setValue(info.opacityPercent);
+        blendCombo_->setCurrentIndex(int(info.blend));
     } else {
         lockButton_->setChecked(false);
         opacitySlider_->setValue(100);
+        blendCombo_->setCurrentIndex(0);
     }
     syncing_ = was;
 }
@@ -324,11 +489,11 @@ void LayersPanel::onRowsMoved(int start, int destination)
     const int from = layerForRow(start);
     const int to = layerForRow(newRow);
     syncing_ = true;
-    const bool moved = moveLayer(*doc_, from, to);
+    const int moved = moveLayerTo(*doc_, from, to);
     syncing_ = false;
-    if (!moved) {
+    if (moved < 0) {
         rebuild();
         return;
     }
-    setCurrentLayer(to);
+    setCurrentLayer(moved);
 }

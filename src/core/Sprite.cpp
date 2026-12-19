@@ -2,7 +2,9 @@
 
 #include <QCoreApplication>
 
+#include <algorithm>
 #include <map>
+#include <set>
 #include <unordered_map>
 
 Sprite::Sprite(QSize size)
@@ -145,7 +147,90 @@ bool Sprite::isEditable(int layer, int frame) const
     if (!validCel(layer, frame))
         return false;
     const LayerInfo& info = layers_[size_t(layer)];
-    return info.visible && !info.locked && !info.isReference();
+    if (!info.visible || info.locked || info.isReference() || info.group)
+        return false;
+    const int g = groupOf(layer);
+    return g < 0 || (layers_[size_t(g)].visible && !layers_[size_t(g)].locked);
+}
+
+bool Sprite::isGroup(int layer) const
+{
+    return layer >= 0 && layer < layerCount() && layers_[size_t(layer)].group;
+}
+
+int Sprite::groupOf(int layer) const
+{
+    if (layer < 0 || layer >= layerCount() || layers_[size_t(layer)].group)
+        return -1;
+    const int id = layers_[size_t(layer)].groupId;
+    if (id <= 0)
+        return -1;
+    for (int i = layer + 1; i < layerCount(); ++i) {
+        const LayerInfo& above = layers_[size_t(i)];
+        if (above.groupId != id)
+            return -1;
+        if (above.group)
+            return i;
+    }
+    return -1;
+}
+
+int Sprite::groupBottom(int group) const
+{
+    if (!isGroup(group))
+        return group;
+    int bottom = group;
+    while (bottom > 0 && !layers_[size_t(bottom - 1)].group
+           && layers_[size_t(bottom - 1)].groupId == layers_[size_t(group)].groupId)
+        --bottom;
+    return bottom;
+}
+
+bool Sprite::layerShown(int layer) const
+{
+    if (layer < 0 || layer >= layerCount() || !layers_[size_t(layer)].visible)
+        return false;
+    const int g = groupOf(layer);
+    return g < 0 || layers_[size_t(g)].visible;
+}
+
+namespace {
+
+// De cima para baixo: cada grupo abre um número; as camadas seguintes com o mesmo número são dele e a primeira
+// com outro número fecha. Números de grupo repetidos ou inválidos ganham um novo; o resto vira solto.
+template <class Get>
+void normalizeGroupList(int count, Get info)
+{
+    int highest = 0;
+    for (int i = 0; i < count; ++i)
+        highest = std::max(highest, info(i).groupId);
+    std::set<int> used;
+    int match = 0; // o número que as camadas abaixo do grupo aberto trazem
+    int open = 0;  // o número do grupo aberto (outro, se o do arquivo era repetido)
+    for (int i = count - 1; i >= 0; --i) {
+        LayerInfo& l = info(i);
+        if (l.group && l.isReference())
+            l.group = false;
+        if (l.group) {
+            match = l.groupId;
+            if (l.groupId <= 0 || used.count(l.groupId))
+                l.groupId = ++highest;
+            used.insert(l.groupId);
+            open = l.groupId;
+        } else if (open != 0 && match > 0 && l.groupId == match) {
+            l.groupId = open;
+        } else {
+            l.groupId = 0;
+            open = match = 0;
+        }
+    }
+}
+
+} // namespace
+
+void Sprite::normalizeGroups()
+{
+    normalizeGroupList(layerCount(), [this](int i) -> LayerInfo& { return layers_[size_t(i)]; });
 }
 
 std::vector<LayerData> Sprite::layersSnapshot() const
@@ -183,6 +268,7 @@ std::vector<LayerData> Sprite::layersSnapshot() const
 void Sprite::restoreLayers(std::vector<LayerData> layers)
 {
     Q_ASSERT(!layers.empty());
+    normalizeGroupList(int(layers.size()), [&layers](int i) -> LayerInfo& { return layers[size_t(i)].info; });
     layers_.clear();
     cels_.clear();
     for (auto& l : layers) {

@@ -18,7 +18,73 @@ class TstSprite : public QObject
         return s;
     }
 
+    // Camadas de baixo para cima; cada par = (é grupo, groupId).
+    static std::unique_ptr<Sprite> withGroups(const std::vector<std::pair<bool, int>>& layers)
+    {
+        auto s = Sprite::create(2, 2);
+        while (s->layerCount() < int(layers.size()))
+            s->addLayer(QStringLiteral("L%1").arg(s->layerCount()));
+        auto snap = s->layersSnapshot();
+        for (size_t i = 0; i < layers.size(); ++i) {
+            snap[i].info.group = layers[i].first;
+            snap[i].info.groupId = layers[i].second;
+        }
+        s->restoreLayers(snap);
+        return s;
+    }
+
 private slots:
+    void groupHelpers()
+    {
+        auto s = withGroups({{false, 7}, {false, 7}, {true, 7}, {false, 0}});
+        QVERIFY(s->isGroup(2));
+        QVERIFY(!s->isGroup(1));
+        QVERIFY(!s->isGroup(9));
+        QCOMPARE(s->groupOf(0), 2);
+        QCOMPARE(s->groupOf(1), 2);
+        QCOMPARE(s->groupOf(2), -1);
+        QCOMPARE(s->groupOf(3), -1);
+        QCOMPARE(s->groupBottom(2), 0);
+        QVERIFY(s->layerShown(0));
+        s->layer(2).visible = false;
+        QVERIFY(!s->layerShown(0));
+        QVERIFY(!s->layerShown(2));
+        QVERIFY(s->layerShown(3));
+        auto empty = withGroups({{false, 0}, {true, 3}});
+        QCOMPARE(empty->groupBottom(1), 1);
+    }
+
+    void orphanGroupMembersBecomeLoose()
+    {
+        // 0: id 5 separado por 1 (solta); 2: membro de 5; 3: grupo 5; 4: id 9 sem grupo; 5: grupo 5 repetido.
+        auto s = withGroups({{false, 5}, {false, 0}, {false, 5}, {true, 5}, {false, 9}, {true, 5}});
+        QCOMPARE(s->layer(0).groupId, 0);
+        QCOMPARE(s->layer(2).groupId, s->layer(3).groupId);
+        QCOMPARE(s->groupOf(2), 3);
+        QCOMPARE(s->layer(4).groupId, 0);
+        QVERIFY(s->isGroup(5));
+        QCOMPARE(s->layer(5).groupId, 5); // o de cima fica com o 5; o de baixo ganha outro e leva a camada 2
+        QVERIFY(s->layer(3).groupId != 5);
+        auto bad = withGroups({{false, 0}, {true, 0}, {true, -4}});
+        QVERIFY(bad->layer(1).groupId > 0);
+        QVERIFY(bad->layer(2).groupId > 0);
+        QVERIFY(bad->layer(1).groupId != bad->layer(2).groupId);
+    }
+
+    void groupMakesMembersUneditable()
+    {
+        auto s = withGroups({{false, 0}, {false, 4}, {true, 4}});
+        QVERIFY(s->isEditable(0, 0));
+        QVERIFY(s->isEditable(1, 0));
+        QVERIFY(!s->isEditable(2, 0)); // a linha do grupo não tem pixels
+        s->layer(2).locked = true;
+        QVERIFY(!s->isEditable(1, 0));
+        QVERIFY(s->isEditable(0, 0));
+        s->layer(2).locked = false;
+        s->layer(2).visible = false;
+        QVERIFY(!s->isEditable(1, 0));
+    }
+
     void linkedCelsShareImage()
     {
         const QRgb red = qRgba(255, 0, 0, 255);

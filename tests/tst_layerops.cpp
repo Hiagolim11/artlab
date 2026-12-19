@@ -48,6 +48,170 @@ private slots:
         QVERIFY(sp.sameCel(0, 0, 1));
     }
 
+    void setBlendIsUndoable()
+    {
+        QVERIFY(!setLayerBlend(*doc, 0, BlendMode::Normal));
+        QVERIFY(setLayerBlend(*doc, 0, BlendMode::Overlay));
+        QCOMPARE(s().layer(0).blend, BlendMode::Overlay);
+        QCOMPARE(doc->undoStack().undoText(), QStringLiteral("Modo de mistura"));
+        QVERIFY(!setLayerBlend(*doc, 0, BlendMode::Overlay));
+        QVERIFY(!setLayerBlend(*doc, 5, BlendMode::Screen));
+        doc->undoStack().undo();
+        QCOMPARE(s().layer(0).blend, BlendMode::Normal);
+    }
+
+    void mergeDownUsesBlend()
+    {
+        s().ensureCel(0, 0).setPixel(0, 0, qRgb(200, 100, 50));
+        addLayer(*doc, 0);
+        s().ensureCel(1, 0).setPixel(0, 0, qRgb(128, 128, 128));
+        QVERIFY(setLayerBlend(*doc, 1, BlendMode::Multiply));
+        QVERIFY(mergeLayerDown(*doc, 1));
+        const QRgb p = s().cel(0, 0).pixel(0, 0);
+        QVERIFY2(qAbs(qRed(p) - 100) <= 1 && qAbs(qGreen(p) - 50) <= 1 && qAbs(qBlue(p) - 25) <= 1,
+                 qPrintable(QColor(p).name()));
+    }
+
+    // Rótulo por camada, de baixo para cima: nome, "*" se grupo, "^" se dentro de grupo.
+    QStringList layout()
+    {
+        QStringList out;
+        for (int i = 0; i < s().layerCount(); ++i)
+            out << (s().isGroup(i) ? QStringLiteral("*") : s().groupOf(i) >= 0 ? QStringLiteral("^") : QString())
+                       + s().layer(i).name;
+        return out;
+    }
+
+    void moveSameNamedLayersWithDifferentProps()
+    {
+        addLayer(*doc, 0);
+        QVERIFY(renameLayer(*doc, 0, QStringLiteral("X")));
+        QVERIFY(renameLayer(*doc, 1, QStringLiteral("X")));
+        QVERIFY(setLayerOpacity(*doc, 0, 40));
+        QVERIFY(moveLayer(*doc, 0, 1));
+        QCOMPARE(s().layer(1).opacityPercent, 40);
+        QCOMPARE(moveLayerStep(*doc, 1, -1), 0);
+        QCOMPARE(s().layer(0).opacityPercent, 40);
+    }
+
+    void addGroupWrapsLayer()
+    {
+        QCOMPARE(addGroup(*doc, 0), 1);
+        QCOMPARE(layout(), (QStringList{"^Camada 1", "*Grupo 1"}));
+        QCOMPARE(doc->undoStack().undoText(), QStringLiteral("Novo grupo"));
+        QVERIFY(s().cel(1, 0).isNull());
+        doc->undoStack().undo();
+        QCOMPARE(layout(), (QStringList{"Camada 1"}));
+    }
+
+    void addGroupRefusesNesting()
+    {
+        QCOMPARE(addGroup(*doc, 0), 1);
+        QCOMPARE(addGroup(*doc, 0), -1);
+        QCOMPARE(addGroup(*doc, 1), -1);
+        QCOMPARE(addGroup(*doc, 4), -1);
+    }
+
+    void stepIntoAndOutOfGroup()
+    {
+        addLayer(*doc, 0);
+        QCOMPARE(addGroup(*doc, 1), 2);
+        QCOMPARE(layout(), (QStringList{"Camada 1", "^Camada 2", "*Grupo 1"}));
+        QCOMPARE(moveLayerStep(*doc, 0, +1), 0); // entra por baixo
+        QCOMPARE(layout(), (QStringList{"^Camada 1", "^Camada 2", "*Grupo 1"}));
+        QCOMPARE(doc->undoStack().undoText(), QStringLiteral("Mover camada"));
+        QCOMPARE(moveLayerStep(*doc, 0, -1), 0); // sai por baixo
+        QCOMPARE(layout(), (QStringList{"Camada 1", "^Camada 2", "*Grupo 1"}));
+        QCOMPARE(moveLayerStep(*doc, 0, -1), -1);
+        QCOMPARE(moveLayerStep(*doc, 1, +1), 2); // sai por cima do grupo
+        QCOMPARE(layout(), (QStringList{"Camada 1", "*Grupo 1", "Camada 2"}));
+        QCOMPARE(moveLayerStep(*doc, 2, -1), 1); // desce para dentro do grupo vazio
+        QCOMPARE(layout(), (QStringList{"Camada 1", "^Camada 2", "*Grupo 1"}));
+        QCOMPARE(moveLayerStep(*doc, 2, +1), -1);
+    }
+
+    void groupMovesWhole()
+    {
+        addLayer(*doc, 0);
+        QCOMPARE(addGroup(*doc, 0), 1);
+        QCOMPARE(layout(), (QStringList{"^Camada 1", "*Grupo 1", "Camada 2"}));
+        QCOMPARE(moveLayerStep(*doc, 1, +1), 2);
+        QCOMPARE(layout(), (QStringList{"Camada 2", "^Camada 1", "*Grupo 1"}));
+        QCOMPARE(moveLayerStep(*doc, 2, -1), 1);
+        QCOMPARE(layout(), (QStringList{"^Camada 1", "*Grupo 1", "Camada 2"}));
+    }
+
+    void groupJumpsOtherGroup()
+    {
+        addLayer(*doc, 0);
+        QCOMPARE(addGroup(*doc, 0), 1);
+        QCOMPARE(addGroup(*doc, 2), 3);
+        QCOMPARE(layout(), (QStringList{"^Camada 1", "*Grupo 1", "^Camada 2", "*Grupo 2"}));
+        QCOMPARE(moveLayerStep(*doc, 1, +1), 3);
+        QCOMPARE(layout(), (QStringList{"^Camada 2", "*Grupo 2", "^Camada 1", "*Grupo 1"}));
+        QCOMPARE(moveLayerStep(*doc, 3, -1), 1);
+        QCOMPARE(layout(), (QStringList{"^Camada 1", "*Grupo 1", "^Camada 2", "*Grupo 2"}));
+    }
+
+    void dragFollowsBorderRules()
+    {
+        addLayer(*doc, 0);
+        QCOMPARE(addGroup(*doc, 0), 1);
+        addLayer(*doc, 2);
+        QCOMPARE(layout(), (QStringList{"^Camada 1", "*Grupo 1", "Camada 2", "Camada 3"}));
+        QCOMPARE(moveLayerTo(*doc, 3, 0), 0); // logo abaixo do último membro: continua solta
+        QCOMPARE(layout(), (QStringList{"Camada 3", "^Camada 1", "*Grupo 1", "Camada 2"}));
+        QCOMPARE(moveLayerTo(*doc, 3, 2), 2); // entre o grupo e um membro: entra
+        QCOMPARE(layout(), (QStringList{"Camada 3", "^Camada 1", "^Camada 2", "*Grupo 1"}));
+        QCOMPARE(moveLayerTo(*doc, 3, 0), 2); // o grupo vai inteiro para o fundo
+        QCOMPARE(layout(), (QStringList{"^Camada 1", "^Camada 2", "*Grupo 1", "Camada 3"}));
+        QVERIFY(moveLayer(*doc, 1, 0)); // trocar dentro do grupo
+        QCOMPARE(layout(), (QStringList{"^Camada 2", "^Camada 1", "*Grupo 1", "Camada 3"}));
+    }
+
+    void deleteGroupKeepsLayers()
+    {
+        QCOMPARE(addGroup(*doc, 0), 1);
+        QVERIFY(!deleteLayer(*doc, 0)); // sobraria só a linha do grupo
+        QVERIFY(deleteLayer(*doc, 1));
+        QCOMPARE(layout(), (QStringList{"Camada 1"}));
+        QCOMPARE(s().layer(0).groupId, 0);
+    }
+
+    void duplicateGroupCopiesMembers()
+    {
+        QCOMPARE(addGroup(*doc, 0), 1);
+        s().ensureCel(0, 0).setPixel(1, 1, R);
+        QCOMPARE(duplicateLayer(*doc, 1), 3);
+        QCOMPARE(layout(), (QStringList{"^Camada 1", "*Grupo 1", "^Camada 1", "*Grupo 1 cópia"}));
+        QVERIFY(s().layer(3).groupId != s().layer(1).groupId);
+        QCOMPARE(s().cel(2, 0).pixel(1, 1), R);
+        QCOMPARE(duplicateLayer(*doc, 0), 1); // membro: a cópia fica no grupo
+        QCOMPARE(layout(), (QStringList{"^Camada 1", "^Camada 1 cópia", "*Grupo 1", "^Camada 1", "*Grupo 1 cópia"}));
+    }
+
+    void newLayerOnGroupGoesInside()
+    {
+        QCOMPARE(addGroup(*doc, 0), 1);
+        QCOMPARE(addLayer(*doc, 1), 1);
+        QCOMPARE(layout(), (QStringList{"^Camada 1", "^Camada 2", "*Grupo 1"}));
+        QCOMPARE(addLayer(*doc, 0), 1);
+        QCOMPARE(layout(), (QStringList{"^Camada 1", "^Camada 3", "^Camada 2", "*Grupo 1"}));
+        QCOMPARE(addLayer(*doc, 3), 3); // de novo com o grupo selecionado: topo do grupo
+        QCOMPARE(layout().at(3), QStringLiteral("^Camada 4"));
+    }
+
+    void mergeAcrossGroupsRefused()
+    {
+        addLayer(*doc, 0);
+        QCOMPARE(addGroup(*doc, 1), 2);
+        QVERIFY(!mergeLayerDown(*doc, 1)); // membro sobre camada solta
+        QVERIFY(!mergeLayerDown(*doc, 2)); // linha do grupo
+        QCOMPARE(addLayer(*doc, 1), 2);
+        QVERIFY(mergeLayerDown(*doc, 2)); // dentro do mesmo grupo
+        QCOMPARE(layout(), (QStringList{"Camada 1", "^Camada 2", "*Grupo 1"}));
+    }
+
     void addNamesAndPlacesAbove()
     {
         QSignalSpy spy(doc.get(), &Document::layersChanged);

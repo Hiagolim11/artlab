@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QSet>
 #include <QWidget>
 
 class Document;
@@ -8,9 +9,11 @@ class QListWidgetItem;
 class QPushButton;
 class QSlider;
 class QLabel;
+class QComboBox;
 
 // Painel Camadas: a camada de cima na primeira linha. Caixa = visível, duplo clique renomeia,
-// arrastar reordena; botões para criar, duplicar, apagar, mover, mesclar, travar e opacidade.
+// arrastar reordena; botões para criar, duplicar, apagar, mover, mesclar, agrupar, travar, opacidade e modo de
+// mistura. A linha de um grupo aparece em negrito com uma seta que recolhe as camadas dele (recuadas).
 class LayersPanel : public QWidget
 {
     Q_OBJECT
@@ -34,6 +37,8 @@ private:
     void onItemChanged(QListWidgetItem* item);
     void onCurrentRowChanged(int row);
     void onRowsMoved(int start, int destination);
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void applyCollapsed();
 
     Document* doc_ = nullptr;
     int current_ = 0;
@@ -49,4 +54,7 @@ private:
     QPushButton* upButton_ = nullptr;
     QPushButton* downButton_ = nullptr;
     QPushButton* mergeButton_ = nullptr;
+    QPushButton* groupButton_ = nullptr;
+    QComboBox* blendCombo_ = nullptr;
+    QSet<int> collapsed_; // números dos grupos recolhidos (só na tela)
 };

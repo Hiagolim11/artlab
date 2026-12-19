@@ -479,14 +479,23 @@ void TimelinePanel::paintGrid(QPainter& p)
         const QRect row = cellRect(l, 0);
         const QRect name(0, row.top(), kNames, cell_);
         p.fillRect(name, l == layer_ ? currentLayer : gridBackground);
-        p.setPen(s.layer(l).visible ? text : text.darker(170));
-        p.drawText(name.adjusted(4, 0, -2, 0), Qt::AlignVCenter | Qt::AlignLeft,
-                   p.fontMetrics().elidedText(s.layer(l).name, Qt::ElideRight, kNames - 6));
+        p.setPen(s.layerShown(l) ? text : text.darker(170));
+        // Linha de grupo em negrito; camadas do grupo recuadas.
+        const bool groupRow = s.isGroup(l);
+        const int indent = s.groupOf(l) >= 0 ? 12 : 4;
+        QFont rowFont = small;
+        rowFont.setBold(groupRow);
+        p.setFont(rowFont);
+        p.drawText(name.adjusted(indent, 0, -2, 0), Qt::AlignVCenter | Qt::AlignLeft,
+                   p.fontMetrics().elidedText(s.layer(l).name, Qt::ElideRight, kNames - indent - 2));
+        p.setFont(small);
         for (int f = 0; f < s.frameCount(); ++f) {
             const QRect c = cellRect(l, f);
             p.fillRect(c, selected_.contains(f) ? currentLayer : cellFill);
             p.setPen(cellLine);
             p.drawRect(c.adjusted(0, 0, -1, -1));
+            if (groupRow)
+                continue; // o grupo não tem cels
             const QRectF dot = QRectF(c).adjusted(6.5, 6.5, -6.5, -6.5);
             p.setRenderHint(QPainter::Antialiasing, true);
             p.setPen(QPen(text, 1.2));

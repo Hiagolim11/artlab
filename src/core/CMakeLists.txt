@@ -4,6 +4,7 @@ add_library(artlab_core STATIC
     NewSprite.cpp
     LineAlgorithms.cpp
     Composite.cpp
+    Blend.cpp
     Document.cpp
     PaintCommand.cpp
     StrokeSession.cpp
