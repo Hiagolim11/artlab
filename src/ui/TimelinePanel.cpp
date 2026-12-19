@@ -495,6 +495,15 @@ void TimelinePanel::paintGrid(QPainter& p)
             p.setBrush(Qt::NoBrush);
             p.setRenderHint(QPainter::Antialiasing, false);
         }
+        // Cels ligadas vizinhas: um traço unindo os pontos (sameCel só compara ponteiros).
+        for (int f = 0; f + 1 < s.frameCount(); ++f) {
+            if (!s.sameCel(l, f, f + 1))
+                continue;
+            const QRect a = cellRect(l, f);
+            const QRect b = cellRect(l, f + 1);
+            const int y = a.center().y();
+            p.fillRect(QRect(QPoint(a.right() - 6, y - 1), QPoint(b.left() + 6, y)), text);
+        }
     }
 
     const QRect current = cellRect(layer_, frame_);

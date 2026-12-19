@@ -170,6 +170,8 @@ private:
     void setPlaying(bool play);
     void stepFrame(int delta);
     void newFrame(bool duplicate);
+    void newLinkedFrame();
+    void onLinkCels(bool link);
     void deleteCurrentFrame();
     bool maybeSave();
     bool save();

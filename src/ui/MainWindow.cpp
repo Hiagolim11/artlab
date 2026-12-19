@@ -428,7 +428,17 @@ void MainWindow::createActions()
     QMenu* frame = menuBar()->addMenu(tr("Quadro"));
     frame->addAction(tr("Novo quadro"), this, [this] { newFrame(false); });
     frame->addAction(tr("Duplicar quadro"), this, [this] { newFrame(true); });
+    a = frame->addAction(tr("Duplicar quadro ligado"), this, &MainWindow::newLinkedFrame);
+    a->setObjectName(QStringLiteral("linked-frame"));
+    a->setToolTip(tr("Novo quadro cujas cels são as mesmas do atual: pintar em um muda os dois"));
     frame->addAction(tr("Apagar quadro"), this, &MainWindow::deleteCurrentFrame);
+    frame->addSeparator();
+    a = frame->addAction(tr("Ligar cels"), this, [this] { onLinkCels(true); });
+    a->setObjectName(QStringLiteral("link-cels"));
+    a->setToolTip(tr("Na camada atual, os quadros selecionados passam a usar a imagem do primeiro"));
+    a = frame->addAction(tr("Desligar cels"), this, [this] { onLinkCels(false); });
+    a->setObjectName(QStringLiteral("unlink-cels"));
+    a->setToolTip(tr("Na camada atual, cada quadro selecionado ganha a sua cópia"));
     frame->addSeparator();
     a = frame->addAction(tr("Nova tag…"), this, &MainWindow::newTag);
     a->setObjectName(QStringLiteral("new-tag"));
@@ -896,6 +906,35 @@ void MainWindow::newFrame(bool duplicate)
     const int f = addFrame(*doc_, timelinePanel_->currentFrame(), duplicate);
     if (f >= 0)
         timelinePanel_->setCurrentFrame(f);
+}
+
+void MainWindow::newLinkedFrame()
+{
+    canvas_->finishInteraction();
+    const int f = addLinkedFrame(*doc_, timelinePanel_->currentFrame());
+    if (f >= 0)
+        timelinePanel_->setCurrentFrame(f);
+}
+
+void MainWindow::onLinkCels(bool link)
+{
+    canvas_->finishInteraction();
+    const int layer = canvas_->currentLayer();
+    const QList<int> frames = timelinePanel_->selectedFrames();
+    if (frames.isEmpty())
+        return;
+    if (link && frames.size() < 2) {
+        statusBar()->showMessage(tr("Selecione dois ou mais quadros na timeline."), kStatusMs);
+        return;
+    }
+    if (!doc_->sprite().isEditable(layer, frames.first())) {
+        statusBar()->showMessage(tr("Esta camada não pode ser editada (oculta, travada ou de referência)."), kStatusMs);
+        return;
+    }
+    if (link ? linkCels(*doc_, layer, frames) : unlinkCels(*doc_, layer, frames))
+        return;
+    statusBar()->showMessage(link ? tr("Essas cels já estão ligadas.") : tr("Essas cels não estão ligadas."),
+                             kStatusMs);
 }
 
 void MainWindow::deleteCurrentFrame()

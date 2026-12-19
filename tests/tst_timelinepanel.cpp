@@ -247,6 +247,20 @@ private slots:
         QCOMPARE(s().frameCount(), Sprite::kMaxFrames);
     }
 
+    void linkedCelsDrawConnector()
+    {
+        QVERIFY(linkCels(*doc, 0, {1, 2}));
+        const QImage img = grid->grab().toImage();
+        const QColor text = panel->palette().color(QPalette::Text);
+        auto between = [&](int layer, int a) {
+            const QRect ca = panel->cellRect(layer, a), cb = panel->cellRect(layer, a + 1);
+            return QColor(img.pixel((ca.center().x() + cb.center().x()) / 2, ca.center().y()));
+        };
+        QCOMPARE(between(0, 1), text); // camada A, quadros 2 e 3 ligados
+        QVERIFY(between(0, 0) != text);
+        QVERIFY(between(1, 1) != text);
+    }
+
     void currentFrameUsesHighlight()
     {
         QPalette pal = panel->palette();
