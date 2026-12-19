@@ -2,6 +2,7 @@
 
 #include "ColorReplace.h"
 #include "Outline.h"
+#include "Rotate.h"
 #include "SelectionShapes.h"
 
 #include <QCoreApplication>
@@ -48,6 +49,19 @@ void copyInside(QImage& dst, const QImage& content, QPoint origin, const QRegion
 {
     for (const QRect& r : region)
         copyPixels(dst, content.copy(r.translated(-origin)), r.topLeft());
+}
+
+// Máscara Grayscale8 (255 onde o alfa > 0) de uma imagem ARGB32.
+QImage alphaMask(const QImage& img)
+{
+    QImage mask(img.size(), QImage::Format_Grayscale8);
+    for (int y = 0; y < img.height(); ++y) {
+        const QRgb* src = reinterpret_cast<const QRgb*>(img.constScanLine(y));
+        uchar* dst = mask.scanLine(y);
+        for (int x = 0; x < img.width(); ++x)
+            dst[x] = qAlpha(src[x]) > 0 ? 255 : 0;
+    }
+    return mask;
 }
 
 QRect diffRect(const QImage& a, const QImage& b, const QRect& area)
@@ -159,6 +173,42 @@ bool rotateSelection(Document& doc, int layer, int frame, bool clockwise)
     return pushRegionEdit(doc, layer, frame, before, after, (r | rotatedRect).intersected(spriteRect(doc)),
                           doc.selection(), selectionAfter,
                           clockwise ? tr("Girar 90° horário") : tr("Girar 90° anti-horário"));
+}
+
+bool rotateSelectionBy(Document& doc, int layer, int frame, int degrees, RotateMethod method)
+{
+    if (degrees % 360 == 0 || !doc.sprite().isEditable(layer, frame) || doc.sprite().cel(layer, frame).isNull())
+        return false;
+    const QImage before = doc.sprite().cel(layer, frame);
+    const QRegion region = regionOf(doc);
+    const QRect r = region.boundingRect();
+    if (r.isEmpty())
+        return false;
+    QPoint offset;
+    const QImage rotated = rotatedImage(maskedCopy(before, region), degrees, method, &offset);
+    // A forma gira por vizinho mais próximo, com a mesma conta (mesmo tamanho e deslocamento).
+    QImage shape(r.size(), QImage::Format_ARGB32);
+    shape.fill(0);
+    {
+        QPainter p(&shape);
+        for (const QRect& part : region)
+            p.fillRect(part.translated(-r.topLeft()), Qt::white);
+    }
+    const QPoint origin = r.topLeft() + offset;
+    const QRegion rotatedRegion =
+        maskRegion(alphaMask(rotatedImage(shape, degrees, RotateMethod::Nearest)), origin).intersected(spriteRect(doc));
+
+    QImage after = before;
+    clearRegion(after, region);
+    {
+        QPainter p(&after);
+        p.setClipRegion(rotatedRegion);
+        p.drawImage(origin, rotated);
+    }
+    const QRegion selectionAfter = doc.selection().isEmpty() ? QRegion() : rotatedRegion;
+    return pushRegionEdit(doc, layer, frame, before, after,
+                          (r | QRect(origin, rotated.size())).intersected(spriteRect(doc)), doc.selection(),
+                          selectionAfter, tr("Girar %1°").arg(degrees));
 }
 
 bool outlineSelection(Document& doc, int layer, int frame, const OutlineOptions& o)

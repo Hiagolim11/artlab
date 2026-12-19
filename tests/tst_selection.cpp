@@ -3,6 +3,7 @@
 #include "Document.h"
 #include "FloatingSelection.h"
 #include "RegionOps.h"
+#include "Rotate.h"
 #include "Sprite.h"
 
 class TstSelection : public QObject
@@ -148,6 +149,65 @@ private slots:
         doc->undoStack().undo();
         QCOMPARE(px(0, 0), R);
         QCOMPARE(px(5, 1), R);
+    }
+
+    void rotateByNinetyMatchesRotate()
+    {
+        put(0, 0, R);
+        put(1, 2, B);
+        put(2, 2, R);
+        doc->setSelection(ell().translated(4, 5));
+        doc->sprite().ensureCel(0, 0).setPixel(4, 5, B);
+        Document other(std::make_unique<Sprite>(doc->sprite()));
+        other.setSelection(doc->selection());
+        QVERIFY(rotateSelection(other, 0, 0, true));
+        QVERIFY(rotateSelectionBy(*doc, 0, 0, 90, RotateMethod::RotSprite));
+        QCOMPARE(doc->sprite().cel(0, 0), other.sprite().cel(0, 0));
+        QCOMPARE(doc->selection(), other.selection());
+        QCOMPARE(doc->undoStack().text(0), QStringLiteral("Girar 90°"));
+    }
+
+    void rotateByAngleRotatesSelection()
+    {
+        for (int x = 4; x < 10; ++x)
+            put(x, 7, R); // barra horizontal
+        put(0, 0, B);     // fora da seleção
+        const QRegion sel(4, 5, 6, 5);
+        doc->setSelection(sel);
+        const QImage before = doc->sprite().cel(0, 0);
+        QVERIFY(rotateSelectionBy(*doc, 0, 0, 45, RotateMethod::RotSprite));
+        QCOMPARE(steps(), 1);
+        QCOMPARE(doc->undoStack().text(0), QStringLiteral("Girar 45°"));
+        QVERIFY(doc->selection() != sel);
+        QVERIFY(!doc->selection().isEmpty());
+        QCOMPARE(px(0, 0), B);
+        QVERIFY(doc->sprite().cel(0, 0) != before);
+        QCOMPARE(px(4, 7), 0u); // a ponta da barra saiu do lugar
+        doc->undoStack().undo();
+        QCOMPARE(doc->sprite().cel(0, 0), before);
+        QCOMPARE(doc->selection(), sel);
+    }
+
+    void rotateByZeroOrLockedDoesNothing()
+    {
+        put(3, 3, R);
+        QVERIFY(!rotateSelectionBy(*doc, 0, 0, 0, RotateMethod::RotSprite));
+        doc->sprite().layer(0).locked = true;
+        QVERIFY(!rotateSelectionBy(*doc, 0, 0, 30, RotateMethod::RotSprite));
+        QCOMPARE(px(3, 3), R);
+        QCOMPARE(steps(), 0);
+    }
+
+    void rotateWholeCelClips()
+    {
+        doc = std::make_unique<Document>(Sprite::create(8, 8));
+        doc->sprite().ensureCel(0, 0).fill(R);
+        QVERIFY(rotateSelectionBy(*doc, 0, 0, 45, RotateMethod::Nearest));
+        QCOMPARE(doc->sprite().cel(0, 0).size(), QSize(8, 8));
+        QCOMPARE(px(0, 0), 0u);
+        QCOMPARE(px(7, 7), 0u);
+        QCOMPARE(px(4, 4), R);
+        QVERIFY(doc->selection().isEmpty());
     }
 
     void opsOnLockedLayerDoNothing()
