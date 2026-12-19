@@ -43,3 +43,20 @@ bool setPaletteColors(Document& doc, const QList<QRgb>& colors, const QString& t
     doc.undoStack().push(new PaletteCommand(&doc, current, colors, text));
     return true;
 }
+
+int addPaletteColors(Document& doc, const QList<QRgb>& colors, const QString& text)
+{
+    QList<QRgb> next = doc.sprite().palette().colors();
+    int added = 0;
+    for (QRgb c : colors) {
+        if (next.size() >= kMaxPaletteColors)
+            break;
+        if (next.contains(c))
+            continue;
+        next.append(c);
+        ++added;
+    }
+    if (added > 0)
+        setPaletteColors(doc, next, text);
+    return added;
+}
