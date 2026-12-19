@@ -31,6 +31,7 @@
 #include "OutlineDialog.h"
 #include "ReplaceColorDialog.h"
 #include "RotateDialog.h"
+#include "ShortcutsDialog.h"
 #include "SpriteSizeDialog.h"
 #include "Sprite.h"
 #include "TimelinePanel.h"
@@ -61,6 +62,8 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QUndoStack>
+
+#include <QSet>
 
 #include <functional>
 #include <limits>
@@ -183,6 +186,12 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
             return std::nullopt;
         return dialog.size();
     };
+    askShortcuts = [this](const QList<ShortcutEntry>& entries) -> std::optional<QList<ShortcutEntry>> {
+        ShortcutsDialog dialog(entries, this);
+        if (execDialog(dialog) != QDialog::Accepted)
+            return std::nullopt;
+        return dialog.entries();
+    };
     askLospecSlug = [this] {
         LospecDialog dialog(this);
         return execDialog(dialog) == QDialog::Accepted ? dialog.slug() : QString();
@@ -287,6 +296,8 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     createHelpMenu();
     if (options_.touch)
         createTouchShell();
+    buildShortcutRegistry();
+    applySavedShortcuts();
     resize(1280, 800);
     setDockNestingEnabled(true);
 
@@ -398,6 +409,9 @@ void MainWindow::createActions()
     edit->addSeparator();
     a = edit->addAction(tr("Preferências…"), this, &MainWindow::onPreferences);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Comma));
+    a = edit->addAction(tr("Atalhos de teclado…"), this, &MainWindow::onShortcuts);
+    a->setObjectName(QStringLiteral("shortcuts"));
+    a->setStatusTip(tr("Troca as teclas de qualquer comando dos menus e das ferramentas"));
 
     QMenu* image = menuBar()->addMenu(tr("Imagem"));
     a = image->addAction(tr("Espelhar horizontal"), this, [this] { flip(Qt::Horizontal); });
@@ -515,27 +529,29 @@ void MainWindow::createToolBar()
         Tool tool;
         QString name;
         QKeySequence key;
-        QString tip;
+        QString tipName; // a dica é "tipName (atalho) — tipExtra"
+        QString tipExtra;
     };
     const ToolDef defs[] = {
-        {Tool::Pencil, tr("Lápis"), QKeySequence(Qt::Key_B), tr("Lápis (B)")},
-        {Tool::Eraser, tr("Borracha"), QKeySequence(Qt::Key_E), tr("Borracha (E)")},
-        {Tool::Bucket, tr("Balde"), QKeySequence(Qt::Key_G), tr("Balde de tinta (G)")},
-        {Tool::Gradient, tr("Degradê"), QKeySequence(Qt::SHIFT | Qt::Key_G),
-         tr("Degradê (Shift+G) — arraste da cor primária à secundária; preenche como o Balde, Shift trava o ângulo")},
-        {Tool::Line, tr("Linha"), QKeySequence(Qt::Key_L), tr("Linha (L) — Shift trava o ângulo")},
-        {Tool::Rectangle, tr("Retângulo"), QKeySequence(Qt::Key_U), tr("Retângulo (U) — Shift = quadrado")},
-        {Tool::Ellipse, tr("Elipse"), QKeySequence(Qt::SHIFT | Qt::Key_U), tr("Elipse (Shift+U) — Shift = círculo")},
-        {Tool::Select, tr("Seleção"), QKeySequence(Qt::Key_M), tr("Seleção retangular (M) — Shift soma, Alt tira")},
-        {Tool::MagicWand, tr("Varinha mágica"), QKeySequence(Qt::Key_W), tr("Varinha mágica (W) — Shift soma, Alt tira")},
-        {Tool::Lasso, tr("Laço"), QKeySequence(Qt::Key_Q), tr("Laço (Q) — Shift soma, Alt tira")},
-        {Tool::Move, tr("Mover"), QKeySequence(Qt::Key_V), tr("Mover (V) — Enter confirma, Esc cancela")},
-        {Tool::Eyedropper, tr("Conta-gotas"), QKeySequence(Qt::Key_I), tr("Conta-gotas (I) — ou Alt nas ferramentas de desenho")},
+        {Tool::Pencil, tr("Lápis"), QKeySequence(Qt::Key_B), tr("Lápis"), {}},
+        {Tool::Eraser, tr("Borracha"), QKeySequence(Qt::Key_E), tr("Borracha"), {}},
+        {Tool::Bucket, tr("Balde"), QKeySequence(Qt::Key_G), tr("Balde de tinta"), {}},
+        {Tool::Gradient, tr("Degradê"), QKeySequence(Qt::SHIFT | Qt::Key_G), tr("Degradê"),
+         tr("arraste da cor primária à secundária; preenche como o Balde, Shift trava o ângulo")},
+        {Tool::Line, tr("Linha"), QKeySequence(Qt::Key_L), tr("Linha"), tr("Shift trava o ângulo")},
+        {Tool::Rectangle, tr("Retângulo"), QKeySequence(Qt::Key_U), tr("Retângulo"), tr("Shift = quadrado")},
+        {Tool::Ellipse, tr("Elipse"), QKeySequence(Qt::SHIFT | Qt::Key_U), tr("Elipse"), tr("Shift = círculo")},
+        {Tool::Select, tr("Seleção"), QKeySequence(Qt::Key_M), tr("Seleção retangular"), tr("Shift soma, Alt tira")},
+        {Tool::MagicWand, tr("Varinha mágica"), QKeySequence(Qt::Key_W), tr("Varinha mágica"), tr("Shift soma, Alt tira")},
+        {Tool::Lasso, tr("Laço"), QKeySequence(Qt::Key_Q), tr("Laço"), tr("Shift soma, Alt tira")},
+        {Tool::Move, tr("Mover"), QKeySequence(Qt::Key_V), tr("Mover"), tr("Enter confirma, Esc cancela")},
+        {Tool::Eyedropper, tr("Conta-gotas"), QKeySequence(Qt::Key_I), tr("Conta-gotas"),
+         tr("ou Alt nas ferramentas de desenho")},
     };
     for (const ToolDef& d : defs) {
         QAction* a = tools->addAction(d.name);
         a->setShortcut(d.key);
-        a->setToolTip(d.tip);
+        toolTips_.insert(a, {d.tipName, d.tipExtra});
         a->setCheckable(true);
         a->setChecked(d.tool == canvas_->tool());
         toolGroup_->addAction(a);
@@ -543,6 +559,7 @@ void MainWindow::createToolBar()
         connect(a, &QAction::triggered, canvas_, [this, t] { canvas_->setTool(t); });
         toolActions_.append({d.tool, a});
     }
+    refreshToolTips();
     connect(canvas_, &CanvasView::toolChanged, this, [this](Tool t) {
         for (const auto& [tool, action] : std::as_const(toolActions_))
             if (tool == t)
@@ -755,6 +772,88 @@ void MainWindow::updateToolPulse()
     for (const auto& [tool, action] : std::as_const(toolActions_))
         if (tool == canvas_->tool())
             toolPulse_->setTarget(toolsBar_->widgetForAction(action));
+}
+
+void MainWindow::refreshToolTips()
+{
+    for (auto it = toolTips_.cbegin(); it != toolTips_.cend(); ++it) {
+        const QKeySequence key = it.key()->shortcut();
+        QString tip = it.value().first;
+        if (!key.isEmpty())
+            tip += QStringLiteral(" (%1)").arg(key.toString(QKeySequence::NativeText));
+        if (!it.value().second.isEmpty())
+            tip += QStringLiteral(" — ") + it.value().second;
+        it.key()->setToolTip(tip);
+    }
+}
+
+void MainWindow::buildShortcutRegistry()
+{
+    // Identificador = caminho no menu, montado uma vez (textos como "Desfazer Pintar" mudam depois).
+    shortcutActions_.clear();
+    QSet<QAction*> seen;
+    QSet<QString> ids;
+    auto add = [&](const QString& id, QAction* action) {
+        if (!action || seen.contains(action))
+            return;
+        QString unique = id;
+        for (int n = 2; ids.contains(unique); ++n)
+            unique = QStringLiteral("%1 (%2)").arg(id).arg(n);
+        seen.insert(action);
+        ids.insert(unique);
+        shortcutActions_.append({unique, action, action->shortcuts()});
+    };
+    const QString sep = QStringLiteral(" › ");
+    for (const auto& [tool, action] : std::as_const(toolActions_))
+        add(tr("Ferramentas") + sep + action->text(), action);
+    std::function<void(QMenu*, const QString&)> walk = [&](QMenu* menu, const QString& path) {
+        if (menu == recentMenu_)
+            return; // a lista de recentes muda o tempo todo
+        for (QAction* a : menu->actions()) {
+            if (a->isSeparator())
+                continue;
+            const QString name = path + sep + QString(a->text()).remove(QLatin1Char('&'));
+            if (a->menu())
+                walk(a->menu(), name);
+            else
+                add(name, a);
+        }
+    };
+    for (QAction* top : menuBar()->actions())
+        if (top->menu())
+            walk(top->menu(), QString(top->text()).remove(QLatin1Char('&')));
+    add(tr("Cores") + sep + swapAction_->text(), swapAction_);
+}
+
+void MainWindow::applySavedShortcuts()
+{
+    const auto saved = loadShortcutOverrides();
+    for (const ShortcutAction& s : std::as_const(shortcutActions_))
+        if (saved.contains(s.id))
+            s.action->setShortcuts(saved.value(s.id));
+    refreshToolTips();
+}
+
+void MainWindow::onShortcuts()
+{
+    QList<ShortcutEntry> entries;
+    for (const ShortcutAction& s : std::as_const(shortcutActions_))
+        entries.append({s.id, s.defaults, s.action->shortcuts()});
+    const auto edited = askShortcuts(entries);
+    if (!edited)
+        return;
+    QHash<QString, QList<QKeySequence>> byId;
+    for (const ShortcutEntry& e : *edited)
+        byId.insert(e.id, e.current);
+    QList<ShortcutEntry> result;
+    for (const ShortcutAction& s : std::as_const(shortcutActions_)) {
+        const QList<QKeySequence> keys = byId.value(s.id, s.action->shortcuts());
+        s.action->setShortcuts(keys);
+        result.append({s.id, s.defaults, keys});
+    }
+    saveShortcutOverrides(result);
+    refreshToolTips();
+    statusBar()->showMessage(tr("Atalhos aplicados."), kStatusMs);
 }
 
 void MainWindow::onPreferences()

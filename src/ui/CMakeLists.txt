@@ -29,6 +29,8 @@ add_library(artlab_ui STATIC
     TagDialog.cpp
     OutlineDialog.cpp
     RampDialog.cpp
+    Shortcuts.cpp
+    ShortcutsDialog.cpp
     ReplaceColorDialog.cpp
     RotateDialog.cpp
     LospecFetcher.cpp

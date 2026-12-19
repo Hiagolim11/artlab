@@ -55,6 +55,7 @@
 #include "Outline.h"
 #include "Recovery.h"
 #include "RegionOps.h"
+#include "Shortcuts.h"
 #include "Sprite.h"
 #include "StrokeSession.h"
 #include "TagDialog.h"
@@ -784,7 +785,7 @@ private slots:
                               "Quadro anterior", "Próximo quadro", "Tocar/Pausar", "Onion skin", "Quadros",
                               "Prévia", "Abrir recente", "Importar", "PNG…", "Sequência de PNGs…", "Spritesheet…",
                               "Exportar…", "Importar paleta…", "Exportar paleta…", "Limpar lista",
-                              "Nenhum arquivo recente", "Preferências…", "Cripta de Pedra", "Grimório Sangrento",
+                              "Nenhum arquivo recente", "Preferências…", "Atalhos de teclado…", "Cripta de Pedra", "Grimório Sangrento",
                               "Completos", "Reduzidos", "Desligados", "Sobre o ArtLab…"})
             QVERIFY2(findAction(&w, QString::fromUtf8(t)), t);
         QStringList view;
@@ -804,7 +805,7 @@ private slots:
             edit << (a->isSeparator() ? QStringLiteral("—") : a->text());
         QCOMPARE(edit, (QStringList{"Desfazer", "Refazer", "—", "Recortar", "Copiar", "Colar", "Apagar", "—",
                                     "Selecionar tudo", "Desmarcar", "Inverter seleção", "Novo pincel da seleção", "—",
-                                    "Preferências…"}));
+                                    "Preferências…", "Atalhos de teclado…"}));
         QStringList importItems;
         for (QAction* a : findAction(&w, QStringLiteral("Importar"))->menu()->actions())
             importItems << a->text();
@@ -2688,6 +2689,91 @@ private slots:
         QCOMPARE(w.canvas()->currentFrame(), 1);
         QCOMPARE(w.document()->sprite().cel(0, 1).pixel(2, 2), qRgba(255, 0, 0, 255));
         QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Duplicar quadro"));
+    }
+
+    static ShortcutEntry entryFor(const QList<ShortcutEntry>& entries, const QString& id)
+    {
+        for (const ShortcutEntry& e : entries)
+            if (e.id == id)
+                return e;
+        return {};
+    }
+
+    void customShortcutApplies()
+    {
+        QSettings().remove(QStringLiteral("shortcuts"));
+        {
+            MainWindow w;
+            hook(w, QMessageBox::Discard);
+            QStringList edit;
+            for (QAction* a : findAction(&w, QStringLiteral("Editar"))->menu()->actions())
+                if (!a->isSeparator())
+                    edit << a->text();
+            QCOMPARE(edit.value(edit.indexOf(QStringLiteral("Preferências…")) + 1), QStringLiteral("Atalhos de teclado…"));
+            QList<ShortcutEntry> seen;
+            w.askShortcuts = [&](const QList<ShortcutEntry>& entries) -> std::optional<QList<ShortcutEntry>> {
+                seen = entries;
+                return std::nullopt;
+            };
+            findAction(&w, QStringLiteral("Atalhos de teclado…"))->trigger();
+            QCOMPARE(entryFor(seen, QStringLiteral("Ferramentas › Lápis")).current, QList<QKeySequence>{QKeySequence(Qt::Key_B)});
+            QCOMPARE(entryFor(seen, QStringLiteral("Arquivo › Novo…")).defaults,
+                     QList<QKeySequence>{QKeySequence(Qt::CTRL | Qt::Key_N)});
+            QCOMPARE(entryFor(seen, QStringLiteral("Imagem › Trocar cor…")).defaults,
+                     QList<QKeySequence>{QKeySequence(Qt::SHIFT | Qt::Key_R)});
+            QVERIFY(!entryFor(seen, QStringLiteral("Cores › Trocar cores")).id.isEmpty());
+            for (const ShortcutEntry& e : seen)
+                QVERIFY2(!e.id.startsWith(QStringLiteral("Arquivo › Abrir recente")), qPrintable(e.id));
+            QCOMPARE(findAction(&w, QStringLiteral("Lápis"))->shortcut(), QKeySequence(Qt::Key_B)); // Cancelar
+
+            w.askShortcuts = [](QList<ShortcutEntry> entries) -> std::optional<QList<ShortcutEntry>> {
+                for (ShortcutEntry& e : entries)
+                    if (e.id == QStringLiteral("Ferramentas › Lápis"))
+                        e.current = {QKeySequence(Qt::Key_P)};
+                return entries;
+            };
+            findAction(&w, QStringLiteral("Atalhos de teclado…"))->trigger();
+            QCOMPARE(findAction(&w, QStringLiteral("Lápis"))->shortcut(), QKeySequence(Qt::Key_P));
+            QCOMPARE(findAction(&w, QStringLiteral("Lápis"))->toolTip(), QStringLiteral("Lápis (P)"));
+            QCOMPARE(QSettings().value(QStringLiteral("shortcuts/Ferramentas › Lápis")).toString(), QStringLiteral("P"));
+        }
+        MainWindow again;
+        hook(again, QMessageBox::Discard);
+        QCOMPARE(findAction(&again, QStringLiteral("Lápis"))->shortcut(), QKeySequence(Qt::Key_P));
+        QCOMPARE(findAction(&again, QStringLiteral("Lápis"))->toolTip(), QStringLiteral("Lápis (P)"));
+        QCOMPARE(findAction(&again, QStringLiteral("Seleção"))->toolTip(),
+                 QStringLiteral("Seleção retangular (M) — Shift soma, Alt tira"));
+        QSettings().remove(QStringLiteral("shortcuts"));
+    }
+
+    void unknownSavedShortcutIgnored()
+    {
+        QSettings settings;
+        settings.remove(QStringLiteral("shortcuts"));
+        settings.setValue(QStringLiteral("shortcuts/Arquivo › Não existe"), QStringLiteral("Ctrl+K"));
+        settings.setValue(QStringLiteral("shortcuts/Arquivo › Novo…"), QStringLiteral("Ctrl+Alt+N"));
+        settings.sync();
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        QCOMPARE(findAction(&w, QStringLiteral("Novo…"))->shortcut(), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_N));
+        settings.remove(QStringLiteral("shortcuts"));
+    }
+
+    void undoKeepsShortcutId()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        paint(*w.document(), {1, 1}, {2, 2});
+        const QString undoText = findAction(&w, QStringLiteral("Editar"))->menu()->actions().first()->text();
+        QVERIFY2(undoText.startsWith(QStringLiteral("Desfazer ")), qPrintable(undoText)); // o texto mudou
+        QList<ShortcutEntry> seen;
+        w.askShortcuts = [&](const QList<ShortcutEntry>& entries) -> std::optional<QList<ShortcutEntry>> {
+            seen = entries;
+            return std::nullopt;
+        };
+        findAction(&w, QStringLiteral("Atalhos de teclado…"))->trigger();
+        QCOMPARE(entryFor(seen, QStringLiteral("Editar › Desfazer")).defaults,
+                 QList<QKeySequence>{QKeySequence(Qt::CTRL | Qt::Key_Z)});
     }
 
     void linkedFrameActions()

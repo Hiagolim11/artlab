@@ -9,9 +9,11 @@
 #include "Outline.h"
 #include "Recovery.h"
 #include "Rotate.h"
+#include "Shortcuts.h"
 #include "TagDialog.h"
 #include "UiMode.h"
 
+#include <QHash>
 #include <QMainWindow>
 #include <QMessageBox>
 
@@ -115,6 +117,8 @@ public:
     std::function<void(const QString& title, const QString& text)> showAbout;
     // Mostra as Preferências (padrão: dialog.exec()).
     std::function<int(PreferencesDialog& dialog)> execPreferences;
+    // Editar › Atalhos de teclado: a lista editada, ou nullopt se cancelou.
+    std::function<std::optional<QList<ShortcutEntry>>(const QList<ShortcutEntry>& entries)> askShortcuts;
 
 protected:
     void closeEvent(QCloseEvent* ev) override;
@@ -138,6 +142,10 @@ private:
     void applyEffectsLevel(EffectsLevel level);
     void updateToolPulse();
     void onPreferences();
+    void onShortcuts();
+    void buildShortcutRegistry();
+    void applySavedShortcuts();
+    void refreshToolTips();
     QDockWidget* addPanel(QWidget* panel, const QString& title, const char* objectName,
                           Qt::DockWidgetArea area = Qt::RightDockWidgetArea);
     void releaseDocument(Document* doc);
@@ -228,6 +236,15 @@ private:
     std::optional<ExportRequest> lastExport_;
     QActionGroup* toolGroup_ = nullptr;
     QList<std::pair<Tool, QAction*>> toolActions_;
+    // Dica de cada ferramenta: nome e complemento; o atalho atual entra entre os dois ("Linha (L) — Shift trava…").
+    QHash<QAction*, std::pair<QString, QString>> toolTips_;
+    struct ShortcutAction
+    {
+        QString id;
+        QAction* action;
+        QList<QKeySequence> defaults;
+    };
+    QList<ShortcutAction> shortcutActions_;
     QAction* undoAction_ = nullptr;
     QAction* redoAction_ = nullptr;
     QAction* swapAction_ = nullptr;

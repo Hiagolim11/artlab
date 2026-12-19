@@ -90,6 +90,13 @@ Em **Arquivo › Exportar…**, o campo **Quadros** escolhe o intervalo, **só u
 arquivo**: com `heroi.png`, sai `heroi_andar.png`, `heroi_pular.png`… (cada spritesheet com o seu
 `.json`). No GIF, a tag toca no sentido dela (ao contrário ou vai e volta).
 
+### Atalhos
+
+**Editar › Atalhos de teclado…** lista os comandos dos menus e as ferramentas com o atalho de cada um. Procure
+pelo nome ou pela tecla, escolha a linha e aperte a combinação nova; se ela já era de outro comando, passa para
+este e o diálogo avisa de onde saiu. **Limpar**, **Padrão** e **Restaurar todos** fazem o que dizem. Os atalhos
+ficam salvos para as próximas vezes.
+
 ### Grupos e modos de mistura
 
 No painel **Camadas**, a caixa de mistura (ao lado de **Agrupar**) escolhe como a camada se junta com as de
