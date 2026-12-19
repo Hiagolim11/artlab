@@ -24,9 +24,26 @@ class FloatingSelection;
 class GradientSession;
 class ShapeSession;
 class StrokeSession;
+class TilemapStroke;
 
 // A ordem escolhe o ícone em toolIconKeys(): novas ferramentas entram no fim.
-enum class Tool { Pencil, Eraser, Bucket, Line, Rectangle, Ellipse, Select, Move, Eyedropper, MagicWand, Lasso, Gradient };
+// TileBrush e TerrainBrush só funcionam numa camada de tilemap (ver TilemapOps).
+enum class Tool {
+    Pencil,
+    Eraser,
+    Bucket,
+    Line,
+    Rectangle,
+    Ellipse,
+    Select,
+    Move,
+    Eyedropper,
+    MagicWand,
+    Lasso,
+    Gradient,
+    TileBrush,
+    TerrainBrush
+};
 
 // Área de desenho: mostra o quadro atual ampliado sem suavização, com o onion skin por baixo,
 // e recebe as ferramentas (mouse, mesa digitalizadora ou toque), zoom pela roda e arrasto da vista.
@@ -50,6 +67,11 @@ public:
     void setToolOptions(const ToolOptions& o);
     const ToolOptions& toolOptions() const { return options_; }
     void setColors(QRgb primary, QRgb secondary);
+    // Peça do Pincel de peça e terreno do Pincel de terreno (−1 = nenhum: o botão esquerdo não faz nada).
+    void setCurrentTile(int tile) { currentTile_ = tile; }
+    int currentTile() const { return currentTile_; }
+    void setCurrentTerrain(int terrain) { currentTerrain_ = terrain; }
+    int currentTerrain() const { return currentTerrain_; }
     // Trocar de camada ou de quadro confirma o conteúdo solto.
     void setCurrentLayer(int l);
     void setCurrentFrame(int f);
@@ -117,6 +139,8 @@ signals:
     void redoRequested();
     // O zoom mudou pela pinça (também sai em zoomChanged).
     void zoomGesture(int zoom);
+    // Pincel de peça ou de terreno usado fora de uma camada de tilemap editável.
+    void tilemapToolRefused();
 
 protected:
     bool event(QEvent* ev) override;
@@ -137,7 +161,20 @@ private:
     // O que o botão pressionado está fazendo.
     // PendingFill: balde pelo toque, que só preenche quando o dedo sai (o primeiro dedo de uma pinça
     // não pode deixar um preenchimento).
-    enum class Drag { None, Stroke, Shape, Gradient, Pick, SelectRect, Lasso, PendingLift, PendingFill, MoveFloating, Ignore };
+    enum class Drag {
+        None,
+        Stroke,
+        Shape,
+        Gradient,
+        Pick,
+        SelectRect,
+        Lasso,
+        PendingLift,
+        PendingFill,
+        MoveFloating,
+        Tilemap,
+        Ignore
+    };
 
     bool touchEvent(QTouchEvent* ev);
     void applyGestures(const QList<GestureAction>& actions);
@@ -145,6 +182,9 @@ private:
     void moveTo(QPointF pos, Qt::KeyboardModifiers mods);
     void releaseButton(Qt::MouseButton button, QPointF pos, Qt::KeyboardModifiers mods);
     void endDrag();
+    // Pincel de peça/terreno nas células da linha entre a última célula e a do pixel (ignora fora da grade).
+    void tilemapTo(QPoint pixel);
+    void applyTilemapCell(QPoint cell);
     void pick(QPoint pixel, bool primary);
     bool liftFloating();
     void setShapeConstrain(bool on);
@@ -221,6 +261,12 @@ private:
     std::unique_ptr<StrokeSession> stroke_;
     std::unique_ptr<ShapeSession> shape_;
     std::unique_ptr<GradientSession> gradient_;
+    std::unique_ptr<TilemapStroke> tilemap_;
+    Tool tilemapTool_ = Tool::TileBrush;
+    bool tilemapErase_ = false;
+    QPoint tilemapCell_;
+    int currentTile_ = -1;
+    int currentTerrain_ = -1;
     QPoint gradientStart_; // início do degradê, já dobrado para dentro do sprite no modo ladrilho
     std::unique_ptr<FloatingSelection> floating_;
 

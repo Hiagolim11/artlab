@@ -409,6 +409,10 @@ bool exportTags(const Sprite& sprite, ExportKind kind, const QString& basePath, 
             ok = exportPngSequence(sprite, path, tagOptions, error);
             main = pngSequencePaths(path, int(exportFrameList(sprite, tagOptions).size())).value(0);
             break;
+        case ExportKind::GodotTilemap: // o tilemap não é por tag
+            if (error)
+                *error = tr("A exportação para o Godot não é por tag.");
+            return false;
         }
         if (!ok)
             return false;

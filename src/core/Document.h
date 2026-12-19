@@ -31,6 +31,9 @@ public:
     // Fica "modificado" até salvar (ex.: projeto restaurado da recuperação).
     void markUnsaved() { undoStack_.resetClean(); }
 
+    // Numa camada de tilemap, antes de avisar, leva os pixels mudados para as peças (o pixel que difere da peça
+    // vence) e redesenha as outras células com essas peças, em todas as camadas de tilemap; pixels em célula vazia
+    // são apagados e tilePixelsDiscarded é emitido.
     void notifyPixelsChanged(int layer, int frame, const QRect& rect);
     // Camadas adicionadas, removidas, reordenadas ou com propriedades alteradas.
     void notifyLayersChanged() { emit layersChanged(); }
@@ -64,8 +67,12 @@ signals:
     void sizeChanged();
     void onionChanged();
     void paletteChanged();
+    void tilePixelsDiscarded();
 
 private:
+    void emitPixelsChanged(int layer, int frame, const QRect& rect); // sem sincronizar peças
+    void syncTilemap(int layer, const QRect& rect);
+
     std::unique_ptr<Sprite> sprite_;
     QUndoStack undoStack_;
     QString filePath_;

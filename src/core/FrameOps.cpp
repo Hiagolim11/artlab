@@ -101,6 +101,16 @@ QList<int> cleanFrames(const Document& doc, QList<int> frames)
 
 } // namespace
 
+SpriteStructure beginStructureEdit(Document& doc)
+{
+    return beginEdit(doc);
+}
+
+void pushStructureEdit(Document& doc, SpriteStructure before, SpriteStructure after, const QString& text)
+{
+    push(doc, std::move(before), std::move(after), text);
+}
+
 int addFrame(Document& doc, int after, bool duplicate)
 {
     if (!validFrame(doc, after) || doc.sprite().frameCount() >= Sprite::kMaxFrames)
@@ -169,7 +179,8 @@ bool linkCels(Document& doc, int layer, const QList<int>& frames)
 bool unlinkCels(Document& doc, int layer, const QList<int>& frames)
 {
     const QList<int> list = cleanFrames(doc, frames);
-    if (list.isEmpty() || !doc.sprite().isEditable(layer, list.first()))
+    // A camada de tilemap tem uma imagem só para todos os quadros: não se desliga.
+    if (list.isEmpty() || !doc.sprite().isEditable(layer, list.first()) || doc.sprite().layer(layer).isTilemap())
         return false;
     SpriteStructure before = beginEdit(doc);
     SpriteStructure next = before;

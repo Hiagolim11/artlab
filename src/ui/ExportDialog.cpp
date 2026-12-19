@@ -1,6 +1,7 @@
 #include "ExportDialog.h"
 
 #include "DialogPresentation.h"
+#include "GodotExport.h"
 #include "Sprite.h"
 
 #include <QCheckBox>
@@ -15,6 +16,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStandardItemModel>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -23,10 +25,23 @@ namespace {
 
 QString extensionFor(ExportKind kind)
 {
-    return kind == ExportKind::Gif ? QStringLiteral("gif") : QStringLiteral("png");
+    switch (kind) {
+    case ExportKind::Gif:
+        return QStringLiteral("gif");
+    case ExportKind::GodotTilemap:
+        return QStringLiteral("tscn");
+    default:
+        return QStringLiteral("png");
+    }
 }
 
-// Troca .png/.gif pela extensão dada; sem extensão, acrescenta. Outras extensões ficam no nome.
+// O tipo Godot só serve com uma camada de tilemap e alguma peça (exportGodotTilemap recusa o resto).
+bool canExportGodot(const Sprite& sprite)
+{
+    return hasTilemapLayer(sprite) && !sprite.tileset().tiles.empty();
+}
+
+// Troca .png/.gif/.tscn pela extensão dada; sem extensão, acrescenta. Outras extensões ficam no nome.
 QString withExtension(const QString& path, const QString& ext)
 {
     if (path.trimmed().isEmpty())
@@ -36,7 +51,7 @@ QString withExtension(const QString& path, const QString& ext)
     QString base = path;
     if (dot > slash + 1) {
         const QString suffix = path.mid(dot + 1).toLower();
-        if (suffix == QLatin1String("png") || suffix == QLatin1String("gif"))
+        if (suffix == QLatin1String("png") || suffix == QLatin1String("gif") || suffix == QLatin1String("tscn"))
             base = path.left(dot);
     }
     return base + QLatin1Char('.') + ext;
@@ -50,13 +65,23 @@ ExportDialog::ExportDialog(const Sprite& sprite, const ExportRequest& initial, Q
 {
     setWindowTitle(tr("Exportar"));
     askPath = [this](const QString& suggested, ExportKind kind) {
-        const QString filter = kind == ExportKind::Gif ? tr("GIF animado (*.gif)") : tr("Imagens PNG (*.png)");
+        const QString filter = kind == ExportKind::Gif            ? tr("GIF animado (*.gif)")
+                               : kind == ExportKind::GodotTilemap ? tr("Cena do Godot (*.tscn)")
+                                                                  : tr("Imagens PNG (*.png)");
         return QFileDialog::getSaveFileName(this, tr("Exportar"), suggested, filter);
     };
 
     kind_ = new QComboBox(this);
     kind_->setObjectName(QStringLiteral("kindCombo"));
-    kind_->addItems({tr("Spritesheet PNG"), tr("GIF animado"), tr("PNGs soltos")});
+    kind_->addItems({tr("Spritesheet PNG"), tr("GIF animado"), tr("PNGs soltos"), tr("Godot 4 (tilemap)")});
+    kind_->setItemData(int(ExportKind::GodotTilemap),
+                       tr("A folha de peças, o TileSet (.tres) com os terrenos e uma cena (.tscn) com o mapa"),
+                       Qt::ToolTipRole);
+    if (!canExportGodot(sprite)) {
+        QStandardItem* godot = qobject_cast<QStandardItemModel*>(kind_->model())->item(int(ExportKind::GodotTilemap));
+        godot->setEnabled(false);
+        godot->setToolTip(tr("Precisa de uma camada de tilemap com peças"));
+    }
 
     path_ = new QLineEdit(this);
     path_->setObjectName(QStringLiteral("pathEdit"));
@@ -158,7 +183,7 @@ ExportDialog::ExportDialog(const Sprite& sprite, const ExportRequest& initial, Q
     addDialogButtons(this, buttons);
 
     // Valores iniciais (o tipo antes do caminho, para não trocar a extensão pedida).
-    kind_->setCurrentIndex(int(initial.kind));
+    kind_->setCurrentIndex(initial.kind == ExportKind::GodotTilemap && !canExportGodot(sprite) ? 0 : int(initial.kind));
     path_->setText(initial.path);
     scale_->setValue(initial.options.scale);
     visibleOnly_->setChecked(initial.options.visibleOnly);
@@ -228,8 +253,9 @@ ExportRequest ExportDialog::request() const
     r.sheet.layout = SheetLayout(std::max(layout_->currentIndex(), 0));
     r.sheet.columns = columns_->value();
     r.sheet.spacing = spacing_->value();
-    r.tag = selectedTag();
-    r.variant = selectedVariant();
+    const bool godot = r.kind == ExportKind::GodotTilemap; // o mapa, sem quadros nem variações
+    r.tag = godot ? -1 : selectedTag();
+    r.variant = godot ? -1 : selectedVariant();
     r.options.paletteVariant = std::max(r.variant, -1);
     return r;
 }
@@ -259,8 +285,6 @@ void ExportDialog::onFramesChanged()
         from_->setValue(t.from + 1);
         to_->setValue(t.to + 1);
     }
-    from_->setEnabled(tag == -1);
-    to_->setEnabled(tag == -1);
     updateState();
 }
 
@@ -279,13 +303,24 @@ void ExportDialog::browse()
 void ExportDialog::updateState()
 {
     const bool sheet = kind() == ExportKind::Spritesheet;
+    const bool godot = kind() == ExportKind::GodotTilemap;
     sheetGroup_->setEnabled(sheet);
     columns_->setEnabled(layout_->currentIndex() == int(SheetLayout::Grid));
+    scale_->setEnabled(!godot);
+    visibleOnly_->setEnabled(!godot);
+    frames_->setEnabled(!godot && !sprite_.tags().empty());
+    palette_->setEnabled(!godot && !sprite_.paletteVariants().empty());
+    from_->setEnabled(!godot && selectedTag() == -1);
+    to_->setEnabled(!godot && selectedTag() == -1);
 
     const ExportRequest r = request();
     QString text;
     bool tooLarge = false;
-    if (r.tag == kExportEachTag) {
+    if (godot) {
+        const QStringList paths = godotExportPaths(r.path.isEmpty() ? QStringLiteral("mapa") : r.path);
+        text = tr("3 arquivos: %1, %2 e %3")
+                   .arg(QFileInfo(paths[2]).fileName(), QFileInfo(paths[1]).fileName(), QFileInfo(paths[0]).fileName());
+    } else if (r.tag == kExportEachTag) {
         // O maior resultado entre as tags; grande demais se alguma passa do limite.
         QSize largest(0, 0);
         for (const FrameTag& t : sprite_.tags()) {

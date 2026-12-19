@@ -1,6 +1,7 @@
 #include "Sprite.h"
 
 #include <QCoreApplication>
+#include <QPainter>
 
 #include <algorithm>
 #include <map>
@@ -23,6 +24,7 @@ Sprite::Sprite(const Sprite& other)
     , slices_(other.slices_)
     , paletteVariants_(other.paletteVariants_)
     , paletteLinked_(other.paletteLinked_)
+    , tileset_(other.tileset_)
 {
     restoreLayers(other.layersSnapshot());
 }
@@ -85,8 +87,11 @@ int Sprite::addLayer(const QString& name)
 int Sprite::addFrame(int durationMs)
 {
     frames_.push_back(FrameInfo{durationMs});
-    for (auto& row : cels_)
-        row.push_back(std::make_shared<QImage>());
+    for (size_t l = 0; l < cels_.size(); ++l) {
+        auto& row = cels_[l];
+        // A camada de tilemap tem uma imagem só, ligada em todos os quadros.
+        row.push_back(layers_[l].isTilemap() && !row.empty() ? row.front() : std::make_shared<QImage>());
+    }
     return frameCount() - 1;
 }
 
@@ -295,11 +300,68 @@ void Sprite::restoreLayers(std::vector<LayerData> layers)
         layers_.push_back(std::move(l.info));
         cels_.push_back(std::move(row));
     }
+    normalizeTilemaps();
+}
+
+void Sprite::normalizeTilemaps()
+{
+    // Peças sempre ARGB32 no tamanho do tileset (o Document lê as linhas delas direto).
+    for (QImage& tile : tileset_.tiles) {
+        if (!tileset_.hasTileSize() || (tile.size() == tileset_.tileSize && tile.format() == QImage::Format_ARGB32))
+            continue;
+        QImage fitted(tileset_.tileSize, QImage::Format_ARGB32);
+        fitted.fill(Qt::transparent);
+        if (!tile.isNull()) {
+            QPainter p(&fitted);
+            p.setCompositionMode(QPainter::CompositionMode_Source);
+            p.drawImage(QPoint(0, 0), tile.convertToFormat(QImage::Format_ARGB32));
+        }
+        tile = std::move(fitted);
+    }
+    for (size_t l = 0; l < layers_.size(); ++l) {
+        LayerInfo& info = layers_[l];
+        if (!info.isTilemap())
+            continue;
+        if (!tileset_.hasTileSize() || info.group || info.isReference()) {
+            info.tilemap.reset();
+            continue;
+        }
+        TilemapGrid& grid = *info.tilemap;
+        const QSize size = tilemapGridSize(size_, tileset_.tileSize);
+        if (grid.columns != size.width() || grid.rows != size.height()
+            || grid.cells.size() != size_t(grid.columns) * size_t(grid.rows)) {
+            // Mantém o canto de cima à esquerda; o que sobra é vazio.
+            TilemapGrid fixed;
+            fixed.columns = size.width();
+            fixed.rows = size.height();
+            fixed.cells.assign(size_t(fixed.columns) * size_t(fixed.rows), -1);
+            for (int r = 0; r < fixed.rows; ++r)
+                for (int c = 0; c < fixed.columns; ++c)
+                    if (c < grid.columns && r < grid.rows && grid.cells.size() > size_t(r * grid.columns + c))
+                        fixed.cells[size_t(r * fixed.columns + c)] = grid.cells[size_t(r * grid.columns + c)];
+            grid = std::move(fixed);
+        }
+        const int count = int(tileset_.tiles.size());
+        for (int& cell : grid.cells)
+            if (cell < 0 || cell >= count)
+                cell = -1;
+        auto shared = std::make_shared<QImage>(renderTilemap(grid, tileset_, size_));
+        for (auto& cel : cels_[l])
+            cel = shared;
+    }
+}
+
+void Sprite::refreshTilemap(int layer)
+{
+    if (layer < 0 || layer >= layerCount() || !layers_[size_t(layer)].isTilemap() || cels_[size_t(layer)].empty())
+        return;
+    // Todas as cels da camada apontam para a mesma imagem: trocar o conteúdo dela vale para todos os quadros.
+    *cels_[size_t(layer)].front() = renderTilemap(*layers_[size_t(layer)].tilemap, tileset_, size_);
 }
 
 SpriteStructure Sprite::structureSnapshot() const
 {
-    return SpriteStructure{layersSnapshot(), frames_, tags_, slices_, paletteVariants_, paletteLinked_};
+    return SpriteStructure{layersSnapshot(), frames_, tags_, slices_, paletteVariants_, paletteLinked_, tileset_};
 }
 
 void Sprite::restoreSized(QSize size, SpriteStructure structure)
@@ -317,5 +379,6 @@ void Sprite::restoreStructure(SpriteStructure structure)
     slices_ = std::move(structure.slices);
     paletteVariants_ = std::move(structure.paletteVariants);
     paletteLinked_ = structure.paletteLinked;
+    tileset_ = std::move(structure.tileset); // antes das camadas: elas são desenhadas com estas peças
     restoreLayers(std::move(structure.layers));
 }

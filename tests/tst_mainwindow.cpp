@@ -54,6 +54,10 @@
 #include "StartupOptions.h"
 #include "PreviewPanel.h"
 #include "PxaFormat.h"
+#include "GodotExport.h"
+#include "Tilemap.h"
+#include "TilemapOps.h"
+#include "TilesetPanel.h"
 #include "Outline.h"
 #include "Recovery.h"
 #include "RegionOps.h"
@@ -257,6 +261,17 @@ class TstMainWindow : public QObject
         w.askSlice = [](const QImage&) { return std::optional<SliceOptions>(); };
         w.askRestore = [](const RecoveryEntry&) { return QMessageBox::Cancel; };
         w.askOpenLarge = [](const QString&) { return false; };
+        w.askTilemapLayer = [](QSize) { return std::optional<QSize>(); };
+        w.askTerrain = [](int) { return std::optional<std::pair<QString, QRgb>>(); };
+        w.askTilesetImage = [] { return QString(); };
+    }
+
+    // Tilemap › Nova camada de tilemap com peças do tamanho dado; devolve a camada criada.
+    int newTilemapLayer(MainWindow& w, QSize tileSize)
+    {
+        w.askTilemapLayer = [tileSize](QSize) { return std::optional<QSize>(tileSize); };
+        w.findChild<QAction*>(QStringLiteral("tilemap-new-layer"))->trigger();
+        return w.canvas()->currentLayer();
     }
 
     // Exporta pelo menu com o pedido dado (o resto vem do pedido inicial da janela).
@@ -357,7 +372,11 @@ private slots:
         int visibleDocks = 0;
         for (QDockWidget* d : w.findChildren<QDockWidget*>())
             visibleDocks += d->isVisible();
-        QCOMPARE(visibleDocks, 5);
+        QCOMPARE(visibleDocks, 6);
+        // O Tileset fica numa aba atrás de Camadas.
+        auto* tileset = w.findChild<QDockWidget*>(QStringLiteral("tilesetDock"));
+        QCOMPARE(w.tabifiedDockWidgets(tileset),
+                 QList<QDockWidget*>{w.findChild<QDockWidget*>(QStringLiteral("layersDock"))});
     }
 
     void menuButtonShowsFileMenu()
@@ -529,8 +548,9 @@ private slots:
         hook(w, QMessageBox::Discard);
         showAt(w, QSize(1280, 800));
         TouchShell* shell = shellOf(w);
-        QWidget* panels[] = {w.layersPanel(), w.timelinePanel(), w.previewPanel(), w.toolOptionsPanel()};
-        for (int i = 0; i < 4; ++i) {
+        QWidget* panels[] = {w.layersPanel(), w.timelinePanel(), w.previewPanel(), w.toolOptionsPanel(),
+                             w.tilesetPanel()};
+        for (int i = 0; i < 5; ++i) {
             shell->openPanel(i);
             QCoreApplication::processEvents();
             QVERIFY(panels[i]->isVisible());
@@ -691,7 +711,7 @@ private slots:
     {
         MainWindow w;
         const QList<QDockWidget*> docks = w.findChildren<QDockWidget*>();
-        QCOMPARE(docks.size(), 5);
+        QCOMPARE(docks.size(), 6);
         for (QDockWidget* d : docks) {
             QVERIFY2(qobject_cast<DockTitleBar*>(d->titleBarWidget()), qPrintable(d->objectName()));
             QVERIFY(d->widget()->property("artlabPanel").toBool());
@@ -778,7 +798,7 @@ private slots:
         QStringList titles;
         for (QAction* a : w.menuBar()->actions())
             titles << a->text();
-        QCOMPARE(titles, (QStringList{"Arquivo", "Editar", "Imagem", "Quadro", "Ver", "Ajuda"}));
+        QCOMPARE(titles, (QStringList{"Arquivo", "Editar", "Imagem", "Quadro", "Tilemap", "Ver", "Ajuda"}));
         for (const char* t : {"Novo…", "Abrir…", "Salvar", "Salvar como…", "Sair", "Ajustar à janela", "100%",
                               "Grade de pixel", "Lápis", "Borracha", "Balde", "Linha", "Retângulo", "Elipse",
                               "Seleção", "Mover", "Conta-gotas", "Desfazer", "Refazer", "Recortar", "Copiar",
@@ -790,7 +810,9 @@ private slots:
                               "Exportar…", "Importar paleta…", "Exportar paleta…", "Limpar lista",
                               "Nenhum arquivo recente", "Preferências…", "Atalhos de teclado…", "Cripta de Pedra", "Grimório Sangrento",
                               "Completos", "Reduzidos", "Desligados", "Sobre o ArtLab…", "Slices…", "Nova slice da seleção",
-                              "Variações de paleta…", "Paleta ligada ao desenho", "Variação de paleta", "Original"})
+                              "Variações de paleta…", "Paleta ligada ao desenho", "Variação de paleta", "Original",
+                              "Pincel de peça", "Pincel de terreno", "Nova camada de tilemap…", "Novo terreno…",
+                              "Importar tileset…", "Tileset"})
             QVERIFY2(findAction(&w, QString::fromUtf8(t)), t);
         QStringList view;
         for (QAction* a : findAction(&w, QStringLiteral("Ver"))->menu()->actions())
@@ -925,6 +947,249 @@ private slots:
         QCOMPARE(QImage(out.filePath(QStringLiteral("x_andar.png"))).pixel(0, 0), red);
         QCOMPARE(QImage(out.filePath(QStringLiteral("x_a_andar.png"))).pixel(0, 0), green);
         QCOMPARE(QImage(out.filePath(QStringLiteral("x_b_andar.png"))).pixel(0, 0), blue);
+    }
+
+    // ---- Tilemap ----
+
+    void tilemapMenuCreatesLayer()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        QStringList tilemap;
+        for (QAction* a : findAction(&w, QStringLiteral("Tilemap"))->menu()->actions())
+            tilemap << (a->isSeparator() ? QStringLiteral("—") : a->text());
+        QCOMPARE(tilemap, (QStringList{"Nova camada de tilemap…", "—", "Novo terreno…", "Importar tileset…"}));
+        auto* newLayer = w.findChild<QAction*>(QStringLiteral("tilemap-new-layer"));
+        QVERIFY(newLayer);
+        QSize locked(-5, -5);
+        w.askTilemapLayer = [&](QSize l) {
+            locked = l;
+            return std::optional<QSize>(QSize(16, 16));
+        };
+        newLayer->trigger();
+        QVERIFY(!locked.isValid()); // sem peças, o tamanho é livre
+        const Sprite& s = w.document()->sprite();
+        QCOMPARE(s.layerCount(), 2);
+        QCOMPARE(w.canvas()->currentLayer(), 1);
+        QCOMPARE(w.layersPanel()->currentLayer(), 1);
+        QVERIFY(s.layer(1).isTilemap());
+        QCOMPARE(s.layer(1).name, QStringLiteral("Tilemap 1"));
+        QCOMPARE(s.tileset().tileSize, QSize(16, 16));
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Nova camada de tilemap"));
+        auto* dock = w.findChild<QDockWidget*>(QStringLiteral("tilesetDock"));
+        QVERIFY(dock);
+        QCOMPARE(dock->findChild<QListWidget*>(QStringLiteral("tileList"))->count(), 0);
+        QVERIFY(!dock->isHidden());
+
+        w.askTilemapLayer = [](QSize) { return std::optional<QSize>(); }; // cancelou
+        newLayer->trigger();
+        QCOMPARE(s.layerCount(), 2);
+
+        QCOMPARE(addTile(*w.document()), 0);
+        w.askTilemapLayer = [&](QSize l) {
+            locked = l;
+            return std::optional<QSize>(l);
+        };
+        newLayer->trigger();
+        QCOMPARE(locked, QSize(16, 16)); // com peças, o diálogo mostra o tamanho delas travado
+        QCOMPARE(s.layerCount(), 3);
+        QCOMPARE(s.layer(2).name, QStringLiteral("Tilemap 2"));
+        QCOMPARE(dock->findChild<QListWidget*>(QStringLiteral("tileList"))->count(), 1);
+    }
+
+    void tilemapToolsFollowPanel()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        QAction* tileBrush = findAction(&w, QStringLiteral("Pincel de peça"));
+        QAction* terrainBrush = findAction(&w, QStringLiteral("Pincel de terreno"));
+        QVERIFY(tileBrush && terrainBrush);
+        QVERIFY(tileBrush->shortcut().isEmpty()); // sem atalho padrão
+        QCOMPARE(tileBrush->toolTip(),
+                 QStringLiteral("Pincel de peça — só em camada de tilemap; botão direito esvazia"));
+        QVERIFY(!tileBrush->icon().isNull());
+        QVERIFY(!terrainBrush->icon().isNull());
+        tileBrush->trigger();
+        QCOMPARE(w.canvas()->tool(), Tool::TileBrush);
+        terrainBrush->trigger();
+        QCOMPARE(w.canvas()->tool(), Tool::TerrainBrush);
+
+        newTilemapLayer(w, QSize(8, 8));
+        QCOMPARE(addTile(*w.document()), 0);
+        QCOMPARE(addTile(*w.document()), 1);
+        auto* tiles = w.findChild<QListWidget*>(QStringLiteral("tileList"));
+        QCOMPARE(tiles->count(), 2);
+        QCOMPARE(w.canvas()->currentTile(), 0); // o painel escolhe a primeira
+        tiles->setCurrentRow(1);
+        QCOMPARE(w.canvas()->currentTile(), 1);
+
+        w.askTerrain = [](int) {
+            return std::optional<std::pair<QString, QRgb>>({QStringLiteral("Grama"), qRgb(0, 200, 0)});
+        };
+        w.findChild<QAction*>(QStringLiteral("tilemap-new-terrain"))->trigger();
+        QCOMPARE(w.canvas()->currentTerrain(), 0);
+        auto* terrains = w.findChild<QListWidget*>(QStringLiteral("terrainList"));
+        QCOMPARE(terrains->count(), 1);
+
+        // Trocar de camada não perde a escolha (é do sprite, não da camada).
+        w.layersPanel()->setCurrentLayer(0);
+        QCOMPARE(w.canvas()->currentTile(), 1);
+        emit w.canvas()->tilemapToolRefused();
+        QCOMPARE(w.statusBar()->currentMessage(),
+                 QStringLiteral("O Pincel de peça e o Pincel de terreno só funcionam numa camada de tilemap."));
+    }
+
+    void newTerrainFromMenu()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        auto* newTerrain = w.findChild<QAction*>(QStringLiteral("tilemap-new-terrain"));
+        QVERIFY(newTerrain);
+        QVERIFY(!newTerrain->isEnabled()); // sem tamanho de peça ainda
+        const int layer = newTilemapLayer(w, QSize(8, 8));
+        QVERIFY(newTerrain->isEnabled());
+        int number = 0;
+        w.askTerrain = [&](int n) {
+            number = n;
+            return std::optional<std::pair<QString, QRgb>>({QStringLiteral("Grama"), qRgb(0, 200, 0)});
+        };
+        newTerrain->trigger();
+        QCOMPARE(number, 1);
+        const Sprite& s = w.document()->sprite();
+        QCOMPARE(int(s.tileset().terrains.size()), 1);
+        QCOMPARE(s.tileset().terrains[0].name, QStringLiteral("Grama"));
+        QCOMPARE(int(s.tileset().tiles.size()), 15);
+        QCOMPARE(s.layer(layer).tilemap->at(0, 0), s.tileset().terrains[0].tiles[kTerrainLayout[0]]);
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Novo terreno"));
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Terreno \"Grama\": molde 4×4 carimbado no mapa."));
+
+        // Na camada comum não há onde carimbar: cria as peças e avisa.
+        w.layersPanel()->setCurrentLayer(0);
+        newTerrain->trigger();
+        QCOMPARE(number, 2);
+        QCOMPARE(int(s.tileset().terrains.size()), 2);
+        QCOMPARE(w.statusBar()->currentMessage(),
+                 QStringLiteral("Terreno \"Grama\" criado sem o molde: precisa de um espaço 4×4 vazio numa camada de "
+                                "tilemap."));
+        w.askTerrain = [](int) { return std::optional<std::pair<QString, QRgb>>(); };
+        newTerrain->trigger();
+        QCOMPARE(int(s.tileset().terrains.size()), 2);
+
+        w.document()->undoStack().undo();
+        w.document()->undoStack().undo();
+        w.document()->undoStack().undo(); // e a camada
+        QVERIFY(!newTerrain->isEnabled());
+    }
+
+    void importTilesetAsksSize()
+    {
+        QTemporaryDir out;
+        const QString path = out.filePath(QStringLiteral("peças.png"));
+        QImage sheet(16, 8, QImage::Format_ARGB32);
+        sheet.fill(Qt::transparent);
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 8; ++x)
+                sheet.setPixel(x, y, qRgb(200, 0, 0)); // a segunda peça é transparente e fica de fora
+        QVERIFY(sheet.save(path));
+
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        w.askTilesetImage = [&] { return path; };
+        QSize locked(-5, -5);
+        w.askTilemapLayer = [&](QSize l) {
+            locked = l;
+            return std::optional<QSize>(QSize(8, 8));
+        };
+        findAction(&w, QStringLiteral("Importar tileset…"))->trigger();
+        QVERIFY(!locked.isValid());
+        const Sprite& s = w.document()->sprite();
+        QCOMPARE(s.tileset().tileSize, QSize(8, 8));
+        QCOMPARE(int(s.tileset().tiles.size()), 1);
+        QCOMPARE(s.layerCount(), 2); // sem tileset, cria também a camada de tilemap
+        QVERIFY(s.layer(w.canvas()->currentLayer()).isTilemap());
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Tileset importado: 1 peça."));
+
+        locked = QSize(-5, -5);
+        findAction(&w, QStringLiteral("Importar tileset…"))->trigger();
+        QCOMPARE(locked, QSize(-5, -5)); // já tem tamanho: não pergunta
+        QCOMPARE(int(s.tileset().tiles.size()), 2);
+        QCOMPARE(s.layerCount(), 2);
+
+        w.askTilesetImage = [&] { return out.filePath(QStringLiteral("nada.png")); };
+        findAction(&w, QStringLiteral("Importar tileset…"))->trigger();
+        QCOMPARE(errors.size(), 1);
+        QVERIFY2(errors.first().contains(QStringLiteral("nada.png")), qPrintable(errors.first()));
+    }
+
+    void tileFromSelectionCopiesPixels()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        w.document()->sprite().ensureCel(0, 0).setPixel(3, 2, qRgb(0, 0, 255));
+        const int layer = newTilemapLayer(w, QSize(4, 4));
+        QCOMPARE(layer, 1);
+        w.layersPanel()->setCurrentLayer(0);
+        w.document()->setSelection(QRect(2, 2, 8, 8));
+        auto* button = w.findChild<QPushButton*>(QStringLiteral("tileFromSelection"));
+        QVERIFY(button && button->isEnabled());
+        button->click();
+        const Sprite& s = w.document()->sprite();
+        QCOMPARE(int(s.tileset().tiles.size()), 1);
+        QCOMPARE(s.tileset().tiles[0].size(), QSize(4, 4));
+        QCOMPARE(s.tileset().tiles[0].pixel(1, 0), qRgb(0, 0, 255));
+        QCOMPARE(w.document()->undoStack().undoText(), QStringLiteral("Nova peça"));
+    }
+
+    void paintingEmptyCellWarns()
+    {
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        newTilemapLayer(w, QSize(8, 8));
+        emit w.document()->tilePixelsDiscarded();
+        QCOMPARE(w.statusBar()->currentMessage(),
+                 QStringLiteral("Pinte sobre uma peça: células vazias do tilemap não guardam pixels."));
+    }
+
+    void exportGodotWritesFiles()
+    {
+        QTemporaryDir out;
+        MainWindow w;
+        hook(w, QMessageBox::Discard);
+        const QString base = out.filePath(QStringLiteral("mapa.tscn"));
+        const int layer = newTilemapLayer(w, QSize(8, 8));
+        exportVia(w, ExportKind::GodotTilemap, base); // sem peças: recusa
+        QCOMPARE(errors, QStringList{QStringLiteral("O sprite não tem camada de tilemap com peças.")});
+        errors.clear();
+
+        QImage tile(8, 8, QImage::Format_ARGB32);
+        tile.fill(Qt::red);
+        QCOMPARE(addTile(*w.document(), tile), 0);
+        {
+            TilemapStroke stroke(*w.document(), layer);
+            stroke.stampTile(QPoint(0, 0), 0);
+            QVERIFY(stroke.finish(QStringLiteral("Carimbar peça")));
+        }
+        ExportRequest initial;
+        exportVia(w, ExportKind::GodotTilemap, base, &initial);
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+        for (const QString& p : godotExportPaths(base))
+            QVERIFY2(QFile::exists(p), qPrintable(p));
+        QCOMPARE(w.statusBar()->currentMessage(),
+                 QStringLiteral("Exportado para o Godot: mapa.tscn, mapa_tileset.tres e mapa_tileset.png"));
+
+        exportVia(w, ExportKind::GodotTilemap, base, &initial);
+        QCOMPARE(initial.kind, ExportKind::GodotTilemap); // reabre no último tipo, com a extensão dele
+        QVERIFY2(initial.path.endsWith(QStringLiteral(".tscn")), qPrintable(initial.path));
+
+        // Outro sprite sem tilemap: o pedido inicial volta para a spritesheet.
+        w.setDocument(std::make_unique<Document>(Sprite::create(8, 8)));
+        w.askExport = [&](const ExportRequest& in) {
+            initial = in;
+            return std::optional<ExportRequest>();
+        };
+        findAction(&w, QStringLiteral("Exportar…"))->trigger();
+        QCOMPARE(initial.kind, ExportKind::Spritesheet);
+        QVERIFY2(initial.path.endsWith(QStringLiteral(".png")), qPrintable(initial.path));
     }
 
     void titleShowsModified()
@@ -1876,7 +2141,8 @@ private slots:
     {
         MainWindow w;
         const std::pair<const char*, const char*> docks[] = {
-            {"paletteDock", "Paleta"}, {"layersDock", "Camadas"}, {"toolOptionsDock", "Pincel"}};
+            {"paletteDock", "Paleta"}, {"layersDock", "Camadas"}, {"toolOptionsDock", "Pincel"},
+            {"tilesetDock", "Tileset"}};
         for (const auto& [name, title] : docks) {
             auto* dock = w.findChild<QDockWidget*>(QLatin1String(name));
             QVERIFY2(dock, name);

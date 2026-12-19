@@ -7,6 +7,7 @@
 #include <QList>
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "Blend.h"
@@ -14,6 +15,7 @@
 #include "PaletteVariants.h"
 #include "SpriteSlices.h"
 #include "Tags.h"
+#include "Tilemap.h"
 
 struct LayerInfo
 {
@@ -28,8 +30,12 @@ struct LayerInfo
     int groupId = 0;
     // Não nula = camada de referência (ver Reference.h): a imagem vale para todos os quadros e as cels ficam vazias.
     QImage referenceImage;
+    // Presente = camada de tilemap: a imagem é a grade desenhada com as peças do sprite, a mesma em todos os quadros
+    // (o Sprite liga as cels e a redesenha ao restaurar).
+    std::optional<TilemapGrid> tilemap;
 
     bool isReference() const { return !referenceImage.isNull(); }
+    bool isTilemap() const { return tilemap.has_value(); }
 };
 
 struct FrameInfo
@@ -59,7 +65,7 @@ struct LayerData
     std::vector<int> links = {};
 };
 
-// Camadas, quadros, tags, slices e variações de paleta inteiros, para desfazer operações de quadro.
+// Camadas, quadros, tags, slices, variações de paleta e tileset inteiros, para desfazer operações de quadro.
 struct SpriteStructure
 {
     std::vector<LayerData> layers;
@@ -68,6 +74,7 @@ struct SpriteStructure
     std::vector<SpriteSlice> slices;
     std::vector<PaletteVariant> paletteVariants;
     bool paletteLinked = false;
+    Tileset tileset;
 };
 
 class Sprite
@@ -153,12 +160,22 @@ public:
     bool paletteLinked() const { return paletteLinked_; }
     void setPaletteLinked(bool on) { paletteLinked_ = on; }
 
+    // Peças do tilemap, as mesmas para todas as camadas de tilemap. Mudar uma peça direto aqui não redesenha as
+    // camadas: chame refreshTilemap (as operações de TilemapOps e o Document fazem isso).
+    Tileset& tileset() { return tileset_; }
+    const Tileset& tileset() const { return tileset_; }
+    // Redesenha a imagem da camada de tilemap a partir da grade, na mesma cel (continua ligada em todos os quadros).
+    void refreshTilemap(int layer);
+
     OnionSettings& onion() { return onion_; }
     const OnionSettings& onion() const { return onion_; }
 
 private:
     explicit Sprite(QSize size);
     bool validCel(int layer, int frame) const;
+    // Para cada camada de tilemap: acerta o tamanho e os índices da grade, desenha e liga a cel em todos os quadros.
+    // Sem tamanho de peça no tileset, a camada vira comum.
+    void normalizeTilemaps();
 
     QSize size_;
     std::vector<LayerInfo> layers_;
@@ -171,4 +188,5 @@ private:
     std::vector<SpriteSlice> slices_;
     std::vector<PaletteVariant> paletteVariants_;
     bool paletteLinked_ = false;
+    Tileset tileset_;
 };

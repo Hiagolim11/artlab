@@ -62,7 +62,8 @@ bool validSize(QSize size)
 // Valida o tamanho e o limite de pixels antes.
 bool transform(Document& doc, QSize size, const QString& text, QString* error,
                const std::function<QImage(const QImage&)>& convert,
-               const std::function<std::optional<SpriteSlice>(const SpriteSlice&)>& convertSlice)
+               const std::function<std::optional<SpriteSlice>(const SpriteSlice&)>& convertSlice,
+               const std::function<void(TilemapGrid&)>& convertGrid = {})
 {
     const Sprite& sprite = doc.sprite();
     if (size == sprite.size())
@@ -86,10 +87,13 @@ bool transform(Document& doc, QSize size, const QString& text, QString* error,
     doc.notifyStructureAboutToChange();
     SizedStructure before{doc.sprite().size(), doc.sprite().structureSnapshot()};
     SizedStructure after{size, before.structure};
-    for (LayerData& layer : after.structure.layers)
+    for (LayerData& layer : after.structure.layers) {
         for (QImage& cel : layer.cels)
             if (!cel.isNull())
                 cel = convert(cel);
+        if (layer.info.isTilemap() && convertGrid)
+            convertGrid(*layer.info.tilemap); // a imagem é redesenhada da grade ao restaurar
+    }
     std::vector<SpriteSlice> slices;
     for (const SpriteSlice& slice : after.structure.slices)
         if (std::optional<SpriteSlice> s = convertSlice(slice))
@@ -109,6 +113,12 @@ QPoint canvasOffset(QSize from, QSize to, CanvasAnchor anchor)
 bool resizeCanvas(Document& doc, QSize size, CanvasAnchor anchor, QString* error)
 {
     const QPoint offset = canvasOffset(doc.sprite().size(), size, anchor);
+    // A grade das camadas de tilemap anda em peças inteiras (o deslocamento é arredondado).
+    const QSize tile = doc.sprite().tileset().tileSize;
+    const QPoint shift = doc.sprite().tileset().hasTileSize()
+                             ? QPoint(qRound(double(offset.x()) / tile.width()), qRound(double(offset.y()) / tile.height()))
+                             : QPoint();
+    const QSize grid = tilemapGridSize(size, tile);
     return transform(doc, size, tr("Tamanho da tela"), error, [&](const QImage& cel) {
         QImage out(size, QImage::Format_ARGB32);
         out.fill(Qt::transparent);
@@ -116,11 +126,28 @@ bool resizeCanvas(Document& doc, QSize size, CanvasAnchor anchor, QString* error
         p.setCompositionMode(QPainter::CompositionMode_Source);
         p.drawImage(offset, cel);
         return out;
-    }, [&](const SpriteSlice& slice) { return moveSlice(slice, offset, size); });
+    }, [&](const SpriteSlice& slice) { return moveSlice(slice, offset, size); }, [&](TilemapGrid& g) {
+        TilemapGrid moved;
+        moved.columns = grid.width();
+        moved.rows = grid.height();
+        moved.cells.assign(size_t(moved.columns) * size_t(moved.rows), -1);
+        for (int r = 0; r < moved.rows; ++r)
+            for (int c = 0; c < moved.columns; ++c)
+                moved.cells[size_t(r * moved.columns + c)] = g.at(c - shift.x(), r - shift.y());
+        g = std::move(moved);
+    });
 }
 
 bool scaleSprite(Document& doc, QSize size, QString* error)
 {
+    const Sprite& sprite = doc.sprite();
+    for (int l = 0; l < sprite.layerCount(); ++l) {
+        if (sprite.layer(l).isTilemap()) {
+            if (error)
+                *error = tr("Redimensionar não funciona com camadas de tilemap.");
+            return false;
+        }
+    }
     return transform(doc, size, tr("Redimensionar sprite"), error, [&](const QImage& cel) {
         return cel.scaled(size, Qt::IgnoreAspectRatio, Qt::FastTransformation).convertToFormat(QImage::Format_ARGB32);
     }, [&, from = doc.sprite().size()](const SpriteSlice& slice) {

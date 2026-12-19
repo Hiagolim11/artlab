@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <limits>
 #include <memory>
+#include <QBuffer>
 #include <QElapsedTimer>
 #include <QLibraryInfo>
 #include <QJsonObject>
@@ -15,6 +16,7 @@
 #include "Sprite.h"
 #include "SpriteSlices.h"
 #include "Tags.h"
+#include "Tilemap.h"
 
 namespace {
 
@@ -231,6 +233,145 @@ private slots:
         QCOMPARE(loaded->paletteVariants()[1].name, QStringLiteral("Variação 2"));
         QVERIFY(loaded->paletteVariants()[1].swaps.empty());
         QVERIFY(!loaded->paletteLinked());
+    }
+
+    void tilemapRoundTrip()
+    {
+        const QRgb R = qRgba(255, 0, 0, 255);
+        const QRgb G = qRgba(0, 200, 0, 255);
+        auto s = Sprite::create(40, 16);
+        s->addFrame();
+        s->addLayer(QStringLiteral("Mapa"));
+        Tileset& ts = s->tileset();
+        ts.tileSize = QSize(16, 16);
+        for (QRgb c : {R, G}) {
+            QImage t(16, 16, QImage::Format_ARGB32);
+            t.fill(Qt::transparent);
+            t.setPixel(3, 5, c);
+            ts.tiles.push_back(t);
+        }
+        TerrainInfo terrain;
+        terrain.name = QStringLiteral("Grama");
+        terrain.color = G;
+        terrain.tiles[15] = 1;
+        ts.terrains.push_back(terrain);
+        auto layers = s->layersSnapshot();
+        TilemapGrid g;
+        g.columns = 3;
+        g.rows = 1;
+        g.cells = {1, -1, 0};
+        layers[1].info.tilemap = g;
+        s->restoreLayers(layers);
+        s->ensureCel(0, 1).setPixel(0, 0, R);
+
+        QString err;
+        QVERIFY2(savePxa(*s, path, &err), qPrintable(err));
+        auto r = loadPxa(path, &err);
+        QVERIFY2(r, qPrintable(err));
+        QCOMPARE(r->tileset().tileSize, QSize(16, 16));
+        QCOMPARE(int(r->tileset().tiles.size()), 2);
+        QCOMPARE(r->tileset().tiles[0], ts.tiles[0]);
+        QCOMPARE(r->tileset().tiles[1], ts.tiles[1]);
+        QCOMPARE(int(r->tileset().terrains.size()), 1);
+        QVERIFY(r->tileset().terrains[0] == terrain);
+        QVERIFY(r->layer(1).isTilemap());
+        QCOMPARE(r->layer(1).tilemap->cells, (std::vector<int>{1, -1, 0}));
+        QCOMPARE(r->cel(1, 1).pixel(3, 5), G); // quadro 1 mostra o mapa
+        QCOMPARE(r->cel(1, 0).pixel(32 + 3, 5), R);
+        QVERIFY(r->sameCel(1, 0, 1));
+        QCOMPARE(r->cel(0, 1).pixel(0, 0), R);
+
+        const QByteArray bytes = readBytes(path);
+        mz_zip_archive zip{};
+        QVERIFY(mz_zip_reader_init_mem(&zip, bytes.constData(), size_t(bytes.size()), 0));
+        QVERIFY(mz_zip_reader_locate_file(&zip, "tileset.png", nullptr, 0) >= 0);
+        QVERIFY(mz_zip_reader_locate_file(&zip, "cels/1_0.png", nullptr, 0) < 0); // cels do tilemap não vão
+        size_t size = 0;
+        void* json = mz_zip_reader_extract_file_to_heap(&zip, "project.json", &size, 0);
+        const QJsonObject o = QJsonDocument::fromJson(QByteArray(static_cast<const char*>(json), qsizetype(size))).object();
+        mz_free(json);
+        mz_zip_reader_end(&zip);
+        const QJsonObject jt = o.value("tileset").toObject();
+        QCOMPARE(jt.value("tileWidth").toInt(), 16);
+        QCOMPARE(jt.value("count").toInt(), 2);
+        const QJsonObject jm = o.value("layers").toArray().at(1).toObject().value("tilemap").toObject();
+        QCOMPARE(jm.value("columns").toInt(), 3);
+        QCOMPARE(jm.value("cells").toArray(), (QJsonArray{1, -1, 0}));
+        QVERIFY(!o.value("layers").toArray().at(1).toObject().contains("links"));
+    }
+
+    void emptyTilesetRoundTrip()
+    {
+        auto s = Sprite::create(32, 32);
+        s->tileset().tileSize = QSize(8, 8);
+        auto layers = s->layersSnapshot();
+        layers[0].info.tilemap = TilemapGrid{};
+        s->restoreLayers(layers);
+        QString err;
+        QVERIFY2(savePxa(*s, path, &err), qPrintable(err));
+        auto r = loadPxa(path, &err);
+        QVERIFY2(r, qPrintable(err));
+        QCOMPARE(r->tileset().tileSize, QSize(8, 8));
+        QVERIFY(r->tileset().tiles.empty());
+        QVERIFY(r->layer(0).isTilemap());
+        QCOMPARE(r->layer(0).tilemap->columns, 4);
+    }
+
+    void badTilesetTolerated()
+    {
+        QImage sheet(16 * 16, 16, QImage::Format_ARGB32);
+        sheet.fill(qRgba(9, 9, 9, 255));
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        sheet.save(&buffer, "PNG");
+        QByteArray json = minimalJson(1, 32);
+        json.replace(R"("opacity":100})", R"("opacity":100,"tilemap":{"columns":2,"rows":1,"cells":[99,"x"]}})");
+        json.replace(R"("cels":[])",
+                     R"("cels":[],"tileset":{"tileWidth":16,"tileHeight":16,"count":2,"file":"tileset.png",)"
+                     R"("terrains":[{"name":"A","color":"#00ff00ff","tiles":[5,0,0,1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,7]},)"
+                     R"(3,{"name":"","tiles":"lixo"}]})");
+        writeBytes(path, makeZip({{"project.json", json}, {"tileset.png", png}}));
+        QString error;
+        auto loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QCOMPARE(int(loaded->tileset().tiles.size()), 2);
+        QVERIFY(loaded->layer(0).isTilemap());
+        QCOMPARE(loaded->layer(0).tilemap->cells, (std::vector<int>{-1, -1}));
+        QCOMPARE(int(loaded->tileset().terrains.size()), 2);
+        const TerrainInfo& a = loaded->tileset().terrains[0];
+        QCOMPARE(a.tiles[0], -1); // máscara 0 nunca tem peça
+        QCOMPARE(a.tiles[1], 0);
+        QCOMPARE(a.tiles[2], -1); // repetida
+        QCOMPARE(a.tiles[3], 1);
+        QCOMPARE(a.tiles[15], -1); // fora do intervalo
+        QCOMPARE(loaded->tileset().terrains[1].name, QStringLiteral("Terreno 2"));
+
+        // Tamanho de peça inválido: sem tileset e a camada vira comum.
+        QByteArray zero = json;
+        zero.replace(R"("tileWidth":16)", R"("tileWidth":0)");
+        writeBytes(path, makeZip({{"project.json", zero}, {"tileset.png", png}}));
+        loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QVERIFY(!loaded->tileset().hasTileSize());
+        QVERIFY(!loaded->layer(0).isTilemap());
+
+        // Folha que falta: arquivo corrompido.
+        writeBytes(path, makeZip({{"project.json", json}}));
+        QVERIFY(!loadPxa(path, &error));
+        QCOMPARE(error, kCorrupt);
+    }
+
+    void hugeTilesetRefused()
+    {
+        QByteArray json = minimalJson(1, 4);
+        json.replace(R"("cels":[])",
+                     R"("cels":[],"tileset":{"tileWidth":256,"tileHeight":256,"count":1024,"file":"tileset.png"})");
+        writeBytes(path, makeZip({{"project.json", json}}));
+        QString error;
+        bool tooLarge = false;
+        QVERIFY(!loadPxa(path, &error, qint64(1) << 24, &tooLarge));
+        QVERIFY(tooLarge);
     }
 
     void linksRoundTrip()

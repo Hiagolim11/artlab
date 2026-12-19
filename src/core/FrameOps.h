@@ -7,12 +7,18 @@
 #include <QList>
 
 class Document;
+struct SpriteStructure;
 
 constexpr int kMinFrameMs = 1;
 constexpr int kMaxFrameMs = 60000;
 
 // Operações de quadro que entram no desfazer como um passo cada. Devolvem false (ou -1) e não
 // empilham nada quando não há o que mudar ou o índice é inválido.
+
+// Para outras operações de estrutura (ex.: TilemapOps): avisa quem tem edição em andamento e devolve o retrato
+// atual; pushStructureEdit empilha a troca entre os dois retratos como um passo de desfazer.
+SpriteStructure beginStructureEdit(Document& doc);
+void pushStructureEdit(Document& doc, SpriteStructure before, SpriteStructure after, const QString& text);
 
 // Quadro novo logo depois de `after`, vazio ou com cópia das cels de `after`; herda a duração.
 // Devolve o índice do quadro novo.

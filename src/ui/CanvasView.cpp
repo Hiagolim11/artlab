@@ -11,6 +11,7 @@
 #include "ShapeSession.h"
 #include "Sprite.h"
 #include "StrokeSession.h"
+#include "TilemapOps.h"
 
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -29,6 +30,7 @@ const QColor kCheckerLight(0x46, 0x42, 0x4c);
 const QColor kCheckerDark(0x3c, 0x38, 0x42);
 const QColor kGrid(0, 0, 0, 70);
 const QColor kCustomGrid(92, 200, 255, 110);
+const QColor kTileGrid(255, 196, 80, 150); // grade das peças na camada de tilemap atual
 const QColor kSymmetryAxis(0x5c, 0xc8, 0xff);
 constexpr int kCustomGridMinCell = 4; // em pixels de tela
 constexpr int kCheckerCell = 8;
@@ -266,6 +268,10 @@ void CanvasView::cancelInteraction()
     if (stroke_) {
         stroke_->cancel();
         stroke_.reset();
+    }
+    if (tilemap_) {
+        tilemap_->cancel();
+        tilemap_.reset();
     }
     if (shape_) {
         shape_->cancel();
@@ -588,25 +594,30 @@ void CanvasView::paintEvent(QPaintEvent* ev)
 
         const QPoint first = view_.widgetToPixel(visible.topLeft());
         const QPoint last = view_.widgetToPixel(visible.bottomRight());
-        auto drawGrid = [&](int step, const QColor& color) {
-            const int x0 = std::max((first.x() / step) * step, step);
+        auto drawGrid = [&](QSize step, const QColor& color) {
+            const int x0 = std::max((first.x() / step.width()) * step.width(), step.width());
             const int x1 = std::min(last.x() + 1, sprite.width() - 1);
-            const int y0 = std::max((first.y() / step) * step, step);
+            const int y0 = std::max((first.y() / step.height()) * step.height(), step.height());
             const int y1 = std::min(last.y() + 1, sprite.height() - 1);
             p.setPen(QPen(color, 0));
-            for (int x = x0; x <= x1; x += step) {
+            for (int x = x0; x <= x1; x += step.width()) {
                 const qreal wx = std::floor(o.x() + x * z);
                 p.drawLine(QPointF(wx, spriteRect.top()), QPointF(wx, spriteRect.bottom() - 1));
             }
-            for (int y = y0; y <= y1; y += step) {
+            for (int y = y0; y <= y1; y += step.height()) {
                 const qreal wy = std::floor(o.y() + y * z);
                 p.drawLine(QPointF(spriteRect.left(), wy), QPointF(spriteRect.right() - 1, wy));
             }
         };
         if (gridVisible_ && z >= kGridMinZoom)
-            drawGrid(1, kGrid);
+            drawGrid(QSize(1, 1), kGrid);
         if (customGrid_ > 0 && customGrid_ * z >= kCustomGridMinCell)
-            drawGrid(customGrid_, kCustomGrid);
+            drawGrid(QSize(customGrid_, customGrid_), kCustomGrid);
+        const Sprite& s = doc_->sprite();
+        const QSize tile = s.tileset().tileSize;
+        if (layer_ >= 0 && layer_ < s.layerCount() && s.layer(layer_).isTilemap()
+            && std::min(tile.width(), tile.height()) * z >= kCustomGridMinCell)
+            drawGrid(tile, kTileGrid);
     }
 
     // Eixos de espelhamento.
@@ -976,6 +987,58 @@ void CanvasView::pressAt(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifi
         drag_ = Drag::MoveFloating;
         floatStart_ = floating_->position();
         return;
+    case Tool::TileBrush:
+    case Tool::TerrainBrush: {
+        commitFloating();
+        // O traço avisa structureAboutToChange ao começar, e finishInteraction zera o arrasto: volta o botão.
+        auto stroke = std::make_unique<TilemapStroke>(*doc_, layer_);
+        dragButton_ = button;
+        dragStart_ = pixel;
+        dragLast_ = pixel;
+        if (!stroke->isActive()) {
+            drag_ = Drag::Ignore;
+            emit tilemapToolRefused();
+            return;
+        }
+        tilemap_ = std::move(stroke);
+        tilemapTool_ = tool;
+        tilemapErase_ = !primary;
+        drag_ = Drag::Tilemap;
+        const QSize t = doc_->sprite().tileset().tileSize;
+        tilemapCell_ = QPoint(pixel.x() >= 0 ? pixel.x() / t.width() : -1, pixel.y() >= 0 ? pixel.y() / t.height() : -1);
+        applyTilemapCell(tilemapCell_);
+        return;
+    }
+    }
+}
+
+void CanvasView::tilemapTo(QPoint pixel)
+{
+    const QSize t = doc_->sprite().tileset().tileSize;
+    auto cellOf = [t](int v, int size) { return v >= 0 ? v / size : (v + 1) / size - 1; };
+    const QPoint cell(cellOf(pixel.x(), t.width()), cellOf(pixel.y(), t.height()));
+    if (cell == tilemapCell_)
+        return;
+    // Movimento rápido pula células: passa por todas da linha entre a anterior e a atual.
+    const QPoint from = tilemapCell_;
+    const int steps = std::max(std::abs(cell.x() - from.x()), std::abs(cell.y() - from.y()));
+    for (int i = 1; i <= steps; ++i)
+        applyTilemapCell(QPoint(from.x() + int(std::lround(double(cell.x() - from.x()) * i / steps)),
+                                from.y() + int(std::lround(double(cell.y() - from.y()) * i / steps))));
+    tilemapCell_ = cell;
+}
+
+void CanvasView::applyTilemapCell(QPoint cell)
+{
+    if (!tilemap_)
+        return;
+    if (tilemapTool_ == Tool::TileBrush) {
+        if (tilemapErase_)
+            tilemap_->stampTile(cell, -1);
+        else if (currentTile_ >= 0)
+            tilemap_->stampTile(cell, currentTile_);
+    } else if (currentTerrain_ >= 0) {
+        tilemap_->paintTerrain(cell, currentTerrain_, tilemapErase_);
     }
 }
 
@@ -993,6 +1056,10 @@ void CanvasView::moveTo(QPointF pos, Qt::KeyboardModifiers /*mods*/)
     switch (drag_) {
     case Drag::Stroke:
         stroke_->addPoint(pixel);
+        break;
+    case Drag::Tilemap:
+        if (changed)
+            tilemapTo(pixel);
         break;
     case Drag::Shape:
         if (changed)
@@ -1101,6 +1168,12 @@ void CanvasView::endDrag()
     if (stroke_) {
         stroke_->finish();
         stroke_.reset();
+    }
+    if (tilemap_) {
+        const bool tiles = tilemapTool_ == Tool::TileBrush;
+        tilemap_->finish(tiles ? (tilemapErase_ ? tr("Apagar peças") : tr("Carimbar peça"))
+                               : (tilemapErase_ ? tr("Apagar terreno") : tr("Pintar terreno")));
+        tilemap_.reset();
     }
     if (shape_) {
         shape_->commit();

@@ -144,6 +144,41 @@ escolhida para a original.
 
 As variações e a opção ficam salvas no `.pxa`.
 
+### Tamanhos do Novo sprite
+
+**Arquivo › Novo…** tem uma lista de tamanhos prontos em grupos: **Personagens e objetos** (8 a 256 px, quadrados e
+altos como 16×32 e 32×64), **Tiles** (8 a 64 px) e **Telas de jogo** (160×144 do Game Boy, 256×224 do SNES,
+256×240 do NES, 320×180, 320×240, 384×216, 480×270 e 640×360). **Personalizado** é qualquer tamanho de 1 a 2048
+px. O diálogo abre no último tamanho usado.
+
+### Tilemap e autotile
+
+Um tilemap monta mapas com peças (tiles) que se repetem: desenhe a peça uma vez e use em todo lugar.
+
+1. **Tilemap › Nova camada de tilemap…** e escolha o tamanho da peça (8, 16, 24, 32, 48 ou 64 px). O tamanho vale
+   para o sprite todo; depois que existem peças ele não muda.
+2. No painel **Tileset** (aba ao lado de Camadas), crie peças com **Nova**, com **Da seleção** (copia o canto de
+   cima à esquerda da seleção) ou com **Importar…**, que fatia uma imagem e pula as peças transparentes.
+3. **Pincel de peça** carimba a peça escolhida em cada célula; o botão direito esvazia. As ferramentas comuns
+   (lápis, balde, linha…) desenham direto no mapa: pintar numa célula muda a peça, e todas as células com ela mudam
+   juntas. Pixels pintados numa célula vazia não ficam (a barra de status avisa).
+4. **Tilemap › Novo terreno…** (nome e cor) cria 15 peças guia e carimba no mapa o molde 4×4 com todas elas.
+   Redesenhe as peças por cima, mantendo o terreno nos cantos que a guia mostra.
+5. **Pincel de terreno** pinta o terreno escolhido e acerta as bordas sozinho (autotile por cantos); o botão direito
+   apaga o terreno e acerta as bordas em volta. Peças soltas e de outro terreno não mudam.
+
+Limites: até 1024 peças e 32 terrenos por sprite. Ligar cels e Mesclar para baixo não valem para camadas de
+tilemap, e **Redimensionar sprite** recusa sprites com elas (**Tamanho da tela** funciona e move o mapa em peças
+inteiras). Tudo fica salvo no `.pxa`.
+
+**Exportar para o Godot (4.3 ou mais novo):** em **Exportar**, escolha **Godot 4 (tilemap)** e um nome, por exemplo
+`fase1.tscn`. Saem três arquivos, que devem ficar juntos na mesma pasta do projeto Godot:
+
+- `fase1_tileset.png`: as peças (cada terreno num bloco 4×4, as outras embaixo);
+- `fase1_tileset.tres`: o TileSet com os terrenos no modo **Match Corners**, pronto para pintar com o terreno no
+  Godot também;
+- `fase1.tscn`: uma cena com um **TileMapLayer** por camada de tilemap (camada oculta sai com `visible = false`).
+
 ## Compilar
 
 Precisa de CMake 3.25+, Ninja, um compilador C++20 (GCC 11+, MSVC 2022) e Qt 6.8.
