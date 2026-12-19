@@ -7,6 +7,7 @@
 
 #include "Export.h"
 #include "Sprite.h"
+#include "SpriteSlices.h"
 #include "Tags.h"
 
 
@@ -206,6 +207,62 @@ private slots:
         QCOMPARE(frames.at(0).toObject().value("filename").toString(), QStringLiteral("x_000"));
         QCOMPARE(frames.at(0).toObject().value("duration").toInt(), 200);
         QCOMPARE(frames.at(1).toObject().value("duration").toInt(), 300);
+    }
+
+    void jsonHasSlices()
+    {
+        SpriteSlice button;
+        button.name = QStringLiteral("botao");
+        button.color = qRgb(0x3A, 0x8F, 0xC0);
+        button.bounds = QRect(1, 0, 2, 2);
+        button.center = QRect(0, 0, 1, 1);
+        button.pivot = QPoint(1, 2);
+        SpriteSlice plain;
+        plain.name = QStringLiteral("area");
+        plain.bounds = QRect(0, 0, 4, 2);
+        s->slices() = {button, plain};
+        QList<QRect> rects;
+        const ExportOptions o = opts(2);
+        const QImage img = buildSpritesheet(*s, o, sheet(SheetLayout::Row), &rects);
+        const QJsonArray slices =
+            QJsonDocument::fromJson(spritesheetJson(*s, o, rects, QStringLiteral("x.png"), img.size()))
+                .object().value("meta").toObject().value("slices").toArray();
+        QCOMPARE(slices.size(), 2);
+        const QJsonObject b = slices.at(0).toObject();
+        QCOMPARE(b.value("name").toString(), QStringLiteral("botao"));
+        QCOMPARE(b.value("color").toString(), QStringLiteral("#3a8fc0ff"));
+        const QJsonArray keys = b.value("keys").toArray();
+        QCOMPARE(keys.size(), 1);
+        const QJsonObject k = keys.at(0).toObject();
+        QCOMPARE(k.value("frame").toInt(-1), 0);
+        const QJsonObject bounds = k.value("bounds").toObject();
+        QCOMPARE(bounds.value("x").toInt(), 2);
+        QCOMPARE(bounds.value("y").toInt(), 0);
+        QCOMPARE(bounds.value("w").toInt(), 4);
+        QCOMPARE(bounds.value("h").toInt(), 4);
+        const QJsonObject center = k.value("center").toObject();
+        QCOMPARE(center.value("x").toInt(-1), 0);
+        QCOMPARE(center.value("y").toInt(-1), 0);
+        QCOMPARE(center.value("w").toInt(), 2);
+        QCOMPARE(center.value("h").toInt(), 2);
+        const QJsonObject pivot = k.value("pivot").toObject();
+        QCOMPARE(pivot.value("x").toInt(), 2);
+        QCOMPARE(pivot.value("y").toInt(), 4);
+        const QJsonObject k2 = slices.at(1).toObject().value("keys").toArray().at(0).toObject();
+        QVERIFY(!k2.contains("center"));
+        QVERIFY(!k2.contains("pivot"));
+        QCOMPARE(k2.value("bounds").toObject().value("w").toInt(), 8);
+    }
+
+    void jsonSlicesEmptyArray()
+    {
+        QList<QRect> rects;
+        const ExportOptions o = opts();
+        const QImage img = buildSpritesheet(*s, o, sheet(SheetLayout::Row), &rects);
+        const QJsonObject meta = QJsonDocument::fromJson(spritesheetJson(*s, o, rects, QStringLiteral("x.png"), img.size()))
+                                     .object().value("meta").toObject();
+        QVERIFY(meta.value("slices").isArray());
+        QCOMPARE(meta.value("slices").toArray().size(), 0);
     }
 
     void jsonHasFrameTags()

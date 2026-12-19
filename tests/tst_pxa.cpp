@@ -12,6 +12,7 @@
 
 #include "PxaFormat.h"
 #include "Sprite.h"
+#include "SpriteSlices.h"
 #include "Tags.h"
 
 namespace {
@@ -145,6 +146,50 @@ private slots:
         QCOMPARE(loaded->tags()[1].name, QStringLiteral("d"));
         QCOMPARE(loaded->tags()[1].direction, TagDirection::Forward);
         QCOMPARE(loaded->tags()[1].color, FrameTag{}.color);
+    }
+
+    void slicesRoundTrip()
+    {
+        auto sprite = Sprite::create(8, 8);
+        SpriteSlice button;
+        button.name = QStringLiteral("botão");
+        button.color = qRgb(0x4C, 0xAF, 0x50);
+        button.bounds = QRect(1, 2, 6, 5);
+        button.center = QRect(2, 1, 2, 3);
+        button.pivot = QPoint(3, 5);
+        SpriteSlice plain;
+        plain.name = QStringLiteral("area");
+        plain.bounds = QRect(0, 0, 8, 8);
+        sprite->slices() = {button, plain};
+        QString error;
+        QVERIFY2(savePxa(*sprite, path, &error), qPrintable(error));
+        auto loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QCOMPARE(loaded->slices().size(), size_t(2));
+        QCOMPARE(loaded->slices()[0], button);
+        QCOMPARE(loaded->slices()[1], plain);
+    }
+
+    void badSlicesSkipped()
+    {
+        QByteArray json = minimalJson(1, 4);
+        json.replace(R"("cels":[])",
+                     R"("cels":[],"slices":[{"name":"zero","x":0,"y":0,"w":0,"h":2},)"
+                     R"({"name":"fora","x":9,"y":9,"w":2,"h":2},7,)"
+                     R"({"name":"meio","x":2,"y":-1,"w":4,"h":3,"pivot":{"x":1,"y":3}},)"
+                     R"({"x":0,"y":0,"w":1,"h":1,"center":"lixo"}])");
+        writeBytes(path, makeZip({{"project.json", json}}));
+        QString error;
+        auto loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QCOMPARE(loaded->slices().size(), size_t(2));
+        const SpriteSlice& meio = loaded->slices()[0];
+        QCOMPARE(meio.name, QStringLiteral("meio"));
+        QCOMPARE(meio.bounds, QRect(2, 0, 2, 2));
+        QVERIFY(meio.pivot);
+        QCOMPARE(*meio.pivot, QPoint(1, 2));
+        QCOMPARE(loaded->slices()[1].name, QStringLiteral("Slice 2"));
+        QVERIFY(!loaded->slices()[1].center);
     }
 
     void linksRoundTrip()
