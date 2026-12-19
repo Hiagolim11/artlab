@@ -26,6 +26,7 @@ add_library(artlab_ui STATIC
     LicensesDialog.cpp
     CanvasSizeDialog.cpp
     SpriteSizeDialog.cpp
+    SpriteSlicesDialog.cpp
     TagDialog.cpp
     OutlineDialog.cpp
     RampDialog.cpp
