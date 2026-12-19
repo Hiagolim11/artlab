@@ -38,6 +38,7 @@ add_library(artlab_core STATIC
     SpriteSlices.cpp
     Tilemap.cpp
     TilemapOps.cpp
+    GodotExport.cpp
     Tags.cpp
     Ink.cpp
     Outline.cpp
