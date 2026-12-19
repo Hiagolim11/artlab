@@ -47,6 +47,14 @@ espelhar, girar, contorno e trocar cor respeitam o formato da seleção.
 camada ou no sprite todo, e só dentro da seleção se houver uma. A **Tolerância** pega também as cores
 parecidas (em %, como no Balde; 0 = só a cor exata). Camadas ocultas ou travadas ficam como estão.
 
+### Pincel personalizado
+
+Selecione um pedaço da arte (grama, tijolo, folha, estrela…) e use **Editar › Novo pincel da seleção** (Ctrl+B):
+ele vira a ponta do Lápis, com as bordas transparentes cortadas (até 64×64). O Lápis e Linha/Retângulo/Elipse
+carimbam o desenho pelo caminho, com simetria e modo ladrilho; a Borracha apaga o formato dele. No painel Pincel,
+**Ponta › Personalizada** volta a ele depois de usar outra ponta, e **Pintar com a cor principal** usa só o formato,
+na cor principal. O pincel vale até fechar o programa.
+
 ### Girar em qualquer ângulo
 
 **Imagem › Girar…** gira a seleção (ou a cel inteira) em qualquer ângulo de −180° a 180° (positivo = horário),

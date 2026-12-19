@@ -9,6 +9,7 @@
 #include <QFormLayout>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStandardItemModel>
 
 #include <algorithm>
 #include <cmath>
@@ -25,6 +26,13 @@ ToolOptionsPanel::ToolOptionsPanel(QWidget* parent)
     tipCombo_->setObjectName(QStringLiteral("tipCombo"));
     tipCombo_->addItem(tr("Quadrada"));
     tipCombo_->addItem(tr("Redonda"));
+    tipCombo_->addItem(tr("Personalizada"));
+    tipCombo_->setItemData(2, tr("Um pedaço da arte como ponta: selecione e use Editar › Novo pincel da seleção (Ctrl+B)"),
+                           Qt::ToolTipRole);
+
+    brushColorCheck_ = new QCheckBox(tr("Pintar com a cor principal"), this);
+    brushColorCheck_->setObjectName(QStringLiteral("brushColorCheck"));
+    brushColorCheck_->setToolTip(tr("Ponta personalizada: usa só o formato dela, na cor principal"));
 
     inkCombo_ = new QComboBox(this);
     inkCombo_->setObjectName(QStringLiteral("inkCombo"));
@@ -90,6 +98,7 @@ ToolOptionsPanel::ToolOptionsPanel(QWidget* parent)
     form->setContentsMargins(6, 6, 6, 6);
     form->addRow(tr("Tamanho"), sizeSpin_);
     form->addRow(tr("Ponta"), tipCombo_);
+    form->addRow(brushColorCheck_);
     form->addRow(tr("Tinta"), inkCombo_);
     form->addRow(pixelPerfectCheck_);
     form->addRow(filledCheck_);
@@ -110,7 +119,8 @@ ToolOptionsPanel::ToolOptionsPanel(QWidget* parent)
     connect(toleranceSpin_, &QSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
     connect(axisXSpin_, &QDoubleSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
     connect(axisYSpin_, &QDoubleSpinBox::valueChanged, this, &ToolOptionsPanel::controlChanged);
-    for (QCheckBox* c : {pixelPerfectCheck_, filledCheck_, contiguousCheck_, symmetryHCheck_, symmetryVCheck_})
+    for (QCheckBox* c :
+         {pixelPerfectCheck_, brushColorCheck_, filledCheck_, contiguousCheck_, symmetryHCheck_, symmetryVCheck_})
         connect(c, &QCheckBox::toggled, this, &ToolOptionsPanel::controlChanged);
 
     if (touchUi())
@@ -122,8 +132,11 @@ ToolOptions ToolOptionsPanel::options() const
 {
     ToolOptions o;
     o.brush.size = sizeSpin_->value();
-    o.brush.shape = tipCombo_->currentIndex() == 1 ? BrushShape::Round : BrushShape::Square;
+    const int tip = tipCombo_->currentIndex();
+    o.brush.shape = tip == 2 ? BrushShape::Custom : tip == 1 ? BrushShape::Round : BrushShape::Square;
     o.brush.pixelPerfect = pixelPerfectCheck_->isChecked();
+    o.brush.image = customImage_;
+    o.brush.imageUsesColor = brushColorCheck_->isChecked();
     o.ink = Ink(inkCombo_->currentData().toInt());
     o.gradientShape = GradientShape(gradientShapeCombo_->currentData().toInt());
     o.gradientDither = GradientDither(gradientDitherCombo_->currentData().toInt());
@@ -144,10 +157,13 @@ void ToolOptionsPanel::setOptions(const ToolOptions& o)
 {
     const QSignalBlocker b1(sizeSpin_), b2(tipCombo_), b3(pixelPerfectCheck_), b4(filledCheck_),
         b5(contiguousCheck_), b6(toleranceSpin_), b7(symmetryHCheck_), b8(symmetryVCheck_), b9(axisXSpin_),
-        b10(axisYSpin_), b11(inkCombo_), b12(gradientShapeCombo_), b13(gradientDitherCombo_);
+        b10(axisYSpin_), b11(inkCombo_), b12(gradientShapeCombo_), b13(gradientDitherCombo_), b14(brushColorCheck_);
     sizeSpin_->setValue(o.brush.size);
-    tipCombo_->setCurrentIndex(o.brush.shape == BrushShape::Round ? 1 : 0);
+    customImage_ = o.brush.image;
+    const bool custom = o.brush.shape == BrushShape::Custom && !customImage_.isNull();
+    tipCombo_->setCurrentIndex(custom ? 2 : o.brush.shape == BrushShape::Round ? 1 : 0);
     pixelPerfectCheck_->setChecked(o.brush.pixelPerfect);
+    brushColorCheck_->setChecked(o.brush.imageUsesColor);
     inkCombo_->setCurrentIndex(std::max(inkCombo_->findData(int(o.ink)), 0));
     gradientShapeCombo_->setCurrentIndex(std::max(gradientShapeCombo_->findData(int(o.gradientShape)), 0));
     gradientDitherCombo_->setCurrentIndex(std::max(gradientDitherCombo_->findData(int(o.gradientDither)), 0));
@@ -186,7 +202,12 @@ void ToolOptionsPanel::controlChanged()
 
 void ToolOptionsPanel::updateEnabled()
 {
-    pixelPerfectCheck_->setEnabled(sizeSpin_->value() == 1);
+    if (auto* model = qobject_cast<QStandardItemModel*>(tipCombo_->model()))
+        model->item(2)->setEnabled(!customImage_.isNull());
+    const bool custom = tipCombo_->currentIndex() == 2;
+    sizeSpin_->setEnabled(!custom);
+    brushColorCheck_->setEnabled(custom);
+    pixelPerfectCheck_->setEnabled(sizeSpin_->value() == 1 && !custom);
     axisXSpin_->setEnabled(symmetryHCheck_->isChecked());
     axisYSpin_->setEnabled(symmetryVCheck_->isChecked());
 }

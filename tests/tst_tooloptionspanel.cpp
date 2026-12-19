@@ -4,6 +4,7 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
+#include <QStandardItemModel>
 
 #include "ToolOptionsPanel.h"
 
@@ -35,6 +36,46 @@ private slots:
         QCOMPARE(child<QSpinBox>(p, "sizeSpin")->maximum(), 32);
         QCOMPARE(child<QSpinBox>(p, "toleranceSpin")->maximum(), 100);
         QCOMPARE(child<QComboBox>(p, "tipCombo")->itemText(1), QStringLiteral("Redonda"));
+    }
+
+    void customTipNeedsImage()
+    {
+        ToolOptionsPanel p;
+        auto* tip = child<QComboBox>(p, "tipCombo");
+        QCOMPARE(tip->count(), 3);
+        QCOMPARE(tip->itemText(2), QStringLiteral("Personalizada"));
+        auto* model = qobject_cast<QStandardItemModel*>(tip->model());
+        QVERIFY(model);
+        QVERIFY(!model->item(2)->isEnabled());
+        auto* colorCheck = child<QCheckBox>(p, "brushColorCheck");
+        QCOMPARE(colorCheck->text(), QStringLiteral("Pintar com a cor principal"));
+        QVERIFY(!colorCheck->isEnabled());
+
+        QImage img(3, 3, QImage::Format_ARGB32);
+        img.fill(qRgba(200, 30, 30, 255));
+        ToolOptions o;
+        o.brush.shape = BrushShape::Custom;
+        o.brush.image = img;
+        p.setOptions(o);
+        QVERIFY(model->item(2)->isEnabled());
+        QCOMPARE(tip->currentIndex(), 2);
+        QVERIFY(!child<QSpinBox>(p, "sizeSpin")->isEnabled());
+        QVERIFY(!child<QCheckBox>(p, "pixelPerfectCheck")->isEnabled());
+        QVERIFY(colorCheck->isEnabled());
+        QCOMPARE(p.options().brush.shape, BrushShape::Custom);
+        QCOMPARE(p.options().brush.image, img);
+
+        QSignalSpy spy(&p, &ToolOptionsPanel::optionsChanged);
+        colorCheck->setChecked(true);
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(p.options().brush.imageUsesColor);
+
+        tip->setCurrentIndex(0);
+        QCOMPARE(p.options().brush.shape, BrushShape::Square);
+        QCOMPARE(p.options().brush.image, img); // continua guardado para voltar
+        QVERIFY(child<QSpinBox>(p, "sizeSpin")->isEnabled());
+        QVERIFY(!colorCheck->isEnabled());
+        QVERIFY(model->item(2)->isEnabled());
     }
 
     void controlsEmitOptions()

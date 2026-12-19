@@ -392,6 +392,9 @@ void MainWindow::createActions()
     a = edit->addAction(tr("Inverter seleção"), this, &MainWindow::invertSelection);
     a->setObjectName(QStringLiteral("invert-selection"));
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
+    a = edit->addAction(tr("Novo pincel da seleção"), this, &MainWindow::onBrushFromSelection);
+    a->setObjectName(QStringLiteral("brush-from-selection"));
+    a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
     edit->addSeparator();
     a = edit->addAction(tr("Preferências…"), this, &MainWindow::onPreferences);
     a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Comma));
@@ -1010,6 +1013,29 @@ void MainWindow::onReplaceColor()
                              : n == 1 ? tr("1 pixel trocado")
                                       : tr("%1 pixels trocados").arg(n),
                              kStatusMs);
+}
+
+void MainWindow::onBrushFromSelection()
+{
+    canvas_->finishInteraction();
+    if (doc_->selection().isEmpty()) {
+        statusBar()->showMessage(tr("Selecione a área do pincel primeiro."), kStatusMs);
+        return;
+    }
+    QString error;
+    const QImage image =
+        customBrushImage(copySelection(*doc_, canvas_->currentLayer(), canvas_->currentFrame()), &error);
+    if (image.isNull()) {
+        statusBar()->showMessage(error, kStatusMs);
+        return;
+    }
+    ToolOptions o = toolOptionsPanel_->options();
+    o.brush.shape = BrushShape::Custom;
+    o.brush.image = image;
+    toolOptionsPanel_->setOptions(o);
+    canvas_->setToolOptions(toolOptionsPanel_->options());
+    canvas_->setTool(Tool::Pencil);
+    statusBar()->showMessage(tr("Pincel personalizado: %1×%2 px").arg(image.width()).arg(image.height()), kStatusMs);
 }
 
 void MainWindow::onRotateAny()

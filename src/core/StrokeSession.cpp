@@ -15,7 +15,8 @@ StrokeSession::StrokeSession(Document& doc, int layer, int frame, QRgb color, Mo
     , color_(mode == Mode::Erase ? 0u : color)
     , mode_(mode)
     , options_(options)
-    , pixelPerfect_(mode == Mode::Paint && options.brush.pixelPerfect && options.brush.size == 1)
+    , pixelPerfect_(mode == Mode::Paint && options.brush.pixelPerfect && options.brush.size == 1
+                    && options.brush.shape != BrushShape::Custom)
 {
     active_ = doc.sprite().isEditable(layer, frame);
 }
@@ -50,6 +51,9 @@ void StrokeSession::addPoint(QPoint pixel)
     };
 
     const Ink ink = mode_ == Mode::Erase ? Ink::Normal : options_.ink;
+    BrushOptions brush = options_.brush;
+    if (mode_ == Mode::Erase)
+        brush.imageUsesColor = true; // a borracha apaga o formato do pincel personalizado
     for (const QPoint& p : points) {
         if (pixelPerfect_) {
             if (const std::optional<QPoint> corner = filter_.add(p); corner && !before_.isNull()) {
@@ -64,8 +68,9 @@ void StrokeSession::addPoint(QPoint pixel)
                 }
             }
         }
-        for (const QPoint& q : brushPixels({p}, options_.brush, options_.symmetry, sprite.size(), options_.wrap)) {
-            QRgb target = color_;
+        for (const BrushDab& dab : brushDabs({p}, brush, options_.symmetry, sprite.size(), options_.wrap, color_)) {
+            const QPoint q = dab.pixel;
+            QRgb target = dab.color;
             if (ink == Ink::Dither && !ditherHit(q))
                 continue;
             if (ink == Ink::Shade) {

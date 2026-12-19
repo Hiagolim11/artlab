@@ -157,6 +157,7 @@ private:
     void onReplaceColor();
     void onColorRamp();
     void onRotateAny();
+    void onBrushFromSelection();
     void onCanvasSize();
     void onSpriteSize();
     void newTag();          // nos quadros selecionados da timeline

@@ -215,6 +215,50 @@ private slots:
         QCOMPARE(d.sprite().cel(0, 0).pixel(13, 3), 0u);
     }
 
+    void customBrushStampsColors()
+    {
+        Document d(Sprite::create(16, 16));
+        const QRgb A = qRgba(200, 10, 10, 255), C = qRgba(10, 10, 200, 128);
+        QImage tip(2, 2, QImage::Format_ARGB32);
+        tip.fill(0);
+        tip.setPixel(0, 0, A);
+        tip.setPixel(1, 1, C);
+        StrokeOptions o;
+        o.brush.shape = BrushShape::Custom;
+        o.brush.image = tip;
+        {
+            StrokeSession s(d, 0, 0, red, StrokeSession::Mode::Paint, o);
+            s.addPoint({5, 5});
+            s.addPoint({7, 5});
+        }
+        const QImage& cel = d.sprite().cel(0, 0);
+        QCOMPARE(cel.pixel(5, 5), A);
+        QCOMPARE(cel.pixel(6, 6), C);
+        QCOMPARE(cel.pixel(7, 5), A);
+        QCOMPARE(cel.pixel(8, 6), C);
+        QCOMPARE(cel.pixel(6, 5), A); // ponto do meio da linha
+        QCOMPARE(cel.pixel(5, 6), 0u); // transparente do pincel não pinta
+        QCOMPARE(d.undoStack().count(), 1);
+    }
+
+    void customBrushErasesShape()
+    {
+        Document d(Sprite::create(16, 16));
+        d.sprite().ensureCel(0, 0).fill(red);
+        QImage tip(2, 1, QImage::Format_ARGB32);
+        tip.fill(0);
+        tip.setPixel(1, 0, qRgba(0, 255, 0, 255));
+        StrokeOptions o;
+        o.brush.shape = BrushShape::Custom;
+        o.brush.image = tip;
+        {
+            StrokeSession s(d, 0, 0, red, StrokeSession::Mode::Erase, o);
+            s.addPoint({5, 5});
+        }
+        QCOMPARE(d.sprite().cel(0, 0).pixel(6, 5), 0u);
+        QCOMPARE(d.sprite().cel(0, 0).pixel(5, 5), red);
+    }
+
     void symmetryAppliesToEraser()
     {
         Document d(Sprite::create(16, 16));

@@ -428,6 +428,29 @@ private slots:
         QCOMPARE(doc->undoStack().count(), 1);
     }
 
+    void customBrushOutlineFollowsImage()
+    {
+        view->setGridVisible(false);
+        auto shotAt = [&](QPoint pixel) {
+            QTest::mouseMove(view.get(), QPoint(2, 390)); // sai e volta: o QTest ignora o mesmo ponto
+            QTest::mouseMove(view.get(), at(pixel));
+            return view->grab().toImage();
+        };
+        auto cellOf = [&](const QImage& shot, QPoint pixel) {
+            return shot.copy(view->view().pixelRectToWidget(QRect(pixel, QSize(1, 1))).toAlignedRect().adjusted(-1, -1, 1, 1));
+        };
+        const QImage plain = shotAt({6, 6});
+        QImage tip(5, 1, QImage::Format_ARGB32);
+        tip.fill(qRgba(0, 200, 0, 255));
+        ToolOptions o;
+        o.brush.shape = BrushShape::Custom;
+        o.brush.image = tip;
+        view->setToolOptions(o);
+        const QImage custom = shotAt({6, 6});
+        QVERIFY(cellOf(plain, {8, 6}) != cellOf(custom, {8, 6})); // o contorno chega à ponta do pincel
+        QCOMPARE(cellOf(plain, {6, 9}), cellOf(custom, {6, 9}));  // e não passa da altura dele
+    }
+
     void symmetryMirrorsStroke()
     {
         ToolOptions o;

@@ -2,6 +2,7 @@
 
 #include "ToolOptions.h"
 
+#include <QImage>
 #include <QSize>
 #include <QWidget>
 
@@ -36,6 +37,8 @@ private:
     QComboBox* gradientShapeCombo_ = nullptr;
     QComboBox* gradientDitherCombo_ = nullptr;
     QCheckBox* pixelPerfectCheck_ = nullptr;
+    QCheckBox* brushColorCheck_ = nullptr; // ponta personalizada: só o formato, na cor principal
+    QImage customImage_;                   // a ponta personalizada (Editar › Novo pincel da seleção)
     QCheckBox* filledCheck_ = nullptr;
     QCheckBox* contiguousCheck_ = nullptr;
     QSpinBox* toleranceSpin_ = nullptr;

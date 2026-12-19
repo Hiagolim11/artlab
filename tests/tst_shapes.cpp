@@ -131,6 +131,24 @@ private slots:
         QCOMPARE(px(3, 1), 0u);
     }
 
+    void lineStampsCustomBrush()
+    {
+        QImage tip(1, 2, QImage::Format_ARGB32);
+        tip.setPixel(0, 0, red);
+        tip.setPixel(0, 1, blue);
+        ShapeOptions o = opts(ShapeKind::Line);
+        o.stroke.brush.shape = BrushShape::Custom;
+        o.stroke.brush.image = tip;
+        ShapeSession s(*doc, 0, 0, qRgba(0, 255, 0, 255), o);
+        s.update({2, 2}, {5, 2}, false);
+        QVERIFY(s.commit());
+        for (int x = 2; x <= 5; ++x) {
+            QCOMPARE(px(x, 2), red);
+            QCOMPARE(px(x, 3), blue);
+        }
+        QCOMPARE(px(6, 2), 0u);
+    }
+
     void updateReplacesPreview()
     {
         ShapeSession s(*doc, 0, 0, red, opts(ShapeKind::Line));

@@ -803,7 +803,8 @@ private slots:
         for (QAction* a : findAction(&w, QStringLiteral("Editar"))->menu()->actions())
             edit << (a->isSeparator() ? QStringLiteral("—") : a->text());
         QCOMPARE(edit, (QStringList{"Desfazer", "Refazer", "—", "Recortar", "Copiar", "Colar", "Apagar", "—",
-                                    "Selecionar tudo", "Desmarcar", "Inverter seleção", "—", "Preferências…"}));
+                                    "Selecionar tudo", "Desmarcar", "Inverter seleção", "Novo pincel da seleção", "—",
+                                    "Preferências…"}));
         QStringList importItems;
         for (QAction* a : findAction(&w, QStringLiteral("Importar"))->menu()->actions())
             importItems << a->text();
@@ -2309,6 +2310,48 @@ private slots:
         a->trigger();
         QCOMPARE(w.document()->sprite().palette().colors().size(), 256);
         QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("A paleta está cheia (256 cores)."));
+    }
+
+    void brushFromSelection()
+    {
+        MainWindow w;
+        QVERIFY(showActive(w));
+        auto* a = w.findChild<QAction*>(QStringLiteral("brush-from-selection"));
+        QVERIFY(a);
+        QCOMPARE(a->text(), QStringLiteral("Novo pincel da seleção"));
+        QCOMPARE(a->shortcut(), QKeySequence(Qt::CTRL | Qt::Key_B));
+
+        a->trigger();
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Selecione a área do pincel primeiro."));
+        QCOMPARE(w.toolOptionsPanel()->options().brush.shape, BrushShape::Square);
+
+        w.document()->setSelection(QRect(0, 0, 4, 4));
+        a->trigger();
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("A seleção está vazia."));
+        QCOMPARE(w.toolOptionsPanel()->options().brush.shape, BrushShape::Square);
+
+        const QRgb R = qRgba(255, 0, 0, 255);
+        const QRgb B = qRgba(0, 0, 255, 255);
+        Sprite& s = w.document()->sprite();
+        s.ensureCel(0, 0).setPixel(2, 2, R);
+        s.ensureCel(0, 0).setPixel(3, 3, B);
+        w.document()->setSelection(QRect(1, 1, 5, 5));
+        w.canvas()->setTool(Tool::Eraser);
+        a->trigger();
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Pincel personalizado: 2×2 px"));
+        QCOMPARE(w.canvas()->tool(), Tool::Pencil);
+        const BrushOptions brush = w.canvas()->toolOptions().brush;
+        QCOMPARE(brush.shape, BrushShape::Custom);
+        QCOMPARE(brush.image.size(), QSize(2, 2));
+        QCOMPARE(brush.image.pixel(0, 0), R);
+        QCOMPARE(brush.image.pixel(1, 1), B);
+        QCOMPARE(w.toolOptionsPanel()->options().brush, brush);
+
+        w.document()->setSelection(QRegion());
+        QTest::mouseClick(w.canvas(), Qt::LeftButton, {}, at(w, {10, 10}));
+        QCOMPARE(s.cel(0, 0).pixel(10, 10), R);
+        QCOMPARE(s.cel(0, 0).pixel(11, 11), B);
+        QCOMPARE(s.cel(0, 0).pixel(11, 10), 0u);
     }
 
     void rotateAnyAngleAction()

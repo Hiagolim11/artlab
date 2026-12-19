@@ -60,14 +60,13 @@ void ShapeSession::update(QPoint from, QPoint to, bool constrain)
     restorePreview();
     preview_ = QRect();
 
-    const QList<QPoint> targets =
-        brushPixels(shapePoints(from, to, constrain), options_.stroke.brush, options_.stroke.symmetry, sprite.size(),
-                    options_.stroke.wrap);
+    const QList<BrushDab> targets = brushDabs(shapePoints(from, to, constrain), options_.stroke.brush,
+                                              options_.stroke.symmetry, sprite.size(), options_.stroke.wrap, color_);
     if (!targets.isEmpty()) {
         QImage& cel = sprite.ensureCel(layer_, frame_);
-        for (const QPoint& q : targets) {
-            cel.setPixel(q, color_);
-            preview_ |= QRect(q, QSize(1, 1));
+        for (const BrushDab& d : targets) {
+            cel.setPixel(d.pixel, d.color);
+            preview_ |= QRect(d.pixel, QSize(1, 1));
         }
     }
     const QRect changed = old | preview_;
