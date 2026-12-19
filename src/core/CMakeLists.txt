@@ -37,6 +37,7 @@ add_library(artlab_core STATIC
     PaletteVariants.cpp
     SpriteSlices.cpp
     Tilemap.cpp
+    TilemapOps.cpp
     Tags.cpp
     Ink.cpp
     Outline.cpp

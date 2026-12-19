@@ -1,6 +1,7 @@
 #include "Sprite.h"
 
 #include <QCoreApplication>
+#include <QPainter>
 
 #include <algorithm>
 #include <map>
@@ -304,6 +305,19 @@ void Sprite::restoreLayers(std::vector<LayerData> layers)
 
 void Sprite::normalizeTilemaps()
 {
+    // Peças sempre ARGB32 no tamanho do tileset (o Document lê as linhas delas direto).
+    for (QImage& tile : tileset_.tiles) {
+        if (!tileset_.hasTileSize() || (tile.size() == tileset_.tileSize && tile.format() == QImage::Format_ARGB32))
+            continue;
+        QImage fitted(tileset_.tileSize, QImage::Format_ARGB32);
+        fitted.fill(Qt::transparent);
+        if (!tile.isNull()) {
+            QPainter p(&fitted);
+            p.setCompositionMode(QPainter::CompositionMode_Source);
+            p.drawImage(QPoint(0, 0), tile.convertToFormat(QImage::Format_ARGB32));
+        }
+        tile = std::move(fitted);
+    }
     for (size_t l = 0; l < layers_.size(); ++l) {
         LayerInfo& info = layers_[l];
         if (!info.isTilemap())

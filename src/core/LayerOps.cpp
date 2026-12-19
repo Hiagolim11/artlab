@@ -518,7 +518,8 @@ bool mergeLayerDown(Document& doc, int layer)
     const Sprite& s = doc.sprite();
     if (!validLayer(doc, layer) || layer == 0 || s.layer(layer).locked || s.layer(layer - 1).locked
         || s.layer(layer).isReference() || s.layer(layer - 1).isReference() || s.isGroup(layer)
-        || s.isGroup(layer - 1) || s.layer(layer).groupId != s.layer(layer - 1).groupId)
+        || s.isGroup(layer - 1) || s.layer(layer).groupId != s.layer(layer - 1).groupId
+        || s.layer(layer).isTilemap() || s.layer(layer - 1).isTilemap())
         return false;
     Layers before = beginEdit(doc);
     Layers after = before;
