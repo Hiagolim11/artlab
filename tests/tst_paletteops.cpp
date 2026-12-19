@@ -28,6 +28,19 @@ private slots:
         QCOMPARE(doc.sprite().cel(0, 0).pixel(1, 1), R);
     }
 
+    void editTransparentColorLinkedLeavesPixels()
+    {
+        Document doc(Sprite::create(4, 4));
+        const QRgb clear = qRgba(0, 0, 0, 0);
+        QVERIFY(setPaletteColors(doc, {clear, R}, QStringLiteral("x")));
+        doc.sprite().ensureCel(0, 0).setPixel(1, 1, R);
+        QVERIFY(setPaletteLinked(doc, true));
+        QVERIFY(editPaletteColor(doc, 0, G));
+        QCOMPARE(doc.sprite().palette().colors(), (QList<QRgb>{G, R}));
+        QCOMPARE(doc.sprite().cel(0, 0).pixel(0, 0), clear); // o vazio continua vazio
+        QCOMPARE(doc.sprite().cel(0, 0).pixel(1, 1), R);
+    }
+
     void editColorLinkedRecolors()
     {
         Document doc(Sprite::create(4, 4));

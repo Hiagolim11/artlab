@@ -90,7 +90,8 @@ bool editPaletteColor(Document& doc, int index, QRgb color)
     const QRgb old = colors.at(index);
     QList<QRgb> next = colors;
     next[index] = color;
-    if (!sprite.paletteLinked())
+    // Sem ligação, ou cor transparente (o vazio do desenho não é dessa cor; alfa 0 nunca troca): só a paleta.
+    if (!sprite.paletteLinked() || qAlpha(old) == 0)
         return setPaletteColors(doc, next, text);
 
     // Cels a trocar, uma vez cada (quadros ligados apontam para a mesma imagem), antes de mudar qualquer uma.

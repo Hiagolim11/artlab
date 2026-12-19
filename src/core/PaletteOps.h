@@ -17,4 +17,5 @@ int addPaletteColors(Document& doc, const QList<QRgb>& colors, const QString& te
 // Troca a cor `index` da paleta (passo "Editar cor"); false com índice inválido ou cor igual. Com a paleta ligada ao
 // desenho, no mesmo passo troca também os pixels da cor antiga pela nova em todas as camadas de desenho (inclusive
 // ocultas e travadas; referências não) e as variações de paleta que trocavam a cor antiga passam a trocar a nova.
+// Cor antiga transparente só muda a paleta.
 bool editPaletteColor(Document& doc, int index, QRgb color);
