@@ -5,6 +5,7 @@
 #include "LayerOps.h"
 #include "PaintCommand.h"
 #include "Sprite.h"
+#include "SpriteSlices.h"
 #include "Tags.h"
 
 class TstFrameOps : public QObject
@@ -52,6 +53,58 @@ class TstFrameOps : public QObject
     }
 
 private slots:
+    void setSlicesIsUndoable()
+    {
+        SpriteSlice a;
+        a.name = QStringLiteral("pe");
+        a.bounds = QRect(0, 0, 4, 8);
+        a.pivot = QPoint(2, 8);
+        QVERIFY(setSlices(*doc, {a}, QStringLiteral("Nova slice")));
+        QCOMPARE(steps(), 1);
+        QCOMPARE(doc->undoStack().text(0), QStringLiteral("Nova slice"));
+        QCOMPARE(s().slices().size(), size_t(1));
+        QCOMPARE(s().slices().front(), a);
+        SpriteSlice b = a;
+        b.bounds = QRect(1, 1, 2, 2);
+        b.pivot.reset();
+        QVERIFY(setSlices(*doc, {b}, QStringLiteral("Editar slices")));
+        QCOMPARE(s().slices().front(), b);
+        doc->undoStack().undo();
+        QCOMPARE(s().slices().front(), a);
+        doc->undoStack().undo();
+        QVERIFY(s().slices().empty());
+    }
+
+    void setSlicesClampsAndNames()
+    {
+        SpriteSlice a;
+        a.name = QStringLiteral("um");
+        a.bounds = QRect(0, 0, 2, 2);
+        SpriteSlice b;
+        b.bounds = QRect(6, 6, 5, 5); // 8×8: corta para 2×2
+        SpriteSlice gone;
+        gone.name = QStringLiteral("fora");
+        gone.bounds = QRect(20, 20, 2, 2);
+        QVERIFY(setSlices(*doc, {a, gone, b}, QStringLiteral("Editar slices")));
+        QCOMPARE(s().slices().size(), size_t(2));
+        QCOMPARE(s().slices()[1].name, QStringLiteral("Slice 2"));
+        QCOMPARE(s().slices()[1].bounds, QRect(6, 6, 2, 2));
+        std::vector<SpriteSlice> many(300, a);
+        QVERIFY(setSlices(*doc, many, QStringLiteral("Editar slices")));
+        QCOMPARE(int(s().slices().size()), kMaxSlices);
+    }
+
+    void setSlicesNoChangeIsFalse()
+    {
+        QVERIFY(!setSlices(*doc, {}, QStringLiteral("Editar slices")));
+        SpriteSlice a;
+        a.name = QStringLiteral("um");
+        a.bounds = QRect(0, 0, 2, 2);
+        QVERIFY(setSlices(*doc, {a}, QStringLiteral("Editar slices")));
+        QVERIFY(!setSlices(*doc, {a}, QStringLiteral("Editar slices")));
+        QCOMPARE(steps(), 1);
+    }
+
     void init() { doc = std::make_unique<Document>(Sprite::create(8, 8)); }
 
     void linkCelsUsesFirstImage()

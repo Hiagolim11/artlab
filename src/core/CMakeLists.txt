@@ -34,6 +34,7 @@ add_library(artlab_core STATIC
     Recovery.cpp
     FileIO.cpp
     CanvasOps.cpp
+    SpriteSlices.cpp
     Tags.cpp
     Ink.cpp
     Outline.cpp

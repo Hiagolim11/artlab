@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SpriteSlices.h"
 #include "Tags.h"
 
 #include <QList>
@@ -39,3 +40,8 @@ int addTag(Document& doc, FrameTag tag, QString* error = nullptr);
 bool setTag(Document& doc, int index, FrameTag tag, QString* error = nullptr);
 // "Apagar tag".
 bool removeTag(Document& doc, int index);
+
+// Troca a lista de slices num passo de Desfazer com o texto dado ("Nova slice", "Editar slices"). Cada slice passa
+// por clampSlice (as que somem saem da lista), nome vazio vira "Slice N" (N = posição + 1) e só as primeiras
+// kMaxSlices ficam. false se a lista final é igual à atual.
+bool setSlices(Document& doc, std::vector<SpriteSlice> slices, const QString& text);
