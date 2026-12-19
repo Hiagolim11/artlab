@@ -6,6 +6,7 @@
 #include "TouchGestures.h"
 #include "ViewTransform.h"
 
+#include <QHash>
 #include <QImage>
 #include <QList>
 #include <QPoint>
@@ -158,8 +159,13 @@ private:
     const QImage& composite();
     // Silhuetas do onion skin do quadro atual (refeitas só quando algo muda).
     const QList<QImage>& onionImages();
+    // Camadas de referência visíveis por trás (behind) ou por cima do desenho, suaves no zoom atual.
+    // As versões reduzidas usadas entram em `used` (vira o cache no fim da pintura).
+    void drawReferences(QPainter& p, const QRectF& spriteRect, bool behind, QHash<qint64, QImage>& used);
 
     Document* doc_ = nullptr;
+    // Referências reduzidas para o tamanho na tela (chave: cacheKey da imagem original).
+    QHash<qint64, QImage> referenceCache_;
     ViewTransform view_;
     Backdrop backdrop_;
     double effectsTime_ = 0;

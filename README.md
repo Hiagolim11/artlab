@@ -47,6 +47,13 @@ espelhar, girar, contorno e trocar cor respeitam o formato da seleção.
 camada ou no sprite todo, e só dentro da seleção se houver uma. A **Tolerância** pega também as cores
 parecidas (em %, como no Balde; 0 = só a cor exata). Camadas ocultas ou travadas ficam como estão.
 
+### Camada de referência
+
+**Arquivo › Importar › Imagem de referência…** traz uma imagem (rascunho, arte conceitual, foto) numa camada
+de referência: ela aparece nítida no editor em qualquer zoom e em todos os quadros, mas **não é exportada** nem
+entra na prévia. Fica no fundo (por trás do desenho) com 60% de opacidade; suba-a no painel Camadas para vê-la
+por cima. Não se pinta nela, e o **Conta-gotas** pega a cor dela onde o sprite está vazio.
+
 ### Exportar por tag
 
 Em **Arquivo › Exportar…**, o campo **Quadros** escolhe o intervalo, **só uma tag** ou **Cada tag num

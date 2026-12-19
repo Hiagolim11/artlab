@@ -171,6 +171,7 @@ private:
     void onImportPng();
     void onImportSequence();
     void onImportSpritesheet();
+    void onImportReference();
     void adoptImported(std::unique_ptr<Sprite> sprite, const QString& error);
     void onExport();
     ExportRequest initialExportRequest() const;

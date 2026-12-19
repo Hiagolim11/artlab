@@ -1151,6 +1151,37 @@ private slots:
         QVERIFY(differsNear(plain, marked, QPoint(int(inner.center().x()), int(inner.top()))));
         QVERIFY(!differsNear(plain, marked, QPoint(int(corner.center().x()), int(corner.top()))));
     }
+    void referenceIsDrawnAndPicked()
+    {
+        const QRgb green = qRgba(0, 200, 0, 255);
+        QImage ref(2, 2, QImage::Format_ARGB32);
+        ref.fill(green);
+        QCOMPARE(addReferenceLayer(*doc, ref, QStringLiteral("ref")), 0);
+        QVERIFY(setLayerOpacity(*doc, 0, 100));
+        view->setCurrentLayer(1);
+        QCOMPARE(screen({1, 1}), green);
+        view->setTool(Tool::Eyedropper);
+        QSignalSpy spy(view.get(), &CanvasView::colorPicked);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({1, 1}));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.last().at(0).value<QRgb>(), green);
+        doc->sprite().ensureCel(1, 0).setPixel(1, 1, secondary);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, at({1, 1}));
+        QCOMPARE(spy.last().at(0).value<QRgb>(), secondary);
+    }
+
+    void referenceInFrontCoversDrawing()
+    {
+        const QRgb green = qRgba(0, 200, 0, 255);
+        fillCel(secondary);
+        QImage ref(2, 2, QImage::Format_ARGB32);
+        ref.fill(green);
+        QCOMPARE(addReferenceLayer(*doc, ref, QStringLiteral("ref")), 0);
+        QVERIFY(setLayerOpacity(*doc, 0, 100));
+        QCOMPARE(screen({1, 1}), secondary); // por trás do desenho
+        QVERIFY(moveLayer(*doc, 0, 1));
+        QCOMPARE(screen({1, 1}), green); // acima da camada normal: por cima
+    }
 };
 
 QTEST_MAIN(TstCanvasView)

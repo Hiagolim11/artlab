@@ -4,6 +4,7 @@
 #include "Document.h"
 #include "FloatingSelection.h"
 #include "FloodFill.h"
+#include "Reference.h"
 #include "ShapeAlgorithms.h"
 #include "ShapeSession.h"
 #include "Sprite.h"
@@ -520,6 +521,8 @@ void CanvasView::paintEvent(QPaintEvent* ev)
         // Xadrez em espaço de tela: não muda de tamanho com o zoom.
         p.setBrushOrigin(0, 0);
         p.fillRect(visible, checkerBrush());
+        QHash<qint64, QImage> usedReferences;
+        drawReferences(p, spriteRect, true, usedReferences);
 
         p.setRenderHint(QPainter::SmoothPixmapTransform, false);
         const QRectF source(QPointF(0, 0), QSizeF(sprite));
@@ -530,6 +533,8 @@ void CanvasView::paintEvent(QPaintEvent* ev)
         }
         p.setOpacity(1.0);
         p.drawImage(spriteRect, composite(), source);
+        drawReferences(p, spriteRect, false, usedReferences);
+        referenceCache_ = std::move(usedReferences);
 
         const QPoint first = view_.widgetToPixel(visible.topLeft());
         const QPoint last = view_.widgetToPixel(visible.bottomRight());
@@ -680,8 +685,47 @@ void CanvasView::updateCursor()
 
 void CanvasView::pick(QPoint pixel, bool primary)
 {
-    if (const auto c = colorAt(doc_->sprite(), frame_, toolPixel(pixel)))
-        emit colorPicked(*c, primary);
+    const QPoint target = toolPixel(pixel);
+    const auto c = colorAt(doc_->sprite(), frame_, target);
+    if (!c)
+        return;
+    // Onde o sprite está vazio, a cor vem da referência (do centro do pixel).
+    if (qAlpha(*c) == 0)
+        if (const auto ref = referenceColorAt(doc_->sprite(), QPointF(target) + QPointF(0.5, 0.5))) {
+            emit colorPicked(*ref, primary);
+            return;
+        }
+    emit colorPicked(*c, primary);
+}
+
+void CanvasView::drawReferences(QPainter& p, const QRectF& spriteRect, bool behind, QHash<qint64, QImage>& used)
+{
+    const Sprite& s = doc_->sprite();
+    const qreal scale = spriteRect.width() / std::max(1, s.width());
+    p.save();
+    p.setClipRect(spriteRect, Qt::IntersectClip);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    for (int l = 0; l < s.layerCount(); ++l) {
+        const LayerInfo& info = s.layer(l);
+        if (!info.isReference() || !info.visible || info.opacityPercent <= 0 || referenceBehind(s, l) != behind)
+            continue;
+        const QImage& image = info.referenceImage;
+        const QRectF r = referenceRect(image.size(), s.size());
+        const QRectF target(spriteRect.topLeft() + r.topLeft() * scale, r.size() * scale);
+        const QSize screenSize = target.size().toSize();
+        p.setOpacity(info.opacityPercent / 100.0);
+        if (screenSize.width() < image.width() && !screenSize.isEmpty()) {
+            // Reduzir na hora a cada repintura pesa e serrilha: guarda a versão já reduzida para este zoom.
+            QImage scaled = referenceCache_.value(image.cacheKey());
+            if (scaled.size() != screenSize)
+                scaled = image.scaled(screenSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            used.insert(image.cacheKey(), scaled);
+            p.drawImage(target, scaled);
+        } else {
+            p.drawImage(target, image);
+        }
+    }
+    p.restore();
 }
 
 bool CanvasView::liftFloating()

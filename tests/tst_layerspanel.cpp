@@ -204,6 +204,21 @@ private slots:
         QCOMPARE(rows(), (QStringList{"C", "B", "A"}));
     }
 
+    void referenceRowIsMarked()
+    {
+        QImage ref(4, 4, QImage::Format_ARGB32);
+        ref.fill(Qt::green);
+        QCOMPARE(addReferenceLayer(*doc, ref, QStringLiteral("foto")), 0);
+        QCOMPARE(rows(), (QStringList{"C", "B", "A", "foto"}));
+        QVERIFY(list->item(3)->font().italic());
+        QVERIFY(!list->item(0)->font().italic());
+        QCOMPARE(list->item(3)->toolTip(), QStringLiteral("Camada de referência: aparece só no editor; não é exportada"));
+        panel->setCurrentLayer(1); // "A", logo acima da referência
+        QVERIFY(!button("mergeDownButton")->isEnabled());
+        panel->setCurrentLayer(2);
+        QVERIFY(button("mergeDownButton")->isEnabled());
+    }
+
     void nullDocumentDisablesEverything()
     {
         panel->setDocument(nullptr);
