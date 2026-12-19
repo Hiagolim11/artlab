@@ -30,8 +30,8 @@ struct LayerInfo
     int groupId = 0;
     // Não nula = camada de referência (ver Reference.h): a imagem vale para todos os quadros e as cels ficam vazias.
     QImage referenceImage;
-    // Presente = camada de tilemap: a imagem é a grade desenhada com as peças do sprite, a mesma em todos os quadros
-    // (o Sprite liga as cels e a redesenha ao restaurar).
+    // Presente = camada de tilemap: a imagem é a grade desenhada com as peças do sprite, cada peça no quadro dela
+    // (o Sprite liga as cels dos quadros que mostram o mesmo e as redesenha ao restaurar).
     std::optional<TilemapGrid> tilemap;
 
     bool isReference() const { return !referenceImage.isNull(); }
@@ -164,7 +164,8 @@ public:
     // camadas: chame refreshTilemap (as operações de TilemapOps e o Document fazem isso).
     Tileset& tileset() { return tileset_; }
     const Tileset& tileset() const { return tileset_; }
-    // Redesenha a imagem da camada de tilemap a partir da grade, na mesma cel (continua ligada em todos os quadros).
+    // Redesenha as imagens da camada de tilemap a partir da grade. Sem peça animada é uma imagem só, ligada em
+    // todos os quadros; com peças animadas, uma por fase (quadro mod tilesetCycle), ligada entre os quadros da fase.
     void refreshTilemap(int layer);
 
     OnionSettings& onion() { return onion_; }
@@ -173,9 +174,11 @@ public:
 private:
     explicit Sprite(QSize size);
     bool validCel(int layer, int frame) const;
-    // Para cada camada de tilemap: acerta o tamanho e os índices da grade, desenha e liga a cel em todos os quadros.
-    // Sem tamanho de peça no tileset, a camada vira comum.
+    // Acerta as peças e os quadros delas (tamanho, formato, no máximo kMaxTileFrames) e, para cada camada de
+    // tilemap, o tamanho e os índices da grade, desenhando uma cel por fase. Sem tamanho de peça, a camada vira comum.
     void normalizeTilemaps();
+    // Uma imagem nova por fase da animação das peças, dividida entre os quadros da fase.
+    void layoutTilemapCels(int layer);
 
     QSize size_;
     std::vector<LayerInfo> layers_;

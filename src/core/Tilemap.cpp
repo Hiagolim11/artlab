@@ -2,6 +2,9 @@
 
 #include <QPainter>
 
+#include <algorithm>
+#include <numeric>
+
 int TilemapGrid::at(int column, int row) const
 {
     if (!contains(QPoint(column, row)) || cells.size() != size_t(columns) * size_t(rows))
@@ -17,7 +20,39 @@ QSize tilemapGridSize(QSize sprite, QSize tile)
                  (sprite.height() + tile.height() - 1) / tile.height());
 }
 
-QImage renderTilemap(const TilemapGrid& grid, const Tileset& tileset, QSize sprite)
+int tileFrameCount(const Tileset& tileset, int tile)
+{
+    if (tile < 0 || size_t(tile) >= tileset.tiles.size() || size_t(tile) >= tileset.extraFrames.size())
+        return 1;
+    return std::min(1 + int(tileset.extraFrames[size_t(tile)].size()), kMaxTileFrames);
+}
+
+const QImage& tileFrameImage(const Tileset& tileset, int tile, int frame)
+{
+    static const QImage none;
+    if (tile < 0 || size_t(tile) >= tileset.tiles.size())
+        return none;
+    const int count = tileFrameCount(tileset, tile);
+    const int k = ((frame % count) + count) % count;
+    return k == 0 ? tileset.tiles[size_t(tile)] : tileset.extraFrames[size_t(tile)][size_t(k - 1)];
+}
+
+QImage* tileFrameImageRef(Tileset& tileset, int tile, int frame)
+{
+    if (tile < 0 || size_t(tile) >= tileset.tiles.size())
+        return nullptr;
+    return const_cast<QImage*>(&tileFrameImage(tileset, tile, frame));
+}
+
+qint64 tilesetCycle(const Tileset& tileset)
+{
+    qint64 cycle = 1;
+    for (int t = 0; t < int(tileset.tiles.size()); ++t)
+        cycle = std::lcm(cycle, qint64(tileFrameCount(tileset, t))); // contagens até 16: no máximo 720720
+    return cycle;
+}
+
+QImage renderTilemap(const TilemapGrid& grid, const Tileset& tileset, QSize sprite, int frame)
 {
     QImage out(sprite, QImage::Format_ARGB32);
     out.fill(Qt::transparent);
@@ -28,10 +63,10 @@ QImage renderTilemap(const TilemapGrid& grid, const Tileset& tileset, QSize spri
     const QSize t = tileset.tileSize;
     for (int r = 0; r < grid.rows; ++r) {
         for (int c = 0; c < grid.columns; ++c) {
-            const int tile = grid.at(c, r);
-            if (tile < 0 || size_t(tile) >= tileset.tiles.size() || tileset.tiles[size_t(tile)].isNull())
+            const QImage& image = tileFrameImage(tileset, grid.at(c, r), frame);
+            if (image.isNull())
                 continue;
-            p.drawImage(QPoint(c * t.width(), r * t.height()), tileset.tiles[size_t(tile)]);
+            p.drawImage(QPoint(c * t.width(), r * t.height()), image);
         }
     }
     return out;

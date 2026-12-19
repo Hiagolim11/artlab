@@ -87,12 +87,23 @@ int Sprite::addLayer(const QString& name)
 int Sprite::addFrame(int durationMs)
 {
     frames_.push_back(FrameInfo{durationMs});
+    const int frame = frameCount() - 1;
+    const qint64 cycle = tilesetCycle(tileset_);
     for (size_t l = 0; l < cels_.size(); ++l) {
         auto& row = cels_[l];
-        // A camada de tilemap tem uma imagem só, ligada em todos os quadros.
-        row.push_back(layers_[l].isTilemap() && !row.empty() ? row.front() : std::make_shared<QImage>());
+        std::shared_ptr<QImage> cel;
+        if (layers_[l].isTilemap()) {
+            // A camada de tilemap divide a imagem com o quadro da mesma fase da animação das peças.
+            if (qint64(frame) >= cycle)
+                cel = row[size_t(qint64(frame) % cycle)];
+            else
+                cel = std::make_shared<QImage>(renderTilemap(*layers_[l].tilemap, tileset_, size_, frame));
+        } else {
+            cel = std::make_shared<QImage>();
+        }
+        row.push_back(std::move(cel));
     }
-    return frameCount() - 1;
+    return frame;
 }
 
 bool Sprite::validCel(int layer, int frame) const
@@ -305,10 +316,10 @@ void Sprite::restoreLayers(std::vector<LayerData> layers)
 
 void Sprite::normalizeTilemaps()
 {
-    // Peças sempre ARGB32 no tamanho do tileset (o Document lê as linhas delas direto).
-    for (QImage& tile : tileset_.tiles) {
+    // Peças e quadros delas sempre ARGB32 no tamanho do tileset (o Document lê as linhas delas direto).
+    const auto fit = [this](QImage& tile) {
         if (!tileset_.hasTileSize() || (tile.size() == tileset_.tileSize && tile.format() == QImage::Format_ARGB32))
-            continue;
+            return;
         QImage fitted(tileset_.tileSize, QImage::Format_ARGB32);
         fitted.fill(Qt::transparent);
         if (!tile.isNull()) {
@@ -317,7 +328,21 @@ void Sprite::normalizeTilemaps()
             p.drawImage(QPoint(0, 0), tile.convertToFormat(QImage::Format_ARGB32));
         }
         tile = std::move(fitted);
+    };
+    for (QImage& tile : tileset_.tiles)
+        fit(tile);
+    auto& extra = tileset_.extraFrames;
+    extra.resize(tileset_.tiles.size());
+    bool animated = false;
+    for (auto& frames : extra) {
+        if (frames.size() > size_t(kMaxTileFrames - 1))
+            frames.resize(size_t(kMaxTileFrames - 1));
+        for (QImage& frame : frames)
+            fit(frame);
+        animated = animated || !frames.empty();
     }
+    if (!animated)
+        extra.clear();
     for (size_t l = 0; l < layers_.size(); ++l) {
         LayerInfo& info = layers_[l];
         if (!info.isTilemap())
@@ -345,9 +370,20 @@ void Sprite::normalizeTilemaps()
         for (int& cell : grid.cells)
             if (cell < 0 || cell >= count)
                 cell = -1;
-        auto shared = std::make_shared<QImage>(renderTilemap(grid, tileset_, size_));
-        for (auto& cel : cels_[l])
-            cel = shared;
+        layoutTilemapCels(int(l));
+    }
+}
+
+void Sprite::layoutTilemapCels(int layer)
+{
+    // Uma imagem por fase (quadro mod ciclo), dividida entre os quadros dessa fase.
+    const qint64 cycle = tilesetCycle(tileset_);
+    auto& row = cels_[size_t(layer)];
+    for (size_t f = 0; f < row.size(); ++f) {
+        if (qint64(f) >= cycle)
+            row[f] = row[size_t(qint64(f) % cycle)];
+        else
+            row[f] = std::make_shared<QImage>(renderTilemap(*layers_[size_t(layer)].tilemap, tileset_, size_, int(f)));
     }
 }
 
@@ -355,8 +391,20 @@ void Sprite::refreshTilemap(int layer)
 {
     if (layer < 0 || layer >= layerCount() || !layers_[size_t(layer)].isTilemap() || cels_[size_t(layer)].empty())
         return;
-    // Todas as cels da camada apontam para a mesma imagem: trocar o conteúdo dela vale para todos os quadros.
-    *cels_[size_t(layer)].front() = renderTilemap(*layers_[size_t(layer)].tilemap, tileset_, size_);
+    // Com as cels ainda nas fases do tileset, redesenha cada imagem no lugar (vale para todos os quadros dela);
+    // se a contagem de quadros de alguma peça mudou as fases, refaz a divisão.
+    const qint64 cycle = tilesetCycle(tileset_);
+    auto& row = cels_[size_t(layer)];
+    std::set<const QImage*> seen;
+    bool phases = true;
+    for (size_t f = 0; f < row.size() && phases; ++f)
+        phases = qint64(f) >= cycle ? row[f] == row[size_t(qint64(f) % cycle)] : seen.insert(row[f].get()).second;
+    if (!phases) {
+        layoutTilemapCels(layer);
+        return;
+    }
+    for (size_t f = 0; f < row.size() && qint64(f) < cycle; ++f)
+        *row[f] = renderTilemap(*layers_[size_t(layer)].tilemap, tileset_, size_, int(f));
 }
 
 SpriteStructure Sprite::structureSnapshot() const

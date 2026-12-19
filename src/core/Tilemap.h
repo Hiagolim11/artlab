@@ -17,6 +17,7 @@ constexpr int kMaxTiles = 1024;
 constexpr int kMaxTileSize = 256;
 constexpr int kMaxTerrains = 32;
 constexpr int kTilesetSheetColumns = 16; // folha das peças no .pxa
+constexpr int kMaxTileFrames = 16;       // quadros de uma peça animada
 
 // Máscara de cada posição do molde 4×4 do terreno, linha a linha. Os cantos vizinhos batem: o bloco
 // desenhado como uma imagem só não tem emendas. A máscara 0 (célula vazia) fica no canto de baixo à esquerda.
@@ -37,6 +38,9 @@ struct Tileset
     QSize tileSize;               // vazio = o sprite ainda não tem tileset
     std::vector<QImage> tiles;    // ARGB32, todas do tamanho tileSize
     std::vector<TerrainInfo> terrains;
+    // Quadros 1…N−1 de cada peça animada (o quadro 0 é tiles[i]). Vazio = nenhuma peça anima; senão, um item
+    // por peça (vazio para a peça parada). Mesmo tamanho e formato das peças.
+    std::vector<std::vector<QImage>> extraFrames;
 
     bool isEmpty() const { return tiles.empty(); }
     bool hasTileSize() const { return tileSize.width() > 0 && tileSize.height() > 0; }
@@ -58,9 +62,19 @@ struct TilemapGrid
 // Colunas e linhas que cobrem o sprite (arredonda para cima); 0×0 sem tamanho de peça.
 QSize tilemapGridSize(QSize sprite, QSize tile);
 
-// A grade desenhada no tamanho do sprite (ARGB32, fundo transparente). Células vazias ou com índice
-// inválido ficam transparentes; peças que passam da borda são recortadas.
-QImage renderTilemap(const TilemapGrid& grid, const Tileset& tileset, QSize sprite);
+// Quadros da peça (1 para peça parada ou inválida; no máximo kMaxTileFrames).
+int tileFrameCount(const Tileset& tileset, int tile);
+// O quadro `frame mod N` da peça; imagem nula para peça inválida.
+const QImage& tileFrameImage(const Tileset& tileset, int tile, int frame);
+// O mesmo, para editar; nullptr para peça inválida.
+QImage* tileFrameImageRef(Tileset& tileset, int tile, int frame);
+// Quadros até a animação de todas as peças recomeçar junta: o mmc das contagens (1 sem animação).
+qint64 tilesetCycle(const Tileset& tileset);
+
+// A grade desenhada no tamanho do sprite (ARGB32, fundo transparente), com cada peça no quadro dela do quadro
+// `frame` da linha do tempo. Células vazias ou com índice inválido ficam transparentes; peças que passam da borda
+// são recortadas.
+QImage renderTilemap(const TilemapGrid& grid, const Tileset& tileset, QSize sprite, int frame = 0);
 
 // O terreno e a máscara de uma peça; {−1, 0} para peça solta, −1 ou índice inválido.
 struct TerrainCell
