@@ -1,0 +1,151 @@
+{
+    "frames": [
+        {
+            "duration": 180,
+            "filename": "mago_spritesheet_000",
+            "frame": {
+                "h": 72,
+                "w": 80,
+                "x": 0,
+                "y": 0
+            }
+        },
+        {
+            "duration": 180,
+            "filename": "mago_spritesheet_001",
+            "frame": {
+                "h": 72,
+                "w": 80,
+                "x": 80,
+                "y": 0
+            }
+        },
+        {
+            "duration": 180,
+            "filename": "mago_spritesheet_002",
+            "frame": {
+                "h": 72,
+                "w": 80,
+                "x": 160,
+                "y": 0
+            }
+        },
+        {
+            "duration": 180,
+            "filename": "mago_spritesheet_003",
+            "frame": {
+                "h": 72,
+                "w": 80,
+                "x": 240,
+                "y": 0
+            }
+        },
+        {
+            "duration": 90,
+            "filename": "mago_spritesheet_004",
+            "frame": {
+                "h": 72,
+                "w": 80,
+                "x": 0,
+                "y": 72
+            }
+        },
+        {
+            "duration": 110,
+            "filename": "mago_spritesheet_005",
+            "frame": {
+                "h": 72,
+                "w": 80,
+                "x": 80,
+                "y": 72
+            }
+        },
+        {
+            "duration": 170,
+            "filename": "mago_spritesheet_006",
+            "frame": {
+                "h": 72,
+                "w": 80,
+                "x": 160,
+                "y": 72
+            }
+        },
+        {
+            "duration": 50,
+            "filename": "mago_spritesheet_007",
+            "frame": {
+                "h": 72,
+                "w": 80,
+                "x": 240,
+                "y": 72
+            }
+        },
+        {
+            "duration": 50,
+            "filename": "mago_spritesheet_008",
+            "frame": {
+                "h": 72,
+                "w": 80,
+                "x": 0,
+                "y": 144
+            }
+        },
+        {
+            "duration": 90,
+            "filename": "mago_spritesheet_009",
+            "frame": {
+                "h": 72,
+                "w": 80,
+                "x": 80,
+                "y": 144
+            }
+        },
+        {
+            "duration": 110,
+            "filename": "mago_spritesheet_010",
+            "frame": {
+                "h": 72,
+                "w": 80,
+                "x": 160,
+                "y": 144
+            }
+        },
+        {
+            "duration": 130,
+            "filename": "mago_spritesheet_011",
+            "frame": {
+                "h": 72,
+                "w": 80,
+                "x": 240,
+                "y": 144
+            }
+        }
+    ],
+    "meta": {
+        "app": "ArtLab",
+        "frameTags": [
+            {
+                "color": "#6b529cff",
+                "direction": "forward",
+                "from": 0,
+                "name": "parado",
+                "to": 3
+            },
+            {
+                "color": "#b3324bff",
+                "direction": "forward",
+                "from": 4,
+                "name": "ataque",
+                "to": 11
+            }
+        ],
+        "image": "mago_spritesheet.png",
+        "scale": 1,
+        "size": {
+            "h": 216,
+            "w": 320
+        },
+        "slices": [
+        ]
+    }
+}
