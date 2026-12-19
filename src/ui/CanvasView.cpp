@@ -719,7 +719,8 @@ void CanvasView::pick(QPoint pixel, bool primary)
 }
 
 // Contorno na cor da slice (borda de baixo/direita um pixel de tela para dentro, como a seleção), linhas do centro
-// 9-slice tracejadas, pivô em cruz com sombra preta e o nome em cima quando a slice tem ao menos 24 px na tela.
+// 9-slice tracejadas, pivô em cruz (11 px de tela) com sombra preta e o nome em cima quando a slice tem ao menos
+// 24 px na tela.
 void CanvasView::drawSlices(QPainter& p)
 {
     const int z = view_.zoom();
@@ -749,8 +750,8 @@ void CanvasView::drawSlices(QPainter& p)
         }
         if (slice.pivot) {
             const QPointF at(wx(b.left() + slice.pivot->x()), wy(b.top() + slice.pivot->y()));
-            const QLineF across(at - QPointF(3, 0), at + QPointF(3, 0));
-            const QLineF down(at - QPointF(0, 3), at + QPointF(0, 3));
+            const QLineF across(at - QPointF(5, 0), at + QPointF(5, 0));
+            const QLineF down(at - QPointF(0, 5), at + QPointF(0, 5));
             p.setPen(QPen(Qt::black, 3));
             p.drawLine(across);
             p.drawLine(down);

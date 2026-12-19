@@ -119,10 +119,8 @@ SpriteSlicesDialog::SpriteSlicesDialog(const std::vector<SpriteSlice>& slices, Q
     form->addRow(tr("Cor:"), color_);
     form->addRow(tr("Posição:"), row({x_, y_}));
     form->addRow(tr("Tamanho:"), row({w_, h_}));
-    form->addRow(nine_);
-    form->addRow(tr("Centro:"), row({centerX_, centerY_, centerW_, centerH_}));
-    form->addRow(pivot_);
-    form->addRow(tr("Pivô:"), row({pivotX_, pivotY_, preset_}));
+    form->addRow(nine_, row({centerX_, centerY_, centerW_, centerH_}));
+    form->addRow(pivot_, row({pivotX_, pivotY_, preset_}));
 
     auto* side = new QVBoxLayout;
     side->addWidget(list_);
@@ -134,9 +132,11 @@ SpriteSlicesDialog::SpriteSlicesDialog(const std::vector<SpriteSlice>& slices, Q
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
-    auto* layout = new QHBoxLayout(touchDialogBody(this));
-    layout->addLayout(side);
-    layout->addWidget(editor_, 1);
+    auto* columns = new QHBoxLayout;
+    columns->addLayout(side);
+    columns->addWidget(editor_, 1);
+    auto* layout = new QVBoxLayout(touchDialogBody(this));
+    layout->addLayout(columns);
     addDialogButtons(this, buttons);
 
     loading_ = true;
