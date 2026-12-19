@@ -4,6 +4,8 @@
 #include <QSize>
 #include <QString>
 
+#include <QList>
+
 #include <memory>
 #include <vector>
 
@@ -38,12 +40,15 @@ struct OnionSettings
 };
 
 // Documento de pixel art: camadas × quadros, cada par com uma cel (QImage ARGB32 ou nula).
-// A camada 0 é a de baixo.
+// A camada 0 é a de baixo. Quadros de uma camada podem ter cels ligadas: a mesma imagem, e pintar em uma muda todas.
 // Uma camada inteira: propriedades e as cels de todos os quadros (copiar é barato: QImage é compartilhado).
 struct LayerData
 {
     LayerInfo info;
     std::vector<QImage> cels;
+    // Por quadro: 0 = cel própria; o mesmo número > 0 = cels ligadas (ficam com a imagem do primeiro quadro do grupo).
+    // Vazio, ou de tamanho diferente de cels, = nenhuma ligação.
+    std::vector<int> links = {};
 };
 
 // Camadas, quadros e tags inteiros, para desfazer operações de quadro.
@@ -65,6 +70,12 @@ public:
 
     // nullptr se largura ou altura estiver fora de [1, kMaxSize].
     static std::unique_ptr<Sprite> create(int width, int height);
+
+    // Cópia profunda: as cels da cópia são outras imagens, com as mesmas ligações.
+    Sprite(const Sprite& other);
+    Sprite& operator=(const Sprite& other);
+    Sprite(Sprite&&) = default;
+    Sprite& operator=(Sprite&&) = default;
 
     int width() const { return size_.width(); }
     int height() const { return size_.height(); }
@@ -95,9 +106,14 @@ public:
     // A cel existe e a camada pode ser editada (visível e destravada).
     bool isEditable(int layer, int frame) const;
 
+    // Numa cel ligada, ensureCel e setCel mudam a imagem de todos os quadros ligados.
     const QImage& cel(int layer, int frame) const;
     QImage& ensureCel(int layer, int frame);
     bool setCel(int layer, int frame, QImage image);
+    // Os quadros da camada com a mesma cel que `frame` (ele incluído), em ordem; só ele se não houver ligação.
+    QList<int> linkedFrames(int layer, int frame) const;
+    // Os dois quadros têm a mesma cel (ligada); false com índice inválido.
+    bool sameCel(int layer, int a, int b) const;
 
     Palette& palette() { return palette_; }
     const Palette& palette() const { return palette_; }
@@ -115,7 +131,8 @@ private:
     QSize size_;
     std::vector<LayerInfo> layers_;
     std::vector<FrameInfo> frames_;
-    std::vector<std::vector<QImage>> cels_; // [camada][quadro]
+    // [camada][quadro]; quadros ligados apontam para a mesma imagem. Nunca nulo (a imagem é que pode ser nula).
+    std::vector<std::vector<std::shared_ptr<QImage>>> cels_;
     Palette palette_;
     OnionSettings onion_;
     std::vector<FrameTag> tags_;

@@ -6,7 +6,74 @@
 class TstSprite : public QObject
 {
     Q_OBJECT
+    // Sprite 4×4 com três quadros e os quadros 1 e 2 ligados.
+    static std::unique_ptr<Sprite> linked()
+    {
+        auto s = Sprite::create(4, 4);
+        s->addFrame();
+        s->addFrame();
+        auto layers = s->layersSnapshot();
+        layers[0].links = {0, 1, 1};
+        s->restoreLayers(layers);
+        return s;
+    }
+
 private slots:
+    void linkedCelsShareImage()
+    {
+        const QRgb red = qRgba(255, 0, 0, 255);
+        auto s = linked();
+        s->ensureCel(0, 1).setPixel(0, 0, red);
+        QCOMPARE(s->cel(0, 2).pixel(0, 0), red);
+        QVERIFY(s->cel(0, 0).isNull());
+        QCOMPARE(s->linkedFrames(0, 1), (QList<int>{1, 2}));
+        QCOMPARE(s->linkedFrames(0, 0), (QList<int>{0}));
+        QVERIFY(s->sameCel(0, 1, 2));
+        QVERIFY(!s->sameCel(0, 0, 1));
+        const auto snap = s->layersSnapshot();
+        QCOMPARE(snap[0].links.size(), size_t(3));
+        QCOMPARE(snap[0].links[0], 0);
+        QVERIFY(snap[0].links[1] > 0);
+        QCOMPARE(snap[0].links[1], snap[0].links[2]);
+        QVERIFY(s->setCel(0, 2, QImage())); // vale para as duas
+        QVERIFY(s->cel(0, 1).isNull());
+        // Sem ligação o retrato não precisa de números.
+        auto plain = Sprite::create(2, 2);
+        plain->addFrame();
+        const auto p = plain->layersSnapshot();
+        QVERIFY(p[0].links.empty() || p[0].links == std::vector<int>({0, 0}));
+    }
+
+    void copyIsDeep()
+    {
+        const QRgb blue = qRgba(0, 0, 255, 255);
+        auto s = linked();
+        Sprite copy(*s);
+        copy.ensureCel(0, 1).setPixel(1, 1, blue);
+        QVERIFY(s->cel(0, 1).isNull());
+        QCOMPARE(copy.cel(0, 2).pixel(1, 1), blue);
+        QVERIFY(copy.sameCel(0, 1, 2));
+        auto other = Sprite::create(2, 2);
+        *other = *s;
+        other->ensureCel(0, 2).setPixel(0, 0, blue);
+        QVERIFY(s->cel(0, 2).isNull());
+        QCOMPARE(other->cel(0, 1).pixel(0, 0), blue);
+    }
+
+    void invalidLinksAreIgnored()
+    {
+        auto s = Sprite::create(4, 4);
+        s->addFrame();
+        s->addFrame();
+        auto layers = s->layersSnapshot();
+        layers[0].links = {1, 1}; // tamanho errado
+        s->restoreLayers(layers);
+        QVERIFY(!s->sameCel(0, 0, 1));
+        layers[0].links = {-1, -1, 0};
+        s->restoreLayers(layers);
+        QVERIFY(!s->sameCel(0, 0, 1));
+    }
+
     void createRejectsInvalidSizes()
     {
         QVERIFY(!Sprite::create(0, 10));

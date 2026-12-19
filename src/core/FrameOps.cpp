@@ -77,6 +77,28 @@ void push(Document& doc, SpriteStructure before, SpriteStructure after, const QS
         new StructureCommand(&doc, std::move(before), std::move(after), text, std::move(durationFrames)));
 }
 
+// Deixa `links` do tamanho de `cels` (0 = sem ligação), para editar os dois juntos.
+void alignLinks(LayerData& layer)
+{
+    layer.links.resize(layer.cels.size(), 0);
+}
+
+int newLinkId(const LayerData& layer)
+{
+    return layer.links.empty() ? 1 : *std::max_element(layer.links.begin(), layer.links.end()) + 1;
+}
+
+// Quadros válidos, ordenados e sem repetir; vazio se algum for inválido.
+QList<int> cleanFrames(const Document& doc, QList<int> frames)
+{
+    std::sort(frames.begin(), frames.end());
+    frames.erase(std::unique(frames.begin(), frames.end()), frames.end());
+    for (int f : frames)
+        if (!validFrame(doc, f))
+            return {};
+    return frames;
+}
+
 } // namespace
 
 int addFrame(Document& doc, int after, bool duplicate)
@@ -88,10 +110,81 @@ int addFrame(Document& doc, int after, bool duplicate)
     const int index = after + 1;
     next.frames.insert(next.frames.begin() + index, next.frames[size_t(after)]);
     shiftTagsForInsert(next.tags, index);
-    for (LayerData& layer : next.layers)
+    for (LayerData& layer : next.layers) {
+        alignLinks(layer);
         layer.cels.insert(layer.cels.begin() + index, duplicate ? layer.cels[size_t(after)] : QImage());
+        layer.links.insert(layer.links.begin() + index, 0);
+    }
     push(doc, std::move(before), std::move(next), duplicate ? tr("Duplicar quadro") : tr("Novo quadro"));
     return index;
+}
+
+int addLinkedFrame(Document& doc, int after)
+{
+    if (!validFrame(doc, after) || doc.sprite().frameCount() >= Sprite::kMaxFrames)
+        return -1;
+    SpriteStructure before = beginEdit(doc);
+    SpriteStructure next = before;
+    const int index = after + 1;
+    next.frames.insert(next.frames.begin() + index, next.frames[size_t(after)]);
+    shiftTagsForInsert(next.tags, index);
+    for (LayerData& layer : next.layers) {
+        alignLinks(layer);
+        int& id = layer.links[size_t(after)];
+        if (id == 0)
+            id = newLinkId(layer);
+        const int linkId = id;
+        layer.cels.insert(layer.cels.begin() + index, layer.cels[size_t(after)]);
+        layer.links.insert(layer.links.begin() + index, linkId);
+    }
+    push(doc, std::move(before), std::move(next), tr("Duplicar quadro ligado"));
+    return index;
+}
+
+bool linkCels(Document& doc, int layer, const QList<int>& frames)
+{
+    const QList<int> list = cleanFrames(doc, frames);
+    if (list.size() < 2 || !doc.sprite().isEditable(layer, list.first()))
+        return false;
+    bool allLinked = true;
+    for (int f : list)
+        allLinked = allLinked && doc.sprite().sameCel(layer, list.first(), f);
+    if (allLinked)
+        return false;
+    SpriteStructure before = beginEdit(doc);
+    SpriteStructure next = before;
+    LayerData& data = next.layers[size_t(layer)];
+    alignLinks(data);
+    const int id = newLinkId(data);
+    const QImage image = data.cels[size_t(list.first())];
+    // Quadros que estavam ligados a um dos escolhidos (fora da lista) continuam no grupo antigo, com a imagem antiga.
+    for (int f : list) {
+        data.links[size_t(f)] = id;
+        data.cels[size_t(f)] = image;
+    }
+    push(doc, std::move(before), std::move(next), tr("Ligar cels"));
+    return true;
+}
+
+bool unlinkCels(Document& doc, int layer, const QList<int>& frames)
+{
+    const QList<int> list = cleanFrames(doc, frames);
+    if (list.isEmpty() || !doc.sprite().isEditable(layer, list.first()))
+        return false;
+    SpriteStructure before = beginEdit(doc);
+    SpriteStructure next = before;
+    LayerData& data = next.layers[size_t(layer)];
+    alignLinks(data);
+    bool changed = false;
+    for (int f : list)
+        if (data.links[size_t(f)] != 0 && doc.sprite().linkedFrames(layer, f).size() > 1) {
+            data.links[size_t(f)] = 0;
+            changed = true;
+        }
+    if (!changed)
+        return false;
+    push(doc, std::move(before), std::move(next), tr("Desligar cels"));
+    return true;
 }
 
 bool deleteFrame(Document& doc, int frame)
@@ -102,8 +195,11 @@ bool deleteFrame(Document& doc, int frame)
     SpriteStructure next = before;
     next.frames.erase(next.frames.begin() + frame);
     shiftTagsForErase(next.tags, frame);
-    for (LayerData& layer : next.layers)
+    for (LayerData& layer : next.layers) {
+        alignLinks(layer);
         layer.cels.erase(layer.cels.begin() + frame);
+        layer.links.erase(layer.links.begin() + frame);
+    }
     push(doc, std::move(before), std::move(next), tr("Apagar quadro"));
     return true;
 }
@@ -120,8 +216,11 @@ bool moveFrame(Document& doc, int from, int to)
         v.insert(v.begin() + to, std::move(item));
     };
     move(next.frames);
-    for (LayerData& layer : next.layers)
+    for (LayerData& layer : next.layers) {
+        alignLinks(layer);
         move(layer.cels);
+        move(layer.links);
+    }
     push(doc, std::move(before), std::move(next), tr("Mover quadro"));
     return true;
 }
