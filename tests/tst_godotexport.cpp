@@ -172,6 +172,91 @@ private slots:
         QVERIFY(!exportGodotTilemap(*s, dir.filePath(QStringLiteral("a.tscn")), &error));
         QCOMPARE(error, QStringLiteral("O sprite não tem camada de tilemap com peças."));
     }
+    void atlasHasFramePlanes()
+    {
+        Tileset t;
+        t.tileSize = QSize(16, 16);
+        t.tiles = {solid(qRgb(255, 0, 0)), solid(qRgb(9, 9, 9))};
+        t.extraFrames = {{solid(qRgb(0, 200, 0)), solid(qRgb(0, 0, 255))}, {}};
+        const QImage atlas = godotAtlasImage(t);
+        QCOMPARE(atlas.size(), QSize(8 * 3 * 16, 16));
+        QCOMPARE(atlas.pixel(1, 1), qRgb(255, 0, 0));
+        QCOMPARE(atlas.pixel(8 * 16 + 1, 1), qRgb(0, 200, 0));
+        QCOMPARE(atlas.pixel(16 * 16 + 1, 1), qRgb(0, 0, 255));
+        QCOMPARE(atlas.pixel(16 + 1, 1), qRgb(9, 9, 9));
+        QCOMPARE(qAlpha(atlas.pixel(8 * 16 + 16 + 1, 1)), 0); // peça parada: só no primeiro plano
+        QCOMPARE(godotAtlasCoords(t), (QList<QPoint>{QPoint(0, 0), QPoint(1, 0)}));
+    }
+
+    void tresHasAnimationKeys()
+    {
+        QTemporaryDir dir;
+        auto s = Sprite::create(16, 16);
+        s->addFrame(250);
+        Tileset& t = s->tileset();
+        t.tileSize = QSize(16, 16);
+        t.tiles = {solid(qRgb(255, 0, 0))};
+        t.extraFrames = {{solid(qRgb(0, 200, 0)), solid(qRgb(0, 0, 255))}};
+        auto layers = s->layersSnapshot();
+        TilemapGrid g;
+        g.columns = 1;
+        g.rows = 1;
+        g.cells = {0};
+        layers[0].info.tilemap = g;
+        s->restoreLayers(layers);
+        QString error;
+        const QString base = dir.filePath(QStringLiteral("a.tscn"));
+        QVERIFY2(exportGodotTilemap(*s, base, &error), qPrintable(error));
+        const QString tres = readText(godotExportPaths(base)[1]);
+        QVERIFY2(tres.contains(QStringLiteral("0:0/animation_separation = Vector2i(7, 0)\n"
+                                              "0:0/animation_frame_0/duration = 0.1\n"
+                                              "0:0/animation_frame_1/duration = 0.25\n"
+                                              "0:0/animation_frame_2/duration = 0.1\n"
+                                              "0:0/0 = 0\n")),
+                 qPrintable(tres));
+        QCOMPARE(QImage(godotExportPaths(base)[0]).size(), QSize(8 * 3 * 16, 16));
+    }
+
+    void animatedTerrainAndLooseFit()
+    {
+        QTemporaryDir dir;
+        auto s = sampleSprite(); // terreno (peças 0..14), soltas 15 e 16, camada 2 oculta
+        Tileset& t = s->tileset();
+        t.extraFrames.assign(17, {});
+        for (int i = 0; i < 15; ++i)
+            t.extraFrames[size_t(i)] = {solid(qRgb(i, 1, 1))};
+        t.extraFrames[16] = {solid(qRgb(7, 7, 7)), solid(qRgb(8, 8, 8))};
+        s->restoreStructure(s->structureSnapshot());
+        QString error;
+        const QString base = dir.filePath(QStringLiteral("m.tscn"));
+        QVERIFY2(exportGodotTilemap(*s, base, &error), qPrintable(error));
+        const QImage atlas(godotExportPaths(base)[0]);
+        const int columns = atlas.width() / 16;
+        const int rows = atlas.height() / 16;
+        QCOMPARE(columns, 8 * 3);
+        const QList<QPoint> coords = godotAtlasCoords(t);
+        for (int i = 0; i < 17; ++i) {
+            for (int k = 0; k < tileFrameCount(t, i); ++k) {
+                const QPoint cell = coords[i] + QPoint(k * 8, 0);
+                QVERIFY2(cell.x() < columns && cell.y() < rows, qPrintable(QString::number(i)));
+                QCOMPARE(atlas.pixel(cell.x() * 16 + 2, cell.y() * 16 + 2), tileFrameImage(t, i, k).pixel(2, 2));
+            }
+        }
+        const QString tres = readText(godotExportPaths(base)[1]);
+        QCOMPARE(tres.count(QStringLiteral("/animation_separation = Vector2i(7, 0)")), 16);
+        QCOMPARE(tres.count(QStringLiteral("/animation_frame_2/duration")), 1);
+    }
+
+    void staticExportUnchanged()
+    {
+        QTemporaryDir dir;
+        auto s = sampleSprite();
+        QString error;
+        const QString base = dir.filePath(QStringLiteral("e.tscn"));
+        QVERIFY2(exportGodotTilemap(*s, base, &error), qPrintable(error));
+        QVERIFY(!readText(godotExportPaths(base)[1]).contains(QStringLiteral("animation_")));
+        QCOMPARE(godotAtlasImage(s->tileset()).width(), 8 * 16);
+    }
 };
 
 QTEST_MAIN(TstGodotExport)
