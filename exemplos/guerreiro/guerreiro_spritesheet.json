@@ -4,7 +4,7 @@
             "duration": 180,
             "filename": "guerreiro_spritesheet_000",
             "frame": {
-                "h": 72,
+                "h": 80,
                 "w": 80,
                 "x": 0,
                 "y": 0
@@ -14,7 +14,7 @@
             "duration": 180,
             "filename": "guerreiro_spritesheet_001",
             "frame": {
-                "h": 72,
+                "h": 80,
                 "w": 80,
                 "x": 80,
                 "y": 0
@@ -24,7 +24,7 @@
             "duration": 180,
             "filename": "guerreiro_spritesheet_002",
             "frame": {
-                "h": 72,
+                "h": 80,
                 "w": 80,
                 "x": 160,
                 "y": 0
@@ -34,90 +34,380 @@
             "duration": 180,
             "filename": "guerreiro_spritesheet_003",
             "frame": {
-                "h": 72,
+                "h": 80,
                 "w": 80,
                 "x": 240,
                 "y": 0
             }
         },
         {
-            "duration": 90,
+            "duration": 150,
             "filename": "guerreiro_spritesheet_004",
             "frame": {
-                "h": 72,
+                "h": 80,
+                "w": 80,
+                "x": 320,
+                "y": 0
+            }
+        },
+        {
+            "duration": 150,
+            "filename": "guerreiro_spritesheet_005",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 400,
+                "y": 0
+            }
+        },
+        {
+            "duration": 150,
+            "filename": "guerreiro_spritesheet_006",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 480,
+                "y": 0
+            }
+        },
+        {
+            "duration": 150,
+            "filename": "guerreiro_spritesheet_007",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 560,
+                "y": 0
+            }
+        },
+        {
+            "duration": 100,
+            "filename": "guerreiro_spritesheet_008",
+            "frame": {
+                "h": 80,
                 "w": 80,
                 "x": 0,
-                "y": 72
+                "y": 80
+            }
+        },
+        {
+            "duration": 100,
+            "filename": "guerreiro_spritesheet_009",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 80,
+                "y": 80
+            }
+        },
+        {
+            "duration": 100,
+            "filename": "guerreiro_spritesheet_010",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 160,
+                "y": 80
+            }
+        },
+        {
+            "duration": 100,
+            "filename": "guerreiro_spritesheet_011",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 240,
+                "y": 80
+            }
+        },
+        {
+            "duration": 160,
+            "filename": "guerreiro_spritesheet_012",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 320,
+                "y": 80
+            }
+        },
+        {
+            "duration": 160,
+            "filename": "guerreiro_spritesheet_013",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 400,
+                "y": 80
+            }
+        },
+        {
+            "duration": 160,
+            "filename": "guerreiro_spritesheet_014",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 480,
+                "y": 80
+            }
+        },
+        {
+            "duration": 160,
+            "filename": "guerreiro_spritesheet_015",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 560,
+                "y": 80
+            }
+        },
+        {
+            "duration": 90,
+            "filename": "guerreiro_spritesheet_016",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 0,
+                "y": 160
             }
         },
         {
             "duration": 110,
-            "filename": "guerreiro_spritesheet_005",
+            "filename": "guerreiro_spritesheet_017",
             "frame": {
-                "h": 72,
+                "h": 80,
                 "w": 80,
                 "x": 80,
-                "y": 72
+                "y": 160
             }
         },
         {
             "duration": 170,
-            "filename": "guerreiro_spritesheet_006",
+            "filename": "guerreiro_spritesheet_018",
             "frame": {
-                "h": 72,
+                "h": 80,
                 "w": 80,
                 "x": 160,
-                "y": 72
+                "y": 160
             }
         },
         {
             "duration": 50,
-            "filename": "guerreiro_spritesheet_007",
+            "filename": "guerreiro_spritesheet_019",
             "frame": {
-                "h": 72,
+                "h": 80,
                 "w": 80,
                 "x": 240,
-                "y": 72
+                "y": 160
             }
         },
         {
             "duration": 50,
-            "filename": "guerreiro_spritesheet_008",
+            "filename": "guerreiro_spritesheet_020",
             "frame": {
-                "h": 72,
+                "h": 80,
                 "w": 80,
-                "x": 0,
-                "y": 144
+                "x": 320,
+                "y": 160
             }
         },
         {
             "duration": 90,
-            "filename": "guerreiro_spritesheet_009",
+            "filename": "guerreiro_spritesheet_021",
             "frame": {
-                "h": 72,
+                "h": 80,
                 "w": 80,
-                "x": 80,
-                "y": 144
+                "x": 400,
+                "y": 160
             }
         },
         {
             "duration": 110,
-            "filename": "guerreiro_spritesheet_010",
+            "filename": "guerreiro_spritesheet_022",
             "frame": {
-                "h": 72,
+                "h": 80,
                 "w": 80,
-                "x": 160,
-                "y": 144
+                "x": 480,
+                "y": 160
             }
         },
         {
             "duration": 130,
-            "filename": "guerreiro_spritesheet_011",
+            "filename": "guerreiro_spritesheet_023",
             "frame": {
-                "h": 72,
+                "h": 80,
+                "w": 80,
+                "x": 560,
+                "y": 160
+            }
+        },
+        {
+            "duration": 80,
+            "filename": "guerreiro_spritesheet_024",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 0,
+                "y": 240
+            }
+        },
+        {
+            "duration": 100,
+            "filename": "guerreiro_spritesheet_025",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 80,
+                "y": 240
+            }
+        },
+        {
+            "duration": 70,
+            "filename": "guerreiro_spritesheet_026",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 160,
+                "y": 240
+            }
+        },
+        {
+            "duration": 110,
+            "filename": "guerreiro_spritesheet_027",
+            "frame": {
+                "h": 80,
                 "w": 80,
                 "x": 240,
-                "y": 144
+                "y": 240
+            }
+        },
+        {
+            "duration": 140,
+            "filename": "guerreiro_spritesheet_028",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 320,
+                "y": 240
+            }
+        },
+        {
+            "duration": 100,
+            "filename": "guerreiro_spritesheet_029",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 400,
+                "y": 240
+            }
+        },
+        {
+            "duration": 100,
+            "filename": "guerreiro_spritesheet_030",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 480,
+                "y": 240
+            }
+        },
+        {
+            "duration": 90,
+            "filename": "guerreiro_spritesheet_031",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 560,
+                "y": 240
+            }
+        },
+        {
+            "duration": 90,
+            "filename": "guerreiro_spritesheet_032",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 0,
+                "y": 320
+            }
+        },
+        {
+            "duration": 90,
+            "filename": "guerreiro_spritesheet_033",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 80,
+                "y": 320
+            }
+        },
+        {
+            "duration": 110,
+            "filename": "guerreiro_spritesheet_034",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 160,
+                "y": 320
+            }
+        },
+        {
+            "duration": 100,
+            "filename": "guerreiro_spritesheet_035",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 240,
+                "y": 320
+            }
+        },
+        {
+            "duration": 130,
+            "filename": "guerreiro_spritesheet_036",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 320,
+                "y": 320
+            }
+        },
+        {
+            "duration": 110,
+            "filename": "guerreiro_spritesheet_037",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 400,
+                "y": 320
+            }
+        },
+        {
+            "duration": 110,
+            "filename": "guerreiro_spritesheet_038",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 480,
+                "y": 320
+            }
+        },
+        {
+            "duration": 170,
+            "filename": "guerreiro_spritesheet_039",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 560,
+                "y": 320
+            }
+        },
+        {
+            "duration": 170,
+            "filename": "guerreiro_spritesheet_040",
+            "frame": {
+                "h": 80,
+                "w": 80,
+                "x": 0,
+                "y": 400
             }
         }
     ],
@@ -132,18 +422,60 @@
                 "to": 3
             },
             {
-                "color": "#b3324bff",
+                "color": "#3a8a5cff",
                 "direction": "forward",
                 "from": 4,
-                "name": "ataque",
+                "name": "andar",
+                "to": 7
+            },
+            {
+                "color": "#2f7fb0ff",
+                "direction": "forward",
+                "from": 8,
+                "name": "correr",
                 "to": 11
+            },
+            {
+                "color": "#c98a2cff",
+                "direction": "forward",
+                "from": 12,
+                "name": "guarda",
+                "to": 15
+            },
+            {
+                "color": "#b3324bff",
+                "direction": "forward",
+                "from": 16,
+                "name": "ataque",
+                "to": 23
+            },
+            {
+                "color": "#8a93a6ff",
+                "direction": "forward",
+                "from": 24,
+                "name": "bloqueio",
+                "to": 28
+            },
+            {
+                "color": "#ff6a2aff",
+                "direction": "forward",
+                "from": 29,
+                "name": "especial",
+                "to": 36
+            },
+            {
+                "color": "#e0c050ff",
+                "direction": "forward",
+                "from": 37,
+                "name": "vitoria",
+                "to": 40
             }
         ],
         "image": "guerreiro_spritesheet.png",
         "scale": 1,
         "size": {
-            "h": 216,
-            "w": 320
+            "h": 480,
+            "w": 640
         },
         "slices": [
         ]
