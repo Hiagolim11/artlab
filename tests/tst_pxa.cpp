@@ -13,6 +13,7 @@
 
 #include "PaletteVariants.h"
 #include "PxaFormat.h"
+#include "Skeleton.h"
 #include "Sprite.h"
 #include "SpriteSlices.h"
 #include "Tags.h"
@@ -104,6 +105,24 @@ QByteArray solidPng(QSize size, QRgb color)
     return pngOf(img);
 }
 
+bool zipHas(const QString& path, const char* name)
+{
+    const QByteArray bytes = readBytes(path);
+    mz_zip_archive zip{};
+    if (!mz_zip_reader_init_mem(&zip, bytes.constData(), size_t(bytes.size()), 0))
+        return false;
+    const bool found = mz_zip_reader_locate_file(&zip, name, nullptr, 0) >= 0;
+    mz_zip_reader_end(&zip);
+    return found;
+}
+
+QByteArray grayPng(QSize size)
+{
+    QImage img(size, QImage::Format_Grayscale8);
+    img.fill(1);
+    return pngOf(img);
+}
+
 } // namespace
 
 class TstPxa : public QObject
@@ -189,6 +208,97 @@ private slots:
         QCOMPARE(loaded->tags()[1].name, QStringLiteral("d"));
         QCOMPARE(loaded->tags()[1].direction, TagDirection::Forward);
         QCOMPARE(loaded->tags()[1].color, FrameTag{}.color);
+    }
+
+    void skeletonRoundTrip()
+    {
+        auto sprite = Sprite::create(32, 32);
+        sprite->addFrame();
+        sprite->addFrame();
+        SpriteSkeleton s = defaultSkeleton(QRect(4, 2, 20, 28), SkeletonView::Side, true);
+        s.baseFrame = 2;
+        s.itemLeftHand = true;
+        s.itemInFront = false;
+        paintManualParts(s, QSize(32, 32), QPoint(10, 12), 3, BodyPart::Item);
+        sprite->skeleton() = s;
+        QString error;
+        QVERIFY2(savePxa(*sprite, path, &error), qPrintable(error));
+        QVERIFY(zipHas(path, "skeleton-parts.png"));
+        bool frames = false;
+        const QJsonObject root = projectJson(path, &frames);
+        QCOMPARE(root.value("version").toInt(), 1);
+        QVERIFY(root.value("skeleton").isObject());
+        auto loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QVERIFY(loaded->skeleton().has_value());
+        QCOMPARE(loaded->skeleton()->manualParts.format(), QImage::Format_Grayscale8);
+        QVERIFY(*loaded->skeleton() == s);
+    }
+
+    void noSkeletonUnchanged()
+    {
+        auto sprite = Sprite::create(8, 8);
+        QString error;
+        QVERIFY2(savePxa(*sprite, path, &error), qPrintable(error));
+        bool frames = false;
+        const QJsonObject root = projectJson(path, &frames);
+        QVERIFY(!root.contains("skeleton"));
+        QVERIFY(!zipHas(path, "skeleton-parts.png"));
+        auto loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QVERIFY(!loaded->skeleton().has_value());
+
+        auto noParts = Sprite::create(8, 8);
+        noParts->skeleton() = defaultSkeleton(QRect(0, 0, 8, 8), SkeletonView::Front, false);
+        QVERIFY2(savePxa(*noParts, path, &error), qPrintable(error));
+        QVERIFY(!zipHas(path, "skeleton-parts.png"));
+        loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QVERIFY(loaded->skeleton().has_value());
+        QVERIFY(loaded->skeleton()->manualParts.isNull());
+    }
+
+    void badSkeletonIgnored()
+    {
+        QJsonObject skeleton = skeletonToJson(defaultSkeleton(QRect(0, 0, 4, 4), SkeletonView::Side, false));
+        QJsonArray joints = skeleton.value("joints").toArray();
+        joints.removeLast();
+        skeleton.insert("joints", joints);
+        QByteArray json = minimalJson(1, 4);
+        json.replace(R"("cels":[])", QByteArray(R"("cels":[],"skeleton":)")
+                                         + QJsonDocument(skeleton).toJson(QJsonDocument::Compact));
+        writeBytes(path, makeZip({{"project.json", json}, {"skeleton-parts.png", grayPng(QSize(4, 4))}}));
+        QString error;
+        auto loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QVERIFY(!loaded->skeleton().has_value());
+
+        QByteArray notObject = minimalJson(1, 4);
+        notObject.replace(R"("cels":[])", R"("cels":[],"skeleton":7)");
+        writeBytes(path, makeZip({{"project.json", notObject}}));
+        loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QVERIFY(!loaded->skeleton().has_value());
+    }
+
+    void partsWrongSizeDropped()
+    {
+        const QJsonObject skeleton = skeletonToJson(defaultSkeleton(QRect(0, 0, 32, 4), SkeletonView::Side, false));
+        QByteArray json = minimalJson(1, 32);
+        json.replace(R"("cels":[])", QByteArray(R"("cels":[],"skeleton":)")
+                                         + QJsonDocument(skeleton).toJson(QJsonDocument::Compact));
+        writeBytes(path, makeZip({{"project.json", json}, {"skeleton-parts.png", grayPng(QSize(8, 8))}}));
+        QString error;
+        auto loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QVERIFY(loaded->skeleton().has_value());
+        QVERIFY(loaded->skeleton()->manualParts.isNull());
+
+        writeBytes(path, makeZip({{"project.json", json}, {"skeleton-parts.png", grayPng(QSize(32, 4))}}));
+        loaded = loadPxa(path, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QCOMPARE(loaded->skeleton()->manualParts.size(), QSize(32, 4));
+        QCOMPARE(int(loaded->skeleton()->manualParts.constScanLine(0)[0]), 1);
     }
 
     void slicesRoundTrip()

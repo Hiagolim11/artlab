@@ -6,6 +6,7 @@
 #include <QJsonObject>
 
 #include "PixelLabClient.h"
+#include "Skeleton.h"
 #include "TestApiServer.h"
 
 namespace {
@@ -253,6 +254,74 @@ private slots:
         QTRY_COMPARE(server->count(QStringLiteral("DELETE /v2/background-jobs/j1")), 1);
         QCOMPARE(server->count(QStringLiteral("GET /v2/background-jobs/j1")), 0);
         QCOMPARE(result.ready, 0);
+    }
+
+    void estimateSkeletonSendsImage()
+    {
+        server->on(QStringLiteral("POST /v2/estimate-skeleton"),
+                   {{200, R"({"usage":{"type":"generations","generations":0.1},"keypoints":[)"
+                          R"({"x":0.5,"y":0.5,"label":"NECK","z_index":0}]})"}});
+        std::optional<SkeletonEstimate> got;
+        connect(client.get(), &PixelLabClient::skeletonReady, this, [&got](const SkeletonEstimate& e) { got = e; });
+        const QImage img = sample(qRgba(255, 0, 0, 255));
+        QVERIFY(client->estimateSkeleton(img));
+        QVERIFY(client->isEstimating());
+        QTRY_VERIFY(got.has_value());
+        QVERIFY(!client->isEstimating());
+        QCOMPARE(got->joints[size_t(SkeletonJoint::Neck)], std::optional(QPoint(8, 8)));
+        QCOMPARE(server->requests.size(), 1);
+        const TestApiServer::Request& post = server->requests.first();
+        QCOMPARE(post.method, QByteArray("POST"));
+        QCOMPARE(post.path, QStringLiteral("/v2/estimate-skeleton"));
+        QCOMPARE(post.headers.value("authorization"), QByteArray("Bearer pl-k"));
+        QVERIFY(post.headers.value("content-type").startsWith("application/json"));
+        QCOMPARE(post.body, estimateSkeletonBody(img));
+    }
+
+    void estimateSkeletonError()
+    {
+        server->on(QStringLiteral("POST /v2/estimate-skeleton"), {{402, R"({"detail":"no credits"})"}});
+        QString message;
+        connect(client.get(), &PixelLabClient::skeletonFailed, this, [&message](const QString& m) { message = m; });
+        QVERIFY(client->estimateSkeleton(sample(qRgba(255, 0, 0, 255))));
+        QTRY_COMPARE(message, pixelLabHttpError(402, R"({"detail":"no credits"})"));
+        QVERIFY(!client->isEstimating());
+    }
+
+    void estimateSkeletonNeedsKeyAndOneAtATime()
+    {
+        client->setApiKey(QString());
+        QVERIFY(!client->estimateSkeleton(sample(qRgba(255, 0, 0, 255))));
+        QTest::qWait(50);
+        QVERIFY(server->requests.isEmpty());
+        QVERIFY(!client->isEstimating());
+
+        client->setApiKey(QStringLiteral("pl-k"));
+        server->silent(QStringLiteral("POST /v2/estimate-skeleton"));
+        QVERIFY(client->estimateSkeleton(sample(qRgba(255, 0, 0, 255))));
+        QVERIFY(!client->estimateSkeleton(sample(qRgba(0, 255, 0, 255))));
+        QTRY_COMPARE(server->requests.size(), 1);
+        QVERIFY(client->isEstimating());
+        QVERIFY(!client->isBusy()); // independente da animação
+    }
+
+    void estimateSkeletonCancelled()
+    {
+        server->silent(QStringLiteral("POST /v2/estimate-skeleton"));
+        int signals_ = 0;
+        connect(client.get(), &PixelLabClient::skeletonReady, this, [&signals_](const SkeletonEstimate&) { ++signals_; });
+        connect(client.get(), &PixelLabClient::skeletonFailed, this, [&signals_](const QString&) { ++signals_; });
+        QVERIFY(client->estimateSkeleton(sample(qRgba(255, 0, 0, 255))));
+        QTRY_COMPARE(server->requests.size(), 1);
+        client->cancelSkeleton();
+        QVERIFY(!client->isEstimating());
+        QTest::qWait(100);
+        QCOMPARE(signals_, 0);
+        // Depois de cancelar dá para detectar de novo.
+        server->on(QStringLiteral("POST /v2/estimate-skeleton"),
+                   {{200, R"({"keypoints":[{"x":0,"y":0,"label":"NOSE","z_index":0}]})"}});
+        QVERIFY(client->estimateSkeleton(sample(qRgba(255, 0, 0, 255))));
+        QTRY_COMPARE(signals_, 1);
     }
 
     void balance()

@@ -37,6 +37,13 @@ public:
     bool isBusy() const { return busy_; }
     int elapsedSeconds() const;
 
+    // Detectar esqueleto: um pedido por vez, independente da animação. false (e nada é enviado) sem chave ou com
+    // outra detecção em andamento.
+    bool estimateSkeleton(const QImage& image);
+    // Larga a resposta da detecção em andamento (não emite nada).
+    void cancelSkeleton();
+    bool isEstimating() const { return !skeletonReply_.isNull(); }
+
 signals:
     void balanceReady(const PixelLabBalance& balance);
     void balanceFailed(const QString& message);
@@ -44,6 +51,8 @@ signals:
     void animationReady(const PixelLabJob& job);
     void animationFailed(const QString& message);
     void cancelled();
+    void skeletonReady(const SkeletonEstimate& estimate);
+    void skeletonFailed(const QString& message);
 
 private:
     QNetworkRequest makeRequest(const QString& path) const;
@@ -70,4 +79,5 @@ private:
     QTimer pollTimer_;
     QPointer<QNetworkReply> pollReply_;
     QPointer<QNetworkReply> balanceReply_;
+    QPointer<QNetworkReply> skeletonReply_;
 };

@@ -204,7 +204,7 @@ Uma área só para animar o personagem a partir de um desenho. Entre por **Janel
 pelo botão **Animar** no canto da barra de menus; **Desenhar** (ou F6 de novo) volta ao editor com os painéis como
 estavam.
 
-1. Desenhe o personagem num quadro e escolha esse quadro como **quadro base**.
+1. Desenhe o personagem num quadro e escolha esse quadro como **quadro base** (no painel Esqueleto).
 2. Clique numa ação pronta (andar, correr, pular, atacar, rolar, esquivar, levar dano, morrer, comemorar, parado)
    ou escreva o que ele faz, em português: "lançando uma bola de fogo". O ArtLab traduz para o inglês sozinho,
    sem internet, e mostra a tradução para você conferir (palavras que ele não conhece aparecem num aviso).
@@ -212,6 +212,17 @@ estavam.
    veja na prévia, gere outra, apague ou clique em **Adicionar ao projeto**. Os quadros novos entram no fim da linha
    do tempo com uma tag com o nome da animação, na camada atual (ou numa camada nova "Animação"), e Ctrl+Z desfaz
    tudo de uma vez. Os quadros que já existiam não mudam.
+
+**Esqueleto.** No painel da esquerda você marca as juntas do personagem no quadro base: escolha a **vista**
+(de lado ou de frente) e para onde a arte olha, e clique em **Esqueleto padrão** (um molde nas medidas do
+personagem) ou em **Detectar (IA)** (o PixelLab acha as juntas por ≈ 0,1 geração, com confirmação). Depois arraste
+cada junta até o lugar certo; passando o mouse aparece o nome dela (ombro dir., joelho esq.…). "Direito" é o do
+personagem: de frente, fica à esquerda de quem olha; o lado direito aparece em cores quentes e o esquerdo em frias.
+O ArtLab divide os pixels em partes (cabeça, tronco, braço, antebraço, coxa, canela) pelo osso mais perto; onde ele
+errar, use **Pintar parte** e **Apagar parte** (volta ao automático). Marque também em que mão fica o item (a espada)
+e se ele fica na frente. Editar o esqueleto nunca muda um pixel do desenho, cada mudança entra no Ctrl+Z, e o
+esqueleto é salvo no `.pxa` e acompanha o quadro base quando você insere, apaga ou move quadros, muda o tamanho da
+tela ou redimensiona o sprite.
 
 A IA é a do [PixelLab](https://www.pixellab.ai): cada pessoa usa a própria conta. Cole a chave da API em
 **Editar › Preferências… › IA** (ou no botão **Chave…** do Estúdio) e use **Testar** para ver quantas gerações

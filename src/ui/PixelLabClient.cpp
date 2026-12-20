@@ -34,6 +34,7 @@ PixelLabClient::PixelLabClient(QObject* parent)
 PixelLabClient::~PixelLabClient()
 {
     stopWaiting();
+    cancelSkeleton();
     if (balanceReply_) {
         balanceReply_->disconnect(this);
         balanceReply_->abort();
@@ -114,6 +115,52 @@ void PixelLabClient::fetchBalance()
         }
         emit balanceReady(*balance);
     });
+}
+
+bool PixelLabClient::estimateSkeleton(const QImage& image)
+{
+    if (skeletonReply_ || key_.isEmpty())
+        return false;
+    QNetworkRequest request = makeRequest(QStringLiteral("estimate-skeleton"));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    QNetworkReply* reply = network_->post(request, estimateSkeletonBody(image));
+    skeletonReply_ = reply;
+    const QSize size = image.size();
+    connect(reply, &QNetworkReply::finished, this, [this, reply, size] {
+        reply->deleteLater();
+        if (reply != skeletonReply_)
+            return;
+        skeletonReply_ = nullptr;
+        const int status = httpStatus(reply);
+        const QByteArray body = reply->readAll();
+        if (status >= 400) {
+            emit skeletonFailed(pixelLabHttpError(status, body));
+            return;
+        }
+        if (status == 0 || reply->error() != QNetworkReply::NoError) {
+            emit skeletonFailed(noConnection());
+            return;
+        }
+        QString error;
+        const auto estimate = parseSkeletonEstimate(body, size, &error);
+        if (!estimate) {
+            emit skeletonFailed(error);
+            return;
+        }
+        emit skeletonReady(*estimate);
+    });
+    return true;
+}
+
+void PixelLabClient::cancelSkeleton()
+{
+    if (!skeletonReply_)
+        return;
+    QNetworkReply* reply = skeletonReply_;
+    skeletonReply_ = nullptr;
+    reply->disconnect(this);
+    reply->abort();
+    reply->deleteLater();
 }
 
 bool PixelLabClient::startAnimation(const AnimationRequest& r)

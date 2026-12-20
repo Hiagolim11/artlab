@@ -58,11 +58,13 @@ bool validSize(QSize size)
            && size.height() <= Sprite::kMaxSize;
 }
 
-// Aplica convert a cada cel não nula e convertSlice a cada slice (nullopt = some), e empurra o comando.
+// Aplica convert a cada cel não nula, convertSlice a cada slice (nullopt = some) e convertSkeleton ao esqueleto,
+// e empurra o comando.
 // Valida o tamanho e o limite de pixels antes.
 bool transform(Document& doc, QSize size, const QString& text, QString* error,
                const std::function<QImage(const QImage&)>& convert,
                const std::function<std::optional<SpriteSlice>(const SpriteSlice&)>& convertSlice,
+               const std::function<SpriteSkeleton(const SpriteSkeleton&)>& convertSkeleton,
                const std::function<void(TilemapGrid&)>& convertGrid = {})
 {
     const Sprite& sprite = doc.sprite();
@@ -99,6 +101,8 @@ bool transform(Document& doc, QSize size, const QString& text, QString* error,
         if (std::optional<SpriteSlice> s = convertSlice(slice))
             slices.push_back(std::move(*s));
     after.structure.slices = std::move(slices);
+    if (after.structure.skeleton)
+        after.structure.skeleton = convertSkeleton(*after.structure.skeleton);
     doc.undoStack().push(new SizedCommand(&doc, std::move(before), std::move(after), text));
     return true;
 }
@@ -126,7 +130,8 @@ bool resizeCanvas(Document& doc, QSize size, CanvasAnchor anchor, QString* error
         p.setCompositionMode(QPainter::CompositionMode_Source);
         p.drawImage(offset, cel);
         return out;
-    }, [&](const SpriteSlice& slice) { return moveSlice(slice, offset, size); }, [&](TilemapGrid& g) {
+    }, [&](const SpriteSlice& slice) { return moveSlice(slice, offset, size); },
+       [&](const SpriteSkeleton& s) { return moveSkeleton(s, offset, size); }, [&](TilemapGrid& g) {
         TilemapGrid moved;
         moved.columns = grid.width();
         moved.rows = grid.height();
@@ -152,5 +157,5 @@ bool scaleSprite(Document& doc, QSize size, QString* error)
         return cel.scaled(size, Qt::IgnoreAspectRatio, Qt::FastTransformation).convertToFormat(QImage::Format_ARGB32);
     }, [&, from = doc.sprite().size()](const SpriteSlice& slice) {
         return clampSlice(scaleSlice(slice, from, size), size);
-    });
+    }, [&, from = doc.sprite().size()](const SpriteSkeleton& s) { return scaleSkeleton(s, from, size); });
 }

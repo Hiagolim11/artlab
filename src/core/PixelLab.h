@@ -3,10 +3,14 @@
 #include <QByteArray>
 #include <QImage>
 #include <QSize>
+#include <QPoint>
 #include <QString>
 
+#include <array>
 #include <optional>
 #include <vector>
+
+#include "Skeleton.h"
 
 // Pedidos e respostas da API v2 do PixelLab (https://api.pixellab.ai/v2/), sem rede: o cliente em
 // artlab_ui só envia o que sai daqui e entrega a resposta de volta. Mensagens em pt-BR para a pessoa.
@@ -57,3 +61,15 @@ struct PixelLabBalance
 std::optional<PixelLabBalance> parseBalance(const QByteArray& json, QString* error);
 
 QString pixelLabHttpError(int status, const QByteArray& body);
+
+// Detectar esqueleto (POST estimate-skeleton): pedido direto, sem tarefa em segundo plano. Imagem até 256×256.
+constexpr double kSkeletonEstimateCost = 0.1;
+QByteArray estimateSkeletonBody(const QImage& image);
+struct SkeletonEstimate
+{
+    std::array<std::optional<QPoint>, kSkeletonJoints> joints; // pixel na imagem enviada; vazia = não veio
+    std::optional<double> charged;
+};
+// x e y da resposta são frações 0–1 da imagem enviada; rótulo desconhecido é ignorado. Sem nenhuma junta
+// conhecida (ou JSON inválido): nullopt e "O PixelLab não achou o esqueleto nesse quadro.".
+std::optional<SkeletonEstimate> parseSkeletonEstimate(const QByteArray& json, QSize imageSize, QString* error);

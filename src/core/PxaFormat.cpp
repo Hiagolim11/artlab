@@ -197,6 +197,7 @@ void readVariants(const QJsonArray& list, Sprite& sprite)
 }
 
 const QString kTilesetFile = QStringLiteral("tileset.png");
+const QString kSkeletonPartsFile = QStringLiteral("skeleton-parts.png");
 const QString kTilesetFramesFile = QStringLiteral("tileset-frames.png");
 
 QJsonObject tilesetToJson(const Tileset& ts)
@@ -423,6 +424,8 @@ QJsonObject projectJson(const Sprite& s)
                        {"cels", cels}};
     if (s.tileset().hasTileSize())
         root.insert("tileset", tilesetToJson(s.tileset()));
+    if (s.skeleton())
+        root.insert("skeleton", skeletonToJson(*s.skeleton()));
     return root;
 }
 
@@ -457,6 +460,23 @@ QImage readSheet(mz_zip_archive* zip, const QString& name, QSize tile, int count
     if (reader.size() != QSize(kTilesetSheetColumns * tile.width(), rows * tile.height()))
         return {};
     return reader.read().convertToFormat(QImage::Format_ARGB32);
+}
+
+// Partes pintadas do esqueleto (Grayscale8 do tamanho do sprite), ou nula se faltar ou não servir.
+QImage readSkeletonParts(mz_zip_archive* zip, QSize spriteSize)
+{
+    QByteArray png;
+    if (!extract(zip, kSkeletonPartsFile, &png))
+        return {};
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer, "PNG");
+    if (reader.size() != spriteSize)
+        return {};
+    const QImage img = reader.read();
+    if (img.isNull())
+        return {};
+    return img.convertToFormat(QImage::Format_Grayscale8);
 }
 
 } // namespace
@@ -508,6 +528,12 @@ bool savePxa(const Sprite& sprite, const QString& path, QString* error)
                  && mz_zip_writer_add_mem(&zip, kTilesetFramesFile.toUtf8().constData(), sheet.constData(),
                                           size_t(sheet.size()), MZ_NO_COMPRESSION);
         }
+    }
+    if (ok && sprite.skeleton() && !sprite.skeleton()->manualParts.isNull()) {
+        const QByteArray png = encodePng(sprite.skeleton()->manualParts);
+        ok = !png.isEmpty()
+             && mz_zip_writer_add_mem(&zip, kSkeletonPartsFile.toUtf8().constData(), png.constData(),
+                                      size_t(png.size()), MZ_BEST_SPEED);
     }
     void* buffer = nullptr;
     size_t size = 0;
@@ -681,6 +707,13 @@ std::unique_ptr<Sprite> loadPxa(const QString& path, QString* error, qint64 pixe
     readSlices(root.value("slices").toArray(), *sprite);
     readVariants(root.value("paletteVariants").toArray(), *sprite);
     sprite->setPaletteLinked(root.value("paletteLinked").toBool(false));
+
+    // Esqueleto do Estúdio: inválido é ignorado; partes pintadas de outro tamanho ficam de fora.
+    if (root.value("skeleton").isObject()) {
+        sprite->skeleton() = skeletonFromJson(root.value("skeleton").toObject(), sprite->size(), sprite->frameCount());
+        if (sprite->skeleton())
+            sprite->skeleton()->manualParts = readSkeletonParts(&zip, sprite->size());
+    }
 
     // Tileset: tamanho de peça fora de 1–kMaxTileSize descarta tudo (as camadas de tilemap viram comuns, vazias).
     if (root.value("tileset").isObject()) {

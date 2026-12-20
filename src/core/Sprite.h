@@ -13,6 +13,7 @@
 #include "Blend.h"
 #include "Palette.h"
 #include "PaletteVariants.h"
+#include "Skeleton.h"
 #include "SpriteSlices.h"
 #include "Tags.h"
 #include "Tilemap.h"
@@ -65,7 +66,7 @@ struct LayerData
     std::vector<int> links = {};
 };
 
-// Camadas, quadros, tags, slices, variações de paleta e tileset inteiros, para desfazer operações de quadro.
+// Camadas, quadros, tags, slices, variações de paleta, tileset e esqueleto inteiros, para desfazer operações de quadro.
 struct SpriteStructure
 {
     std::vector<LayerData> layers;
@@ -75,6 +76,7 @@ struct SpriteStructure
     std::vector<PaletteVariant> paletteVariants;
     bool paletteLinked = false;
     Tileset tileset;
+    std::optional<SpriteSkeleton> skeleton;
 };
 
 class Sprite
@@ -168,6 +170,10 @@ public:
     // todos os quadros; com peças animadas, uma por fase (quadro mod tilesetCycle), ligada entre os quadros da fase.
     void refreshTilemap(int layer);
 
+    // Esqueleto do personagem (Estúdio de Animação). Não muda pixel nenhum; setSkeleton (FrameOps) põe no desfazer.
+    std::optional<SpriteSkeleton>& skeleton() { return skeleton_; }
+    const std::optional<SpriteSkeleton>& skeleton() const { return skeleton_; }
+
     OnionSettings& onion() { return onion_; }
     const OnionSettings& onion() const { return onion_; }
 
@@ -177,6 +183,8 @@ private:
     // Acerta as peças e os quadros delas (tamanho, formato, no máximo kMaxTileFrames) e, para cada camada de
     // tilemap, o tamanho e os índices da grade, desenhando uma cel por fase. Sem tamanho de peça, a camada vira comum.
     void normalizeTilemaps();
+    // Quadro base preso nos quadros, juntas presas no sprite, partes pintadas de outro tamanho descartadas.
+    void normalizeSkeleton();
     // Uma imagem nova por fase da animação das peças, dividida entre os quadros da fase.
     void layoutTilemapCels(int layer);
 
@@ -192,4 +200,5 @@ private:
     std::vector<PaletteVariant> paletteVariants_;
     bool paletteLinked_ = false;
     Tileset tileset_;
+    std::optional<SpriteSkeleton> skeleton_;
 };

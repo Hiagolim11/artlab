@@ -120,6 +120,8 @@ int addFrame(Document& doc, int after, bool duplicate)
     const int index = after + 1;
     next.frames.insert(next.frames.begin() + index, next.frames[size_t(after)]);
     shiftTagsForInsert(next.tags, index);
+    if (next.skeleton)
+        next.skeleton->baseFrame = skeletonBaseAfterInsert(next.skeleton->baseFrame, index);
     for (LayerData& layer : next.layers) {
         alignLinks(layer);
         layer.cels.insert(layer.cels.begin() + index, duplicate ? layer.cels[size_t(after)] : QImage());
@@ -138,6 +140,8 @@ int addLinkedFrame(Document& doc, int after)
     const int index = after + 1;
     next.frames.insert(next.frames.begin() + index, next.frames[size_t(after)]);
     shiftTagsForInsert(next.tags, index);
+    if (next.skeleton)
+        next.skeleton->baseFrame = skeletonBaseAfterInsert(next.skeleton->baseFrame, index);
     for (LayerData& layer : next.layers) {
         alignLinks(layer);
         int& id = layer.links[size_t(after)];
@@ -206,6 +210,9 @@ bool deleteFrame(Document& doc, int frame)
     SpriteStructure next = before;
     next.frames.erase(next.frames.begin() + frame);
     shiftTagsForErase(next.tags, frame);
+    if (next.skeleton)
+        next.skeleton->baseFrame =
+            skeletonBaseAfterErase(next.skeleton->baseFrame, frame, int(next.frames.size()));
     for (LayerData& layer : next.layers) {
         alignLinks(layer);
         layer.cels.erase(layer.cels.begin() + frame);
@@ -227,6 +234,8 @@ bool moveFrame(Document& doc, int from, int to)
         v.insert(v.begin() + to, std::move(item));
     };
     move(next.frames);
+    if (next.skeleton)
+        next.skeleton->baseFrame = skeletonBaseAfterMove(next.skeleton->baseFrame, from, to);
     for (LayerData& layer : next.layers) {
         alignLinks(layer);
         move(layer.cels);
@@ -353,6 +362,19 @@ bool setSlices(Document& doc, std::vector<SpriteSlice> slices, const QString& te
     SpriteStructure before = beginEdit(doc);
     SpriteStructure next = before;
     next.slices = std::move(clean);
+    push(doc, std::move(before), std::move(next), text);
+    return true;
+}
+
+bool setSkeleton(Document& doc, std::optional<SpriteSkeleton> skeleton, const QString& text)
+{
+    if (skeleton)
+        clampSkeleton(*skeleton, doc.sprite().size(), doc.sprite().frameCount());
+    if (skeleton == doc.sprite().skeleton())
+        return false;
+    SpriteStructure before = beginEdit(doc);
+    SpriteStructure next = before;
+    next.skeleton = std::move(skeleton);
     push(doc, std::move(before), std::move(next), text);
     return true;
 }

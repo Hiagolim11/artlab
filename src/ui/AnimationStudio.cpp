@@ -6,9 +6,11 @@
 #include "FrameOps.h"
 #include "PixelLabClient.h"
 #include "PromptTranslate.h"
+#include "SkeletonEditor.h"
 #include "Sprite.h"
 #include "StudioWidgets.h"
 
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QGridLayout>
@@ -32,6 +34,11 @@ QString generationsText(double n)
 {
     const QString number = QLocale().toString(n, 'g', 12);
     return n == 1.0 ? QObject::tr("%1 geração").arg(number) : QObject::tr("%1 gerações").arg(number);
+}
+
+QString emptyBaseText()
+{
+    return QObject::tr("O quadro base está vazio: desenhe o personagem ou escolha outro quadro.");
 }
 
 QString modelName(PixelLabModel m)
@@ -73,6 +80,8 @@ AnimationStudio::AnimationStudio(ApiKeyStore* keys, PixelLabClient* client, QWid
     connect(client_, &PixelLabClient::animationReady, this, &AnimationStudio::onAnimationReady);
     connect(client_, &PixelLabClient::animationFailed, this, &AnimationStudio::onAnimationFailed);
     connect(client_, &PixelLabClient::cancelled, this, &AnimationStudio::onCancelled);
+    connect(client_, &PixelLabClient::skeletonReady, this, &AnimationStudio::onSkeletonReady);
+    connect(client_, &PixelLabClient::skeletonFailed, this, &AnimationStudio::onSkeletonFailed);
     connect(client_, &PixelLabClient::balanceReady, this, [this](const PixelLabBalance& b) {
         balance_ = b;
         balanceLabel_->setText(tr("PixelLab: %1").arg(generationsText(b.remaining)));
@@ -113,26 +122,131 @@ void AnimationStudio::buildUi()
     auto* middle = new QHBoxLayout;
     middle->setSpacing(8);
 
-    // Quadro base.
-    auto* baseBox = new QGroupBox(tr("Quadro base"), this);
-    auto* baseLayout = new QVBoxLayout(baseBox);
-    auto* baseRow = new QHBoxLayout;
-    baseRow->addWidget(new QLabel(tr("Quadro"), baseBox));
-    baseFrame_ = new QSpinBox(baseBox);
+    // Esqueleto: o quadro base (a pose de partida, só as camadas visíveis) com as juntas do personagem.
+    auto* skeletonBox = new QGroupBox(tr("Esqueleto"), this);
+    auto* skeletonLayout = new QVBoxLayout(skeletonBox);
+    auto* settings = new QGridLayout;
+    settings->addWidget(new QLabel(tr("Quadro base"), skeletonBox), 0, 0);
+    baseFrame_ = new QSpinBox(skeletonBox);
     baseFrame_->setObjectName(QStringLiteral("studio-base-frame"));
     baseFrame_->setRange(1, 1);
-    baseRow->addWidget(baseFrame_);
-    baseRow->addStretch(1);
-    baseLayout->addLayout(baseRow);
-    baseView_ = new StudioPreview(baseBox);
-    baseView_->setObjectName(QStringLiteral("studio-base-image"));
-    baseLayout->addWidget(baseView_, 1);
-    auto* baseNote = new QLabel(tr("A pose de partida: as camadas visíveis desse quadro."), baseBox);
-    baseNote->setWordWrap(true);
-    baseNote->setEnabled(false);
-    baseLayout->addWidget(baseNote);
-    connect(baseFrame_, &QSpinBox::valueChanged, this, [this] { refreshBase(); });
-    middle->addWidget(baseBox, 1);
+    settings->addWidget(baseFrame_, 0, 1);
+    settings->addWidget(new QLabel(tr("Vista"), skeletonBox), 0, 2);
+    view_ = new QComboBox(skeletonBox);
+    view_->setObjectName(QStringLiteral("skeleton-view"));
+    view_->addItem(tr("Lado"));
+    view_->addItem(tr("Frente"));
+    settings->addWidget(view_, 0, 3);
+    settings->addWidget(new QLabel(tr("A arte olha para"), skeletonBox), 1, 0, 1, 2);
+    facing_ = new QComboBox(skeletonBox);
+    facing_->setObjectName(QStringLiteral("skeleton-facing"));
+    facing_->addItem(tr("Direita"));
+    facing_->addItem(tr("Esquerda"));
+    settings->addWidget(facing_, 1, 2, 1, 2);
+    skeletonLayout->addLayout(settings);
+
+    editor_ = new SkeletonEditor(skeletonBox);
+    editor_->setObjectName(QStringLiteral("skeleton-editor"));
+    skeletonLayout->addWidget(editor_, 1);
+
+    auto* skeletonButtons = new QHBoxLayout;
+    defaultSkeleton_ = new QPushButton(tr("Esqueleto padrão"), skeletonBox);
+    defaultSkeleton_->setObjectName(QStringLiteral("skeleton-default"));
+    defaultSkeleton_->setToolTip(tr("Põe um esqueleto de molde no personagem do quadro base."));
+    detect_ = new QPushButton(tr("Detectar (IA)"), skeletonBox);
+    detect_->setObjectName(QStringLiteral("skeleton-detect"));
+    skeletonButtons->addWidget(defaultSkeleton_);
+    skeletonButtons->addWidget(detect_);
+    skeletonLayout->addLayout(skeletonButtons);
+
+    auto* toolRow = new QHBoxLayout;
+    tools_ = new QButtonGroup(this);
+    tools_->setExclusive(true);
+    const auto makeTool = [&](const char* name, const QString& text, SkeletonEditor::Mode mode) {
+        auto* b = new QToolButton(skeletonBox);
+        b->setObjectName(QLatin1String(name));
+        b->setText(text);
+        b->setCheckable(true);
+        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        tools_->addButton(b, int(mode));
+        toolRow->addWidget(b);
+        return b;
+    };
+    moveTool_ = makeTool("skeleton-move", tr("Mover junta"), SkeletonEditor::Mode::MoveJoint);
+    paintTool_ = makeTool("skeleton-paint", tr("Pintar parte"), SkeletonEditor::Mode::PaintPart);
+    eraseTool_ = makeTool("skeleton-erase", tr("Apagar parte"), SkeletonEditor::Mode::ErasePart);
+    moveTool_->setChecked(true);
+    skeletonLayout->addLayout(toolRow);
+
+    auto* partRow = new QHBoxLayout;
+    part_ = new QComboBox(skeletonBox);
+    part_->setObjectName(QStringLiteral("skeleton-part"));
+    for (int i = 1; i <= kBodyParts; ++i)
+        part_->addItem(bodyPartName(BodyPart(i)));
+    partRow->addWidget(part_, 1);
+    partRow->addWidget(new QLabel(tr("Pincel"), skeletonBox));
+    brush_ = new QSpinBox(skeletonBox);
+    brush_->setObjectName(QStringLiteral("skeleton-brush"));
+    brush_->setRange(1, 8);
+    brush_->setValue(1);
+    partRow->addWidget(brush_);
+    showParts_ = new QCheckBox(tr("Mostrar partes"), skeletonBox);
+    showParts_->setObjectName(QStringLiteral("skeleton-show-parts"));
+    showParts_->setChecked(true);
+    partRow->addWidget(showParts_);
+    skeletonLayout->addLayout(partRow);
+
+    auto* itemRow = new QHBoxLayout;
+    itemHand_ = new QComboBox(skeletonBox);
+    itemHand_->setObjectName(QStringLiteral("skeleton-item-hand"));
+    itemHand_->addItem(tr("Item na mão direita"));
+    itemHand_->addItem(tr("Item na mão esquerda"));
+    itemRow->addWidget(itemHand_, 1);
+    itemFront_ = new QCheckBox(tr("Item na frente"), skeletonBox);
+    itemFront_->setObjectName(QStringLiteral("skeleton-item-front"));
+    itemFront_->setChecked(true);
+    itemRow->addWidget(itemFront_);
+    skeletonLayout->addLayout(itemRow);
+
+    hint_ = new QLabel(skeletonBox);
+    hint_->setObjectName(QStringLiteral("skeleton-hint"));
+    hint_->setWordWrap(true);
+    skeletonLayout->addWidget(hint_);
+
+    connect(baseFrame_, &QSpinBox::valueChanged, this, [this](int value) {
+        editSkeleton([value](SpriteSkeleton& s) { s.baseFrame = value - 1; });
+        refreshBase();
+    });
+    connect(view_, &QComboBox::currentIndexChanged, this, [this](int index) {
+        editSkeleton([index](SpriteSkeleton& s) { s.view = index == 1 ? SkeletonView::Front : SkeletonView::Side; });
+        updateSkeletonUi();
+    });
+    connect(facing_, &QComboBox::currentIndexChanged, this,
+            [this](int index) { editSkeleton([index](SpriteSkeleton& s) { s.facingLeft = index == 1; }); });
+    connect(itemHand_, &QComboBox::currentIndexChanged, this,
+            [this](int index) { editSkeleton([index](SpriteSkeleton& s) { s.itemLeftHand = index == 1; }); });
+    connect(itemFront_, &QCheckBox::toggled, this,
+            [this](bool on) { editSkeleton([on](SpriteSkeleton& s) { s.itemInFront = on; }); });
+    connect(tools_, &QButtonGroup::idToggled, this, [this](int id, bool on) {
+        if (on)
+            editor_->setMode(SkeletonEditor::Mode(id));
+        updateSkeletonUi();
+    });
+    connect(part_, &QComboBox::currentIndexChanged, this, [this](int index) { editor_->setPaintPart(BodyPart(index + 1)); });
+    connect(brush_, &QSpinBox::valueChanged, editor_, &SkeletonEditor::setBrushSize);
+    connect(showParts_, &QCheckBox::toggled, editor_, &SkeletonEditor::setShowParts);
+    connect(editor_, &SkeletonEditor::edited, this, [this](const SpriteSkeleton& after, const QString& text) {
+        if (doc_)
+            setSkeleton(*doc_, after, text);
+    });
+    connect(editor_, &SkeletonEditor::jointHovered, this, [this](const QString& name) {
+        hoverName_ = name;
+        updateSkeletonUi();
+    });
+    connect(defaultSkeleton_, &QPushButton::clicked, this, &AnimationStudio::applyDefaultSkeleton);
+    connect(detect_, &QPushButton::clicked, this, &AnimationStudio::detectSkeleton);
+    editor_->setPaintPart(BodyPart(part_->currentIndex() + 1));
+    middle->addWidget(skeletonBox, 1);
 
     // Prévia.
     auto* previewBox = new QGroupBox(tr("Prévia"), this);
@@ -288,6 +402,9 @@ void AnimationStudio::setDocument(Document* doc)
     if (pending_)
         client_->cancel(); // o resultado seria de outro documento: não gastar à toa
     pending_.reset();
+    client_->cancelSkeleton(); // a detecção também era do outro documento
+    detectJob_.reset();
+    hoverName_.clear();
     ++docSerial_;
     if (doc_)
         doc_->disconnect(this);
@@ -299,12 +416,17 @@ void AnimationStudio::setDocument(Document* doc)
         connect(doc_, &Document::framesChanged, this, [this] { scheduleBaseRefresh(); });
         connect(doc_, &Document::layersChanged, this, [this] { scheduleBaseRefresh(); });
         connect(doc_, &Document::sizeChanged, this, [this] { scheduleBaseRefresh(); });
+        // Esqueleto: desfazer, refazer e operações de quadro e de tela aparecem no painel na hora.
+        connect(doc_, &Document::framesChanged, this, [this] { syncSkeleton(); });
+        connect(doc_, &Document::layersChanged, this, [this] { syncSkeleton(); });
+        connect(doc_, &Document::sizeChanged, this, [this] { syncSkeleton(); });
     }
     {
         const QSignalBlocker block(baseFrame_);
         baseFrame_->setRange(1, doc_ ? doc_->sprite().frameCount() : 1);
         baseFrame_->setValue(1);
     }
+    syncSkeleton();
     refreshBase();
     refreshTakes(-1);
 }
@@ -331,6 +453,7 @@ void AnimationStudio::showEvent(QShowEvent* ev)
 void AnimationStudio::onKeyChanged()
 {
     client_->setApiKey(keys_->key());
+    updateSkeletonUi();
     balanceLabel_->setVisible(keys_->hasKey() && !balanceLabel_->text().isEmpty());
     if (!keys_->hasKey())
         balance_.reset();
@@ -361,13 +484,17 @@ void AnimationStudio::refreshBase()
             const QSignalBlocker block(baseFrame_);
             baseFrame_->setRange(1, frames);
         }
-        base_ = studioBaseImage(doc_->sprite(), baseFrame_->value() - 1);
+        baseIndex_ = baseFrame_->value() - 1;
+        base_ = studioBaseImage(doc_->sprite(), baseIndex_);
         crop_ = aiCropRect(base_);
     }
-    baseView_->setFrames(base_.isNull() ? std::vector<QImage>{} : std::vector<QImage>{base_}, 100);
+    if (!doc_)
+        baseIndex_ = -1;
+    editor_->setBase(base_);
     if (selectedTake() < 0)
         showSelectedTake();
     updateAiState();
+    updateSkeletonUi();
 }
 
 void AnimationStudio::onPromptChanged(const QString& text)
@@ -449,7 +576,7 @@ QString AnimationStudio::aiBlockReason() const
     if (pending_ || client_->isBusy())
         return tr("Espere a geração atual terminar.");
     if (base_.isNull() || characterBounds(base_).isNull())
-        return tr("O quadro base está vazio: desenhe o personagem ou escolha outro quadro.");
+        return emptyBaseText();
     if (crop_.isNull())
         return tr("O personagem é maior que 256×256 px: a IA do PixelLab não consegue animar.");
     if (currentAction().isEmpty())
@@ -628,4 +755,179 @@ void AnimationStudio::regenerateSelected()
     if (take < 0 || !takeJobs_[size_t(take)])
         return;
     startJob(*takeJobs_[size_t(take)]);
+}
+
+// ---- Esqueleto ----
+
+void AnimationStudio::syncSkeleton()
+{
+    if (!editor_)
+        return;
+    const std::optional<SpriteSkeleton> s = doc_ ? doc_->sprite().skeleton() : std::nullopt;
+    {
+        const QSignalBlocker block(baseFrame_);
+        const int frames = doc_ ? doc_->sprite().frameCount() : 1;
+        if (baseFrame_->maximum() != frames)
+            baseFrame_->setRange(1, frames);
+        if (s)
+            baseFrame_->setValue(s->baseFrame + 1);
+    }
+    if (s) {
+        const QSignalBlocker b1(view_), b2(facing_), b3(itemHand_), b4(itemFront_);
+        view_->setCurrentIndex(s->view == SkeletonView::Front ? 1 : 0);
+        facing_->setCurrentIndex(s->facingLeft ? 1 : 0);
+        itemHand_->setCurrentIndex(s->itemLeftHand ? 1 : 0);
+        itemFront_->setChecked(s->itemInFront);
+    }
+    if (editor_->skeleton() != s)
+        editor_->setSkeleton(s);
+    const bool baseStale =
+        doc_ && (baseIndex_ != baseFrame_->value() - 1 || (!base_.isNull() && base_.size() != doc_->sprite().size()));
+    if (baseStale)
+        refreshBase();
+    else
+        updateSkeletonUi();
+}
+
+void AnimationStudio::updateSkeletonUi()
+{
+    if (!hint_)
+        return;
+    const bool has = doc_ && doc_->sprite().skeleton().has_value();
+    const bool empty = !doc_ || base_.isNull() || characterBounds(base_).isNull();
+    defaultSkeleton_->setEnabled(doc_ && !empty);
+    const QString reason = detectBlockReason();
+    detect_->setEnabled(reason.isEmpty());
+    detect_->setText(detectJob_ ? tr("Detectando…") : tr("Detectar (IA)"));
+    detect_->setToolTip(reason.isEmpty() ? tr("Marca as juntas com a IA do PixelLab (≈ 0,1 geração).") : reason);
+    for (QWidget* w : std::initializer_list<QWidget*>{moveTool_, paintTool_, eraseTool_, part_, brush_, showParts_,
+                                                      itemHand_, itemFront_})
+        w->setEnabled(has);
+    facing_->setEnabled(view_->currentIndex() == 0);
+
+    QString hint;
+    if (!hoverName_.isEmpty())
+        hint = hoverName_;
+    else if (!doc_)
+        hint = tr("Abra um sprite para animar.");
+    else if (empty)
+        hint = emptyBaseText();
+    else if (!has)
+        hint = tr("Sem esqueleto: clique em Esqueleto padrão ou Detectar (IA).");
+    else if (paintTool_->isChecked())
+        hint = tr("Pinte por cima para dizer de que parte é cada pixel.");
+    else if (eraseTool_->isChecked())
+        hint = tr("Apague para a parte voltar a ser automática.");
+    else
+        hint = tr("Arraste as juntas até o lugar certo; passe o mouse para ver o nome.");
+    hint_->setText(hint);
+}
+
+QString AnimationStudio::detectBlockReason() const
+{
+    if (!keys_->hasKey())
+        return tr("Cole sua chave do PixelLab em Preferências › IA.");
+    if (!doc_)
+        return tr("Abra um sprite para animar.");
+    if (detectJob_ || client_->isEstimating())
+        return tr("Espere a detecção atual terminar.");
+    if (base_.isNull() || characterBounds(base_).isNull())
+        return emptyBaseText();
+    if (crop_.isNull())
+        return tr("O personagem é maior que 256×256 px: a IA do PixelLab não consegue animar.");
+    return {};
+}
+
+void AnimationStudio::editSkeleton(const std::function<void(SpriteSkeleton&)>& change)
+{
+    if (!doc_ || !doc_->sprite().skeleton())
+        return;
+    SpriteSkeleton s = *doc_->sprite().skeleton();
+    change(s);
+    setSkeleton(*doc_, s, tr("Editar esqueleto"));
+}
+
+// Molde nas medidas do personagem do quadro base, com a vista e o lado escolhidos. Com esqueleto, guarda as partes
+// pintadas e as opções do item.
+SpriteSkeleton AnimationStudio::templateSkeleton() const
+{
+    SpriteSkeleton s = defaultSkeleton(characterBounds(base_), view_->currentIndex() == 1 ? SkeletonView::Front
+                                                                                          : SkeletonView::Side,
+                                       facing_->currentIndex() == 1);
+    s.baseFrame = baseFrame_->value() - 1;
+    if (doc_ && doc_->sprite().skeleton()) {
+        const SpriteSkeleton& current = *doc_->sprite().skeleton();
+        s.manualParts = current.manualParts;
+        s.itemLeftHand = current.itemLeftHand;
+        s.itemInFront = current.itemInFront;
+    } else {
+        s.itemLeftHand = itemHand_->currentIndex() == 1;
+        s.itemInFront = itemFront_->isChecked();
+    }
+    return s;
+}
+
+void AnimationStudio::applyDefaultSkeleton()
+{
+    if (baseDirty_)
+        refreshBase();
+    if (!doc_ || base_.isNull() || characterBounds(base_).isNull())
+        return;
+    setSkeleton(*doc_, templateSkeleton(), tr("Esqueleto padrão"));
+}
+
+void AnimationStudio::detectSkeleton()
+{
+    if (baseDirty_)
+        refreshBase();
+    if (!detectBlockReason().isEmpty())
+        return;
+    QString text = tr("Detectar o esqueleto com o PixelLab?");
+    text += QLatin1Char('\n');
+    text += tr("Custo: ≈ 0,1 geração.");
+    if (balance_)
+        text += QLatin1Char(' ') + tr("Saldo: %1.").arg(generationsText(balance_->remaining));
+    if (confirmCost && !confirmCost(text))
+        return;
+    DetectJob job;
+    job.crop = crop_;
+    job.baseFrame = baseFrame_->value() - 1;
+    job.docSerial = docSerial_;
+    job.fallback = doc_->sprite().skeleton() ? *doc_->sprite().skeleton() : templateSkeleton();
+    if (!client_->estimateSkeleton(cropPadded(base_, crop_))) {
+        showError(tr("O PixelLab já está detectando um esqueleto. Espere terminar."));
+        return;
+    }
+    detectJob_ = std::move(job);
+    updateSkeletonUi();
+}
+
+void AnimationStudio::onSkeletonReady(const SkeletonEstimate& estimate)
+{
+    if (!detectJob_)
+        return;
+    const DetectJob job = std::move(*detectJob_);
+    detectJob_.reset();
+    updateSkeletonUi();
+    if (job.docSerial != docSerial_ || !doc_)
+        return; // chegou depois de trocar de documento
+    SpriteSkeleton s = doc_->sprite().skeleton() ? *doc_->sprite().skeleton() : job.fallback;
+    for (int i = 0; i < kSkeletonJoints; ++i)
+        if (estimate.joints[size_t(i)])
+            s.joints[size_t(i)] = job.crop.topLeft() + *estimate.joints[size_t(i)];
+    s.baseFrame = job.baseFrame;
+    setSkeleton(*doc_, s, tr("Detectar esqueleto"));
+    if (keys_->hasKey())
+        client_->fetchBalance();
+}
+
+void AnimationStudio::onSkeletonFailed(const QString& message)
+{
+    if (!detectJob_)
+        return;
+    const quint64 serial = detectJob_->docSerial;
+    detectJob_.reset();
+    updateSkeletonUi();
+    if (serial == docSerial_)
+        showError(message);
 }
