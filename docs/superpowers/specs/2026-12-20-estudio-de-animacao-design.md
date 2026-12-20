@@ -132,9 +132,19 @@ projetos e também podem ir para a IA.
   Vai só em `Authorization: Bearer` para `https://api.pixellab.ai`. Nunca no `.pxa`, na recuperação ou em log.
 - Sem chave, o saldo no alto do Estúdio some e os botões de IA mostram "Cole sua chave do PixelLab em Preferências › IA" e o resto funciona igual.
 - **Texto livre**: o texto vai como ação para `POST /v2/animate-with-text-v3` (4–16 quadros, pares). Modelo
-  alternativo: **PixMiniMax** (`POST /v2/animate-pixminimax`, 4–40 quadros, múltiplos de 4). Dica no campo:
-  "Em inglês funciona melhor". Opção **Melhorar o texto** (o `enhance_prompt` do PixelLab). Com uma ação pronta
-  escolhida e o texto vazio, usa o nome dela em inglês ("walking", "running", "sword attack", "rolling", …).
+  alternativo: **PixMiniMax** (`POST /v2/animate-pixminimax`, 4–40 quadros, múltiplos de 4). Opção **Melhorar o
+  texto** (o `enhance_prompt` do PixelLab). Com uma ação pronta escolhida e o texto vazio, usa o nome dela em
+  inglês ("walking", "running", "sword attack", "rolling", …).
+- **Tradução para o inglês** (pedido do dono: "faça o nosso programa traduzir do português para o inglês antes de
+  enviar"): a pessoa escreve em português e o ArtLab traduz sozinho, **sem internet e sem outra chave**, com um
+  tradutor embutido feito para frases de animação: um glossário (arquivo de dados que cresce sem mexer no código)
+  de verbos de movimento em todas as formas usadas em pedidos (andar, andando, anda…), partes do corpo, armas,
+  elementos, direções e jeitos ("de cima para baixo", "bola de fogo", "levar dano"…), artigos, preposições e a
+  troca de ordem substantivo + adjetivo ("espada grande" → "big sword"). Embaixo do campo aparece, enquanto se
+  digita, **"Vai para o PixelLab assim:"** com o inglês num campo editável (o que estiver nele é o que vai); se o
+  dono mexer no inglês, ele não é mais sobrescrito até o texto em português mudar. Palavras que o tradutor não
+  conhece ficam como estão e aparecem num aviso ("Não sei traduzir: …"). Texto já em inglês passa igual.
+  Com **Melhorar o texto** ligado, o PixelLab ainda reescreve o inglês numa descrição de movimento mais rica.
 - **Tamanho**: manda só o retângulo do personagem com uma margem para o movimento (no máximo 256×256 e o limite de
   pixels de cada modelo); o resultado volta para a mesma posição na tela. Personagem maior que isso: IA desligada
   com o motivo.
@@ -153,7 +163,7 @@ projetos e também podem ir para a IA.
 ## Etapas (uma entrega e um merge no main por etapa)
 
 1. **A área + IA por texto**: modo Desenhar/Animar, quadro base, Prévia, Tomadas, Adicionar ao projeto, chave no
-   cofre, saldo, texto livre (v3 e PixMiniMax), cores presas, custo, andamento, erros.
+   cofre, saldo, texto livre (v3 e PixMiniMax) com a tradução para o inglês, cores presas, custo, andamento, erros.
 2. **Esqueleto**: 18 juntas, Esqueleto padrão, Mover junta, partes automáticas, Pintar/Apagar parte, item, salvar
    no `.pxa`, desfazer, Detectar (IA).
 3. **Ações prontas**: motor de pose sem buracos, as 10 ações nas duas vistas, parâmetros, Gerar aqui, Gerar com
@@ -162,7 +172,7 @@ projetos e também podem ir para a IA.
 
 ## Testes
 
-- Núcleo sem rede: molde do esqueleto, partes automáticas, cinemática direta, amostragem das ações, ausência de
+- Núcleo sem rede: tradutor (frases de exemplo e palavras desconhecidas), molde do esqueleto, partes automáticas, cinemática direta, amostragem das ações, ausência de
   frestas nas juntas, espelhamento, montagem dos pedidos e leitura das respostas do PixelLab (JSON de exemplo),
   troca para a paleta, recorte e recolocação.
 - Rede com servidor falso local (o endereço base é configurável, como no Lospec): sucesso, tarefa em andamento,
