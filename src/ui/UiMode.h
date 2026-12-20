@@ -31,6 +31,7 @@ QString touchStyleSheet();
 struct MainWindowOptions
 {
     bool touch = false; // TouchShell em vez de docks, menus e barra de ferramentas
+    bool memoryKeyStore = false; // testes: a chave do PixelLab só na memória, sem o cofre do sistema
 
     static MainWindowOptions fromSettings(); // touch = loadInterfaceMode() == Touch
 };

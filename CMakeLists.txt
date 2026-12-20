@@ -15,6 +15,9 @@ endif()
 include(GNUInstallDirs)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network Test)
+if(UNIX AND NOT APPLE)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS DBus) # QtKeychain (KWallet e Secret Service)
+endif()
 
 enable_testing()
 

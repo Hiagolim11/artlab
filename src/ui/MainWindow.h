@@ -23,7 +23,10 @@
 #include <memory>
 #include <optional>
 
+class AnimationStudio;
+class ApiKeyStore;
 class LospecFetcher;
+class PixelLabClient;
 class CanvasView;
 class ColorSwatches;
 class Document;
@@ -76,6 +79,13 @@ public:
     ThemeManager* themes() const { return themes_; }
     // Reprodução no editor: move o quadro atual da timeline e do canvas.
     AnimationPlayer& player() { return player_; }
+    // Estúdio de Animação (Janela › Estúdio de Animação, F6, botões Desenhar | Animar): ocupa o lugar do canvas
+    // e esconde docks e barra de ferramentas; ao voltar, tudo fica como estava.
+    AnimationStudio* studio() const { return studio_; }
+    ApiKeyStore* apiKeys() const { return keys_; }
+    PixelLabClient* pixelLab() const { return pixelLab_; }
+    void setStudioMode(bool on);
+    bool studioMode() const { return studioMode_; }
 
     void setDocument(std::unique_ptr<Document> doc);
     bool openFile(const QString& path);        // pergunta sobre alterações antes; em erro mantém o documento atual
@@ -119,6 +129,8 @@ public:
     std::function<bool(const QString& fileName)> askOpenLarge;
     // Mostra o "Sobre o ArtLab" (padrão: QMessageBox::about).
     std::function<void(const QString& title, const QString& text)> showAbout;
+    // O Estúdio tem tomadas fora do projeto ou uma geração rodando e o documento vai sair: true = descartar.
+    std::function<bool()> askDiscardStudioWork;
     // Mostra as Preferências (padrão: dialog.exec()).
     std::function<int(PreferencesDialog& dialog)> execPreferences;
     // Editar › Atalhos de teclado: a lista editada, ou nullopt se cancelou.
@@ -156,6 +168,9 @@ private:
     void createStatusBar();
     void createThemeControls();
     void createHelpMenu();
+    void createStudio();
+    void syncStudioControls();
+    void openPreferences(bool aiTab);
     void createTouchShell();
     void updateContextBar();
     void applyTheme(const Theme& theme);
@@ -247,6 +262,16 @@ private:
     ThemeManager* themes_ = nullptr;
     LogoWidget* logo_ = nullptr;
     QToolButton* themeButton_ = nullptr;
+    QWidget* menuCorner_ = nullptr; // Desenhar | Animar e o botão de tema
+    QToolButton* drawModeButton_ = nullptr;
+    QToolButton* animateModeButton_ = nullptr;
+    ApiKeyStore* keys_ = nullptr;
+    PixelLabClient* pixelLab_ = nullptr;
+    AnimationStudio* studio_ = nullptr;
+    QAction* studioAction_ = nullptr;
+    QWidget* drawCentral_ = nullptr; // canvas ou TouchShell, guardado enquanto o Estúdio ocupa o centro
+    QByteArray drawState_;           // docks e barra de ferramentas de antes do Estúdio
+    bool studioMode_ = false;
     QToolBar* toolsBar_ = nullptr;
     PulseOverlay* toolPulse_ = nullptr;
     QActionGroup* themeGroup_ = nullptr;

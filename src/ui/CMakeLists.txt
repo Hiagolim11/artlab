@@ -39,9 +39,15 @@ add_library(artlab_ui STATIC
     RotateDialog.cpp
     LospecFetcher.cpp
     LospecDialog.cpp
+    ApiKeyStore.cpp
+    PixelLabClient.cpp
+    StudioWidgets.cpp
+    AnimationStudio.cpp
 )
 target_include_directories(artlab_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(artlab_ui PUBLIC artlab_core Qt6::Widgets Qt6::Network)
+# Cofre de senhas do sistema para a chave do PixelLab (ApiKeyStore).
+target_link_libraries(artlab_ui PRIVATE qtkeychain)
 # Versão única do programa: vem do project() do CMake.
 target_compile_definitions(artlab_ui PUBLIC ARTLAB_VERSION="${PROJECT_VERSION}")
 artlab_warnings(artlab_ui)
@@ -74,6 +80,9 @@ endforeach()
 configure_file("${CMAKE_SOURCE_DIR}/third_party/miniz/LICENSE"
     "${CMAKE_CURRENT_BINARY_DIR}/licenses/miniz-LICENSE.txt" COPYONLY)
 list(APPEND ARTLAB_LICENSE_COPIES "${CMAKE_CURRENT_BINARY_DIR}/licenses/miniz-LICENSE.txt")
+configure_file("${CMAKE_SOURCE_DIR}/third_party/qtkeychain/COPYING"
+    "${CMAKE_CURRENT_BINARY_DIR}/licenses/qtkeychain-LICENSE.txt" COPYONLY)
+list(APPEND ARTLAB_LICENSE_COPIES "${CMAKE_CURRENT_BINARY_DIR}/licenses/qtkeychain-LICENSE.txt")
 qt_add_resources(artlab_ui "artlab_licenses"
     PREFIX "/"
     BASE "${CMAKE_CURRENT_BINARY_DIR}"

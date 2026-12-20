@@ -25,6 +25,7 @@ LicensesDialog::LicensesDialog(QWidget* parent)
         {tr("Jacquard 24 — OFL 1.1"), "OFL-Jacquard24.txt"},
         {tr("Jacquarda Bastarda 9 — OFL 1.1"), "OFL-JacquardaBastarda9.txt"},
         {tr("miniz — MIT"), "miniz-LICENSE.txt"},
+        {tr("QtKeychain — BSD-3-Clause"), "qtkeychain-LICENSE.txt"},
     };
     for (const auto& [name, file] : entries) {
         auto* item = new QListWidgetItem(name, list_);

@@ -13,6 +13,10 @@ Fontes Pixelify Sans, Jacquard 24 e Jacquarda Bastarda 9
 miniz
   Licença MIT (miniz-LICENSE.txt).
 
+QtKeychain 0.18.0 (https://github.com/frankosterfeld/qtkeychain)
+  Licença BSD de 3 cláusulas (qtkeychain-LICENSE.txt). Guarda a chave do PixelLab no cofre de
+  senhas do sistema.
+
 Runtime do Microsoft Visual C++ (só no Windows)
   Redistribuído conforme os termos de redistribuição da Microsoft.
 

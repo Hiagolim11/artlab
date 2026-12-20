@@ -198,6 +198,27 @@ Dica: com peças de contagens diferentes (por exemplo 3 e 4), use na linha do te
 animação recomeçar junta. Cada quadro da peça dura o tempo do quadro correspondente da linha do tempo, e a
 exportação para o Godot leva a animação junto (as chaves de animação do TileSet já vêm preenchidas).
 
+### Estúdio de Animação
+
+Uma área só para animar o personagem a partir de um desenho. Entre por **Janela › Estúdio de Animação** (F6) ou
+pelo botão **Animar** no canto da barra de menus; **Desenhar** (ou F6 de novo) volta ao editor com os painéis como
+estavam.
+
+1. Desenhe o personagem num quadro e escolha esse quadro como **quadro base**.
+2. Clique numa ação pronta (andar, correr, pular, atacar, rolar, esquivar, levar dano, morrer, comemorar, parado)
+   ou escreva o que ele faz, em português: "lançando uma bola de fogo". O ArtLab traduz para o inglês sozinho,
+   sem internet, e mostra a tradução para você conferir (palavras que ele não conhece aparecem num aviso).
+3. **Gerar com IA** mostra quantas gerações vai gastar e pede confirmação. A animação chega como uma **tomada**:
+   veja na prévia, gere outra, apague ou clique em **Adicionar ao projeto**. Os quadros novos entram no fim da linha
+   do tempo com uma tag com o nome da animação, na camada atual (ou numa camada nova "Animação"), e Ctrl+Z desfaz
+   tudo de uma vez. Os quadros que já existiam não mudam.
+
+A IA é a do [PixelLab](https://www.pixellab.ai): cada pessoa usa a própria conta. Cole a chave da API em
+**Editar › Preferências… › IA** (ou no botão **Chave…** do Estúdio) e use **Testar** para ver quantas gerações
+restam. As gerações saem do plano da sua conta. A chave fica no cofre de senhas do sistema (Gerenciador de
+Credenciais no Windows, Chaves no macOS, Secret Service ou KWallet no Linux) e só é enviada ao PixelLab; ela
+nunca vai para o `.pxa`. Sem chave ou sem internet, o resto do ArtLab funciona igual.
+
 ## Exemplo
 
 Em [`exemplos/mago`](exemplos/mago) (de lado, parado e ataque com espada) e
@@ -209,7 +230,8 @@ spritesheet com JSON para usar no jogo.
 
 ## Compilar
 
-Precisa de CMake 3.25+, Ninja, um compilador C++20 (GCC 11+, MSVC 2022) e Qt 6.8.
+Precisa de CMake 3.25+, Ninja, um compilador C++20 (GCC 11+, MSVC 2022) e Qt 6.8. No Linux, também da
+libsecret (`sudo apt install libsecret-1-dev`), usada pelo cofre da chave do PixelLab.
 
 ```bash
 export QT_ROOT=~/Qt/6.8.3/gcc_64      # pasta do Qt

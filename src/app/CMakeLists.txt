@@ -39,6 +39,8 @@ endif()
 install(FILES ${ARTLAB_LICENSES} DESTINATION "${ARTLAB_LICENSE_DIR}")
 install(FILES "${CMAKE_SOURCE_DIR}/third_party/miniz/LICENSE"
     DESTINATION "${ARTLAB_LICENSE_DIR}" RENAME "miniz-LICENSE.txt")
+install(FILES "${CMAKE_SOURCE_DIR}/third_party/qtkeychain/COPYING"
+    DESTINATION "${ARTLAB_LICENSE_DIR}" RENAME "qtkeychain-LICENSE.txt")
 
 if(WIN32)
     # Runtime do Visual C++ junto do programa: o zip abre mesmo num Windows sem ele instalado.
