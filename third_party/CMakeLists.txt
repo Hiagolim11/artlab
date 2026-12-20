@@ -1,3 +1,36 @@
 add_library(miniz STATIC miniz/miniz.c)
 target_include_directories(miniz PUBLIC miniz)
 set_target_properties(miniz PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# QtKeychain 0.18.0 (BSD-3-Clause): cofre de senhas do sistema para a chave do PixelLab.
+# Windows: Gerenciador de Credenciais; macOS: Chaves; Linux: Secret Service (libsecret) ou KWallet (DBus).
+set(QTKEYCHAIN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/qtkeychain/qtkeychain)
+set(qtkeychain_sources ${QTKEYCHAIN_DIR}/keychain.cpp ${QTKEYCHAIN_DIR}/keychain.h ${QTKEYCHAIN_DIR}/keychain_p.h)
+if(WIN32)
+    list(APPEND qtkeychain_sources ${QTKEYCHAIN_DIR}/keychain_win.cpp)
+elseif(APPLE)
+    enable_language(OBJCXX)
+    list(APPEND qtkeychain_sources ${QTKEYCHAIN_DIR}/keychain_apple.mm)
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1>=0.18.0)
+    list(APPEND qtkeychain_sources ${QTKEYCHAIN_DIR}/keychain_unix.cpp ${QTKEYCHAIN_DIR}/gnomekeyring.cpp
+        ${QTKEYCHAIN_DIR}/gnomekeyring_p.h ${QTKEYCHAIN_DIR}/libsecret.cpp ${QTKEYCHAIN_DIR}/plaintextstore.cpp)
+    qt6_add_dbus_interface(qtkeychain_sources ${QTKEYCHAIN_DIR}/org.kde.KWallet.xml kwallet_interface
+        KWalletInterface)
+endif()
+add_library(qtkeychain STATIC ${qtkeychain_sources})
+set_target_properties(qtkeychain PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
+target_compile_definitions(qtkeychain PUBLIC QTKEYCHAIN_NO_EXPORT)
+target_include_directories(qtkeychain PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/qtkeychain PRIVATE ${QTKEYCHAIN_DIR}
+    ${CMAKE_CURRENT_BINARY_DIR})
+target_link_libraries(qtkeychain PUBLIC Qt6::Core)
+if(WIN32)
+    target_compile_definitions(qtkeychain PRIVATE USE_CREDENTIAL_STORE=1 UNICODE)
+    target_link_libraries(qtkeychain PRIVATE crypt32)
+elseif(APPLE)
+    target_link_libraries(qtkeychain PRIVATE "-framework Foundation" "-framework Security")
+else()
+    target_compile_definitions(qtkeychain PRIVATE HAVE_LIBSECRET=1 KEYCHAIN_DBUS=1)
+    target_link_libraries(qtkeychain PRIVATE Qt6::DBus PkgConfig::LIBSECRET)
+endif()

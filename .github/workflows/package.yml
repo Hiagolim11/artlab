@@ -77,7 +77,7 @@ jobs:
       - name: Dependências do Linux
         if: runner.os == 'Linux'
         run: >
-          sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon0
+          sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon0 libsecret-1-dev
           libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0
           libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 xvfb
 

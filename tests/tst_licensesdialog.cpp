@@ -10,12 +10,12 @@ class TstLicensesDialog : public QObject
 {
     Q_OBJECT
 private slots:
-    void listsSevenLicenses()
+    void listsEightLicenses()
     {
         LicensesDialog d;
         auto* list = d.findChild<QListWidget*>(QStringLiteral("license-list"));
         QVERIFY(list);
-        QCOMPARE(list->count(), 7);
+        QCOMPARE(list->count(), 8);
         for (int i = 0; i < list->count(); ++i) {
             const QString resource = list->item(i)->data(Qt::UserRole).toString();
             QVERIFY2(resource.startsWith(QStringLiteral(":/licenses/")), qPrintable(resource));
@@ -42,6 +42,10 @@ private slots:
         list->setCurrentItem(miniz.first());
         QVERIFY(text->toPlainText().contains(QStringLiteral("MIT"), Qt::CaseInsensitive)
                 || text->toPlainText().contains(QStringLiteral("Permission is hereby granted")));
+        const QList<QListWidgetItem*> keychain = list->findItems(QStringLiteral("QtKeychain"), Qt::MatchContains);
+        QCOMPARE(keychain.size(), 1);
+        list->setCurrentItem(keychain.first());
+        QVERIFY(text->toPlainText().contains(QStringLiteral("Redistribution and use")));
     }
 };
 
