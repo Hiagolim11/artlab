@@ -3833,6 +3833,32 @@ private slots:
             QVERIFY(w.grab().save(dir + QStringLiteral("/janela-estudio-%1.png").arg(QLatin1String(id))));
         }
     }
+
+    void skeletonSavedWithProject()
+    {
+        TestApiServer server;
+        QVERIFY(server.listen());
+        MainWindow w(nullptr, studioOptions());
+        hook(w, QMessageBox::Cancel);
+        prepareStudio(w, server, {});
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.setStudioMode(true);
+        auto* def = w.studio()->findChild<QPushButton*>(QStringLiteral("skeleton-default"));
+        QVERIFY(def->isEnabled());
+        def->click();
+        QVERIFY(w.document()->sprite().skeleton().has_value());
+        const SpriteSkeleton s = *w.document()->sprite().skeleton();
+        const QString path = tmp.filePath(QStringLiteral("esqueleto.pxa"));
+        QVERIFY(w.saveTo(path));
+        QVERIFY(w.newSprite(NewSpriteOptions{8, 8, std::nullopt}));
+        QVERIFY(!w.studio()->findChild<QToolButton*>(QStringLiteral("skeleton-move"))->isEnabled());
+        QVERIFY(w.openFile(path));
+        QVERIFY(w.document()->sprite().skeleton().has_value());
+        QVERIFY(*w.document()->sprite().skeleton() == s);
+        QVERIFY(w.studio()->findChild<QToolButton*>(QStringLiteral("skeleton-move"))->isEnabled());
+        QVERIFY(errors.isEmpty());
+    }
 };
 
 QTEST_MAIN(TstMainWindow)

@@ -14,6 +14,7 @@
 class ApiKeyStore;
 class Document;
 class PixelLabClient;
+class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -21,12 +22,14 @@ class QLineEdit;
 class QPushButton;
 class QSpinBox;
 class QToolButton;
+class SkeletonEditor;
 class StudioPreview;
 class TakesList;
 
-// O modo Animar da janela: a partir de um quadro do documento, gera animações (nesta etapa, pela IA do
-// PixelLab com texto), mostra cada uma como tomada na Prévia e põe a escolhida no projeto. As tomadas ficam só na
-// memória; nada muda no documento até "Adicionar ao projeto".
+// O modo Animar da janela: a partir de um quadro do documento, gera animações (pela IA do PixelLab com texto),
+// mostra cada uma como tomada na Prévia e põe a escolhida no projeto. As tomadas ficam só na memória; nada muda no
+// documento até "Adicionar ao projeto". O painel Esqueleto marca as juntas do personagem no quadro base; o esqueleto
+// é do documento (desfazer e .pxa).
 class AnimationStudio : public QWidget
 {
     Q_OBJECT
@@ -63,6 +66,13 @@ private:
         int frameMs = 100;
         quint64 docSerial = 0;
     };
+    struct DetectJob
+    {
+        QRect crop;
+        int baseFrame = 0;
+        quint64 docSerial = 0;
+        SpriteSkeleton fallback; // juntas que a IA não mandar: as do esqueleto atual ou as do molde
+    };
     struct Chip
     {
         QString id, label, english;
@@ -94,6 +104,17 @@ private:
     void deleteSelected();
     void regenerateSelected();
 
+    // Esqueleto.
+    void syncSkeleton();
+    void updateSkeletonUi();
+    QString detectBlockReason() const;
+    void editSkeleton(const std::function<void(SpriteSkeleton&)>& change);
+    SpriteSkeleton templateSkeleton() const;
+    void applyDefaultSkeleton();
+    void detectSkeleton();
+    void onSkeletonReady(const SkeletonEstimate& estimate);
+    void onSkeletonFailed(const QString& message);
+
     ApiKeyStore* keys_;
     PixelLabClient* client_;
     QPointer<Document> doc_;
@@ -104,7 +125,10 @@ private:
 
     QImage base_;
     QRect crop_;
+    int baseIndex_ = -1; // quadro de base_
     bool baseDirty_ = true;
+    std::optional<DetectJob> detectJob_;
+    QString hoverName_;
 
     std::vector<StudioTake> takes_;
     std::vector<std::optional<AiJob>> takeJobs_; // pedido de cada tomada da IA, para "Gerar de novo"
@@ -113,7 +137,21 @@ private:
 
     QLabel* balanceLabel_ = nullptr;
     QSpinBox* baseFrame_ = nullptr;
-    StudioPreview* baseView_ = nullptr;
+    QComboBox* view_ = nullptr;
+    QComboBox* facing_ = nullptr;
+    SkeletonEditor* editor_ = nullptr;
+    QPushButton* defaultSkeleton_ = nullptr;
+    QPushButton* detect_ = nullptr;
+    QButtonGroup* tools_ = nullptr;
+    QToolButton* moveTool_ = nullptr;
+    QToolButton* paintTool_ = nullptr;
+    QToolButton* eraseTool_ = nullptr;
+    QComboBox* part_ = nullptr;
+    QSpinBox* brush_ = nullptr;
+    QCheckBox* showParts_ = nullptr;
+    QComboBox* itemHand_ = nullptr;
+    QCheckBox* itemFront_ = nullptr;
+    QLabel* hint_ = nullptr;
     StudioPreview* preview_ = nullptr;
     std::vector<Chip> chips_;
     QLineEdit* prompt_ = nullptr;
