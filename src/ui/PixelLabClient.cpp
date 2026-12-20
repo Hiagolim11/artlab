@@ -71,6 +71,8 @@ QNetworkRequest PixelLabClient::makeRequest(const QString& path) const
 {
     QNetworkRequest request(base_.resolved(QUrl(path)));
     request.setTransferTimeout(kRequestTimeoutMs);
+    // A chave só vai para o endereço base: redirecionamento para outro servidor vira erro, não é seguido.
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
     request.setRawHeader("Authorization", "Bearer " + key_.toUtf8());
     request.setRawHeader("Accept", "application/json");
     request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("ArtLab/%1").arg(QStringLiteral(ARTLAB_VERSION)));

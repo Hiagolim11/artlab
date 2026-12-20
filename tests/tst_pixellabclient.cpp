@@ -127,6 +127,24 @@ private slots:
             QCOMPARE(r.headers.value("authorization"), QByteArray("Bearer pl-k"));
     }
 
+    // A chave só vai para o endereço base: um redirecionamento para outro servidor não é seguido.
+    void redirectToOtherServerNotFollowed()
+    {
+        TestApiServer other;
+        QVERIFY(other.listen());
+        other.on(QStringLiteral("GET /v2/balance"),
+                 {{200, R"({"subscription":{"status":"active","generations":5,"total":40}})"}});
+        const QByteArray location = "Location: " + other.base().toString().toUtf8() + "balance\r\n";
+        server->on(QStringLiteral("GET /v2/balance"), {{302, "{}", location}});
+        QSignalSpy ready(client.get(), &PixelLabClient::balanceReady);
+        QSignalSpy failed(client.get(), &PixelLabClient::balanceFailed);
+        client->fetchBalance();
+        QTRY_COMPARE(ready.size() + failed.size(), 1);
+        QTest::qWait(50);
+        QCOMPARE(failed.size(), 1);
+        QCOMPARE(other.requests.size(), 0);
+    }
+
     void pollsUntilCompleted()
     {
         server->on(QStringLiteral("POST /v2/animate-with-text-v3"), {{200, kSubmitted}});

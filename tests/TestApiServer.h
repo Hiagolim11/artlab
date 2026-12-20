@@ -19,6 +19,14 @@ public:
     {
         int status = 200;
         QByteArray body;
+        QByteArray headers; // linhas extras, cada uma terminando em \r\n (ex.: "Location: …\r\n")
+        Reply() = default;
+        Reply(int s, QByteArray b, QByteArray h = {})
+            : status(s)
+            , body(std::move(b))
+            , headers(std::move(h))
+        {
+        }
     };
     struct Route
     {
@@ -102,7 +110,7 @@ private:
         }
         QByteArray out = "HTTP/1.1 " + QByteArray::number(reply.status) + " X\r\n";
         out += "Content-Type: application/json\r\nContent-Length: " + QByteArray::number(reply.body.size());
-        out += "\r\nConnection: close\r\n\r\n" + reply.body;
+        out += "\r\n" + reply.headers + "Connection: close\r\n\r\n" + reply.body;
         s->write(out);
         s->disconnectFromHost();
     }
