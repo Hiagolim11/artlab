@@ -200,9 +200,10 @@ exportação para o Godot leva a animação junto (as chaves de animação do Ti
 
 ## Exemplo
 
-Em [`exemplos/mago`](exemplos/mago) (de lado) e [`exemplos/guerreiro`](exemplos/guerreiro) (de frente) há dois
-personagens dark fantasy com animação de parado e ataque com espada: o projeto `.pxa` para abrir no ArtLab, os
-GIFs e a spritesheet com JSON para usar no jogo.
+Em [`exemplos/mago`](exemplos/mago) (de lado, parado e ataque com espada) e
+[`exemplos/guerreiro`](exemplos/guerreiro) (de frente, com oito animações: parado, andar, correr, guarda, ataque,
+bloqueio, especial e vitória) há dois personagens dark fantasy: o projeto `.pxa` para abrir no ArtLab, os GIFs e a
+spritesheet com JSON para usar no jogo.
 
 ![Mago](exemplos/mago/mago_vitrine.gif) ![Guerreiro](exemplos/guerreiro/guerreiro_vitrine.gif)
 
