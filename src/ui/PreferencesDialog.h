@@ -6,9 +6,14 @@
 #include <QDialog>
 #include <QPixmap>
 
+class ApiKeyStore;
+class PixelLabClient;
 class QButtonGroup;
 class QCheckBox;
+class QLabel;
+class QLineEdit;
 class QRadioButton;
+class QTabWidget;
 class ThemeManager;
 
 // Cartão de um tema: prévia (fundo, painel e destaque do tema), nome, descrição e o selo "Em uso".
@@ -32,9 +37,10 @@ private:
     QPixmap panel_, skull_;
 };
 
-// Preferências › Aparência: tema (cartões), nível dos efeitos visuais e interface (Automática, Clássica
-// ou Toque, vale ao abrir de novo; "Desenhar só com a caneta").
-// "Aplicar" grava no ThemeManager e em QSettings e fecha; "Cancelar" fecha sem mudar nada.
+// Preferências, em abas. Aparência: tema (cartões), nível dos efeitos visuais e interface (Clássica ou Toque,
+// vale ao abrir de novo; "Desenhar só com a caneta"). IA (só com setAiServices): a chave do PixelLab de quem usa.
+// "Aplicar" grava no ThemeManager, em QSettings e no cofre da chave e fecha; "Cancelar" fecha sem mudar nada
+// (só "Esquecer chave" apaga na hora).
 class PreferencesDialog : public QDialog
 {
     Q_OBJECT
@@ -43,9 +49,21 @@ public:
     QString selectedTheme() const;
     EffectsLevel selectedLevel() const;
 
+    // Cria a aba IA. Testar usa um cliente do próprio diálogo, com o mesmo endereço base de `client`.
+    void setAiServices(ApiKeyStore* keys, PixelLabClient* client);
+    void showAiTab();
+
     void accept() override;
 
 private:
+    void refreshAiStatus();
+
+    QTabWidget* tabs_ = nullptr;
+    QWidget* aiPage_ = nullptr;
+    ApiKeyStore* keys_ = nullptr;
+    PixelLabClient* testClient_ = nullptr;
+    QLineEdit* aiKey_ = nullptr;
+    QLabel* aiStatus_ = nullptr;
     ThemeManager* themes_;
     QButtonGroup* cards_;
     QRadioButton* full_;

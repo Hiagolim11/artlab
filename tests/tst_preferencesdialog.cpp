@@ -1,10 +1,15 @@
+#include "ApiKeyStore.h"
+#include "PixelLabClient.h"
 #include "PreferencesDialog.h"
+#include "TestApiServer.h"
 #include "ThemeManager.h"
 #include "UiMode.h"
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QLabel>
+#include <QLineEdit>
+#include <QTabWidget>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSettings>
@@ -166,6 +171,109 @@ private slots:
         QVERIFY(button(d, QStringLiteral("Cancelar")));
     }
 
+    void withoutServicesNoAiTab()
+    {
+        PreferencesDialog d(themes_.get());
+        QVERIFY(!d.findChild<QLineEdit*>(QStringLiteral("ai-key")));
+        auto* tabs = d.findChild<QTabWidget*>();
+        QVERIFY(tabs);
+        QCOMPARE(tabs->count(), 1);
+        QCOMPARE(tabs->tabText(0), QStringLiteral("Aparência"));
+    }
+
+    void aiTabSavesKeyOnApply()
+    {
+        ApiKeyStore keys(ApiKeyStore::memoryBackend());
+        keys.forget();
+        PixelLabClient client;
+        PreferencesDialog d(themes_.get());
+        d.setAiServices(&keys, &client);
+        auto* tabs = d.findChild<QTabWidget*>();
+        QCOMPARE(tabs->count(), 2);
+        QCOMPARE(tabs->tabText(1), QStringLiteral("IA"));
+        d.showAiTab();
+        QCOMPARE(tabs->currentIndex(), 1);
+        auto* key = d.findChild<QLineEdit*>(QStringLiteral("ai-key"));
+        QVERIFY(key);
+        QCOMPARE(key->echoMode(), QLineEdit::Password);
+        QCOMPARE(key->placeholderText(), QStringLiteral("Cole aqui a chave do PixelLab"));
+        QCOMPARE(d.findChild<QLabel*>(QStringLiteral("ai-status"))->text(), QStringLiteral("Nenhuma chave."));
+        QVERIFY(labels(d).contains(QStringLiteral("PixelLab")));
+        key->setText(QStringLiteral("  pl-new \n"));
+        button(d, QStringLiteral("Aplicar"))->click();
+        QCOMPARE(keys.key(), QStringLiteral("pl-new"));
+        keys.forget();
+    }
+
+    void aiCancelKeepsKey()
+    {
+        ApiKeyStore keys(ApiKeyStore::memoryBackend());
+        keys.setKey(QStringLiteral("pl-old"));
+        PixelLabClient client;
+        PreferencesDialog d(themes_.get());
+        d.setAiServices(&keys, &client);
+        auto* key = d.findChild<QLineEdit*>(QStringLiteral("ai-key"));
+        QCOMPARE(key->text(), QStringLiteral("pl-old"));
+        QCOMPARE(d.findChild<QLabel*>(QStringLiteral("ai-status"))->text(),
+                 QStringLiteral("Chave salva no cofre do sistema."));
+        key->setText(QStringLiteral("pl-other"));
+        button(d, QStringLiteral("Cancelar"))->click();
+        QCOMPARE(keys.key(), QStringLiteral("pl-old"));
+        keys.forget();
+    }
+
+    void aiTestShowsBalance()
+    {
+        TestApiServer server;
+        QVERIFY(server.listen());
+        server.on(QStringLiteral("GET /v2/balance"),
+                  {{200, R"({"credits":{"usd":10.5},"subscription":{"status":"active","plan":"Tier 2","generations":450,"total":2000}})"}});
+        ApiKeyStore keys(ApiKeyStore::memoryBackend());
+        keys.forget();
+        PixelLabClient client;
+        client.setBaseUrl(server.base());
+        PreferencesDialog d(themes_.get());
+        d.setAiServices(&keys, &client);
+        d.findChild<QLineEdit*>(QStringLiteral("ai-key"))->setText(QStringLiteral("pl-t"));
+        d.findChild<QPushButton*>(QStringLiteral("ai-test"))->click();
+        auto* status = d.findChild<QLabel*>(QStringLiteral("ai-status"));
+        QTRY_COMPARE(status->text(), QStringLiteral("Funciona! Restam 450 gerações."));
+        QCOMPARE(server.requests.first().headers.value("authorization"), QByteArray("Bearer pl-t"));
+        QVERIFY(!keys.hasKey()); // testar não grava
+    }
+
+    void aiTestShowsError()
+    {
+        TestApiServer server;
+        QVERIFY(server.listen());
+        server.on(QStringLiteral("GET /v2/balance"), {{401, R"({"detail":"Invalid token"})"}});
+        ApiKeyStore keys(ApiKeyStore::memoryBackend());
+        keys.forget();
+        PixelLabClient client;
+        client.setBaseUrl(server.base());
+        PreferencesDialog d(themes_.get());
+        d.setAiServices(&keys, &client);
+        d.findChild<QLineEdit*>(QStringLiteral("ai-key"))->setText(QStringLiteral("pl-bad"));
+        d.findChild<QPushButton*>(QStringLiteral("ai-test"))->click();
+        QTRY_COMPARE(d.findChild<QLabel*>(QStringLiteral("ai-status"))->text(), pixelLabHttpError(401, {}));
+    }
+
+    void aiForgetClears()
+    {
+        ApiKeyStore keys(ApiKeyStore::memoryBackend());
+        keys.setKey(QStringLiteral("pl-old"));
+        PixelLabClient client;
+        PreferencesDialog d(themes_.get());
+        d.setAiServices(&keys, &client);
+        auto* forget = d.findChild<QPushButton*>(QStringLiteral("ai-forget"));
+        QCOMPARE(forget->text(), QStringLiteral("Esquecer chave"));
+        QCOMPARE(d.findChild<QPushButton*>(QStringLiteral("ai-test"))->text(), QStringLiteral("Testar"));
+        forget->click();
+        QVERIFY(!keys.hasKey());
+        QVERIFY(d.findChild<QLineEdit*>(QStringLiteral("ai-key"))->text().isEmpty());
+        QCOMPARE(d.findChild<QLabel*>(QStringLiteral("ai-status"))->text(), QStringLiteral("Nenhuma chave."));
+    }
+
     void saveSample()
     {
         const QString dir = qEnvironmentVariable("ARTLAB_SCREENSHOT_DIR");
@@ -177,6 +285,16 @@ private slots:
             d.show();
             QVERIFY(QTest::qWaitForWindowExposed(&d));
             QVERIFY(d.grab().save(dir + QStringLiteral("/preferencias-%1.png").arg(QLatin1String(id))));
+            ApiKeyStore keys(ApiKeyStore::memoryBackend());
+            keys.setKey(QStringLiteral("pl-exemplo"));
+            PixelLabClient client;
+            PreferencesDialog ai(themes_.get());
+            ai.setAiServices(&keys, &client);
+            ai.showAiTab();
+            ai.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&ai));
+            QVERIFY(ai.grab().save(dir + QStringLiteral("/preferencias-ia-%1.png").arg(QLatin1String(id))));
+            keys.forget();
         }
     }
 };

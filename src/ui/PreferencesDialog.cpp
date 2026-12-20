@@ -1,6 +1,8 @@
 #include "PreferencesDialog.h"
 
+#include "ApiKeyStore.h"
 #include "DialogPresentation.h"
+#include "PixelLabClient.h"
 #include "ThemeManager.h"
 #include "UiMode.h"
 
@@ -10,9 +12,12 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
+#include <QLocale>
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QTabWidget>
 #include <QVBoxLayout>
 #include <qdrawutil.h>
 
@@ -137,7 +142,14 @@ PreferencesDialog::PreferencesDialog(ThemeManager* themes, QWidget* parent)
     , cards_(new QButtonGroup(this))
 {
     setWindowTitle(tr("Preferências"));
-    auto* layout = new QVBoxLayout(touchDialogBody(this));
+    auto* outer = new QVBoxLayout(touchDialogBody(this));
+    outer->setContentsMargins(0, 0, 0, 0);
+    tabs_ = new QTabWidget(this);
+    tabs_->setTabBarAutoHide(true); // só Aparência: sem barra de abas
+    outer->addWidget(tabs_);
+    auto* appearance = new QWidget(tabs_);
+    tabs_->addTab(appearance, tr("Aparência"));
+    auto* layout = new QVBoxLayout(appearance);
     layout->setSpacing(10);
     layout->addWidget(heading(tr("Aparência"), "heading", this));
 
@@ -250,8 +262,98 @@ EffectsLevel PreferencesDialog::selectedLevel() const
     return EffectsLevel::Full;
 }
 
+void PreferencesDialog::setAiServices(ApiKeyStore* keys, PixelLabClient* client)
+{
+    if (aiPage_ || !keys)
+        return;
+    keys_ = keys;
+    testClient_ = new PixelLabClient(this);
+    if (client)
+        testClient_->setBaseUrl(client->baseUrl());
+
+    aiPage_ = new QWidget(tabs_);
+    auto* layout = new QVBoxLayout(aiPage_);
+    layout->setSpacing(10);
+    layout->addWidget(heading(tr("PixelLab"), "heading", aiPage_));
+    auto* intro = new QLabel(
+        tr("Cole a chave da sua conta do PixelLab (pixellab.ai › Conta › API). As gerações saem do seu plano."),
+        aiPage_);
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+    aiKey_ = new QLineEdit(keys_->key(), aiPage_);
+    aiKey_->setObjectName(QStringLiteral("ai-key"));
+    aiKey_->setEchoMode(QLineEdit::Password);
+    aiKey_->setPlaceholderText(tr("Cole aqui a chave do PixelLab"));
+    layout->addWidget(aiKey_);
+    auto* row = new QHBoxLayout;
+    auto* test = new QPushButton(tr("Testar"), aiPage_);
+    test->setObjectName(QStringLiteral("ai-test"));
+    auto* forget = new QPushButton(tr("Esquecer chave"), aiPage_);
+    forget->setObjectName(QStringLiteral("ai-forget"));
+    row->addWidget(test);
+    row->addWidget(forget);
+    row->addStretch(1);
+    layout->addLayout(row);
+    aiStatus_ = new QLabel(aiPage_);
+    aiStatus_->setObjectName(QStringLiteral("ai-status"));
+    aiStatus_->setWordWrap(true);
+    layout->addWidget(aiStatus_);
+    auto* privacy = new QLabel(tr("A chave fica no cofre de senhas do sistema e só vai para o PixelLab."), aiPage_);
+    privacy->setWordWrap(true);
+    privacy->setEnabled(false);
+    layout->addWidget(privacy);
+    layout->addStretch(1);
+    tabs_->addTab(aiPage_, tr("IA"));
+    refreshAiStatus();
+
+    connect(test, &QPushButton::clicked, this, [this] {
+        const QString key = aiKey_->text().trimmed();
+        if (key.isEmpty()) {
+            aiStatus_->setText(tr("Cole a chave antes de testar."));
+            return;
+        }
+        aiStatus_->setText(tr("Testando…"));
+        testClient_->setApiKey(key);
+        testClient_->fetchBalance();
+    });
+    connect(testClient_, &PixelLabClient::balanceReady, this, [this](const PixelLabBalance& b) {
+        aiStatus_->setText(tr("Funciona! Restam %1 gerações.").arg(QLocale().toString(b.remaining, 'g', 12)));
+    });
+    connect(testClient_, &PixelLabClient::balanceFailed, this,
+            [this](const QString& message) { aiStatus_->setText(message); });
+    connect(forget, &QPushButton::clicked, this, [this] {
+        keys_->forget();
+        aiKey_->clear();
+        refreshAiStatus();
+    });
+}
+
+void PreferencesDialog::showAiTab()
+{
+    if (aiPage_)
+        tabs_->setCurrentWidget(aiPage_);
+}
+
+void PreferencesDialog::refreshAiStatus()
+{
+    if (!aiStatus_ || !keys_)
+        return;
+    if (!keys_->hasKey())
+        aiStatus_->setText(tr("Nenhuma chave."));
+    else if (keys_->persistent())
+        aiStatus_->setText(tr("Chave salva no cofre do sistema."));
+    else
+        aiStatus_->setText(tr("Sem cofre de senhas: a chave vale até fechar o ArtLab."));
+}
+
 void PreferencesDialog::accept()
 {
+    if (keys_ && aiKey_) {
+        QString typed = aiKey_->text();
+        typed.remove(QLatin1Char('\n')).remove(QLatin1Char('\r'));
+        if (typed.trimmed() != keys_->key())
+            keys_->setKey(typed);
+    }
     themes_->setTheme(selectedTheme());
     themes_->setEffectsLevel(selectedLevel());
     saveInterfaceMode(uiTouch_->isChecked() ? InterfaceMode::Touch : InterfaceMode::Classic);
