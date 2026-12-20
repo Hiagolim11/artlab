@@ -93,5 +93,9 @@ int skeletonBaseAfterInsert(int base, int index);
 int skeletonBaseAfterErase(int base, int erased, int newCount);
 int skeletonBaseAfterMove(int base, int from, int to);
 
+// Quadro base preso em [0, frameCount − 1], juntas presas no sprite, partes pintadas de outro tamanho ou formato
+// descartadas.
+void clampSkeleton(SpriteSkeleton& s, QSize spriteSize, int frameCount);
+
 QJsonObject skeletonToJson(const SpriteSkeleton& s); // sem manualParts
 std::optional<SpriteSkeleton> skeletonFromJson(const QJsonObject& o, QSize spriteSize, int frameCount);

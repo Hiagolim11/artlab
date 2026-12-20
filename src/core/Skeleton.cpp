@@ -319,6 +319,15 @@ int skeletonBaseAfterMove(int base, int from, int to)
     return skeletonBaseAfterInsert(afterErase, to);
 }
 
+void clampSkeleton(SpriteSkeleton& s, QSize spriteSize, int frameCount)
+{
+    s.baseFrame = std::clamp(s.baseFrame, 0, std::max(0, frameCount - 1));
+    for (QPoint& p : s.joints)
+        p = clampTo(p, spriteSize);
+    if (!s.manualParts.isNull() && !usable(s.manualParts, spriteSize))
+        s.manualParts = QImage();
+}
+
 QJsonObject skeletonToJson(const SpriteSkeleton& s)
 {
     QJsonArray joints;

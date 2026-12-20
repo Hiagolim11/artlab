@@ -1,10 +1,13 @@
 #pragma once
 
 #include "PaletteVariants.h"
+#include "Skeleton.h"
 #include "SpriteSlices.h"
 #include "Tags.h"
 
 #include <QList>
+
+#include <optional>
 
 class Document;
 struct SpriteStructure;
@@ -52,6 +55,10 @@ bool removeTag(Document& doc, int index);
 // por clampSlice (as que somem saem da lista), nome vazio vira "Slice N" (N = posição + 1) e só as primeiras
 // kMaxSlices ficam. false se a lista final é igual à atual.
 bool setSlices(Document& doc, std::vector<SpriteSlice> slices, const QString& text);
+
+// Troca o esqueleto (nullopt = sem esqueleto) num passo de Desfazer com o texto dado ("Esqueleto padrão",
+// "Mover junta"…). Nenhum pixel muda. false e nada empilhado se é igual ao atual.
+bool setSkeleton(Document& doc, std::optional<SpriteSkeleton> skeleton, const QString& text);
 
 // Troca as variações de paleta num passo de Desfazer com o texto dado. Cada uma passa por cleanVariant, nome vazio
 // vira "Variação N" e só as primeiras kMaxPaletteVariants ficam. false se a lista final é igual à atual.

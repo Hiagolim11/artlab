@@ -409,7 +409,7 @@ void Sprite::refreshTilemap(int layer)
 
 SpriteStructure Sprite::structureSnapshot() const
 {
-    return SpriteStructure{layersSnapshot(), frames_, tags_, slices_, paletteVariants_, paletteLinked_, tileset_};
+    return SpriteStructure{layersSnapshot(), frames_, tags_, slices_, paletteVariants_, paletteLinked_, tileset_, skeleton_};
 }
 
 void Sprite::restoreSized(QSize size, SpriteStructure structure)
@@ -428,5 +428,13 @@ void Sprite::restoreStructure(SpriteStructure structure)
     paletteVariants_ = std::move(structure.paletteVariants);
     paletteLinked_ = structure.paletteLinked;
     tileset_ = std::move(structure.tileset); // antes das camadas: elas são desenhadas com estas peças
+    skeleton_ = std::move(structure.skeleton);
+    normalizeSkeleton();
     restoreLayers(std::move(structure.layers));
+}
+
+void Sprite::normalizeSkeleton()
+{
+    if (skeleton_)
+        clampSkeleton(*skeleton_, size_, frameCount());
 }

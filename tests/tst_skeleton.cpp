@@ -3,7 +3,11 @@
 #include <QJsonArray>
 #include <set>
 
+#include "CanvasOps.h"
+#include "Document.h"
+#include "FrameOps.h"
 #include "Skeleton.h"
+#include "Sprite.h"
 
 namespace {
 
@@ -275,7 +279,72 @@ private slots:
         QCOMPARE(at(*clamped, J::Nose), QPoint(31, 31));
         QCOMPARE(clamped->baseFrame, 2);
     }
+    void setSkeletonUndo()
+    {
+        Document doc(Sprite::create(32, 32));
+        QImage cel(32, 32, QImage::Format_ARGB32);
+        cel.fill(Qt::transparent);
+        cel.setPixel(4, 4, qRgba(200, 10, 10, 255));
+        QVERIFY(doc.sprite().setCel(0, 0, cel));
+        const QImage before = doc.sprite().cel(0, 0);
+        const SpriteSkeleton s = defaultSkeleton(QRect(0, 0, 32, 32), SkeletonView::Front, false);
+        QVERIFY(!doc.sprite().skeleton().has_value());
+        QVERIFY(setSkeleton(doc, s, QStringLiteral("Esqueleto padrão")));
+        QVERIFY(doc.sprite().skeleton().has_value());
+        QVERIFY(*doc.sprite().skeleton() == s);
+        QCOMPARE(doc.undoStack().undoText(), QStringLiteral("Esqueleto padrão"));
+        doc.undoStack().undo();
+        QVERIFY(!doc.sprite().skeleton().has_value());
+        doc.undoStack().redo();
+        QVERIFY(*doc.sprite().skeleton() == s);
+        const int count = doc.undoStack().count();
+        QVERIFY(!setSkeleton(doc, s, QStringLiteral("Esqueleto padrão")));
+        QCOMPARE(doc.undoStack().count(), count);
+        QCOMPARE(doc.sprite().cel(0, 0), before);
+    }
+
+    void frameOpsMoveBase()
+    {
+        Document doc(Sprite::create(16, 16));
+        QCOMPARE(addFrame(doc, 0, false), 1);
+        QCOMPARE(addFrame(doc, 1, false), 2);
+        doc.undoStack().clear();
+        SpriteSkeleton s = defaultSkeleton(QRect(0, 0, 16, 16), SkeletonView::Side, false);
+        s.baseFrame = 1;
+        doc.sprite().skeleton() = s;
+        QCOMPARE(addFrame(doc, 0, false), 1);
+        QCOMPARE(doc.sprite().skeleton()->baseFrame, 2);
+        QVERIFY(deleteFrame(doc, 0));
+        QCOMPARE(doc.sprite().skeleton()->baseFrame, 1);
+        QVERIFY(moveFrame(doc, 1, 2));
+        QCOMPARE(doc.sprite().skeleton()->baseFrame, 2);
+        QCOMPARE(addLinkedFrame(doc, 0), 1);
+        QCOMPARE(doc.sprite().skeleton()->baseFrame, 3);
+        while (doc.undoStack().canUndo())
+            doc.undoStack().undo();
+        QCOMPARE(doc.sprite().skeleton()->baseFrame, 1);
+    }
+
+    void canvasOpsMoveSkeleton()
+    {
+        Document doc(Sprite::create(32, 32));
+        SpriteSkeleton s;
+        s.joints.fill(QPoint(10, 10));
+        paintManualParts(s, QSize(32, 32), QPoint(10, 10), 1, BodyPart::Head);
+        doc.sprite().skeleton() = s;
+        QVERIFY(resizeCanvas(doc, QSize(40, 40), CanvasAnchor{1, 1}));
+        QCOMPARE(at(*doc.sprite().skeleton(), J::Neck), QPoint(14, 14));
+        QCOMPARE(doc.sprite().skeleton()->manualParts.size(), QSize(40, 40));
+        QCOMPARE(partAt(doc.sprite().skeleton()->manualParts, 14, 14), int(BodyPart::Head));
+        QCOMPARE(nonZero(doc.sprite().skeleton()->manualParts), 1);
+        doc.undoStack().undo();
+        QCOMPARE(at(*doc.sprite().skeleton(), J::Neck), QPoint(10, 10));
+        QVERIFY(*doc.sprite().skeleton() == s);
+        QVERIFY(scaleSprite(doc, QSize(64, 64)));
+        QCOMPARE(at(*doc.sprite().skeleton(), J::Neck), QPoint(21, 21));
+        QCOMPARE(nonZero(doc.sprite().skeleton()->manualParts), 4);
+    }
 };
 
-QTEST_GUILESS_MAIN(TstSkeleton)
+QTEST_MAIN(TstSkeleton)
 #include "tst_skeleton.moc"
