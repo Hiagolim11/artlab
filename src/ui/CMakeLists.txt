@@ -42,6 +42,7 @@ add_library(artlab_ui STATIC
     ApiKeyStore.cpp
     PixelLabClient.cpp
     StudioWidgets.cpp
+    SkeletonEditor.cpp
     AnimationStudio.cpp
 )
 target_include_directories(artlab_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
