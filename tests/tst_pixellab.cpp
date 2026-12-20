@@ -6,6 +6,7 @@
 #include <QJsonObject>
 
 #include "PixelLab.h"
+#include "Skeleton.h"
 
 namespace {
 
@@ -209,6 +210,53 @@ private slots:
         QCOMPARE(b->usd, 10.5);
         QCOMPARE(b->plan, QStringLiteral("Tier 2: Pixel Artisan"));
         QCOMPARE(b->status, QStringLiteral("active"));
+    }
+
+    void estimateSkeletonBodyHasImage()
+    {
+        QImage img(24, 32, QImage::Format_ARGB32);
+        img.fill(Qt::transparent);
+        img.setPixel(3, 4, qRgba(10, 200, 30, 255));
+        const QJsonObject o = QJsonDocument::fromJson(estimateSkeletonBody(img)).object();
+        QCOMPARE(o.keys(), QStringList{QStringLiteral("image")});
+        const QJsonObject image = o.value("image").toObject();
+        QCOMPARE(image.value("type").toString(), QStringLiteral("base64"));
+        QCOMPARE(image.value("format").toString(), QStringLiteral("png"));
+        QImage back;
+        QVERIFY(back.loadFromData(QByteArray::fromBase64(image.value("base64").toString().toLatin1())));
+        QCOMPARE(back.size(), img.size());
+        QCOMPARE(back.convertToFormat(QImage::Format_ARGB32).pixel(3, 4), img.pixel(3, 4));
+    }
+
+    void parseSkeletonEstimateToPixels()
+    {
+        const QByteArray json = R"({"usage":{"type":"generations","generations":0.1},"keypoints":[)"
+                                R"({"x":0.5,"y":0.25,"label":"NOSE","z_index":0},)"
+                                R"({"x":1.0,"y":1.0,"label":"RIGHT ARM","z_index":1},)"
+                                R"({"x":0.1,"y":0.1,"label":"TAIL","z_index":0}]})";
+        QString error;
+        const std::optional<SkeletonEstimate> e = parseSkeletonEstimate(json, QSize(40, 60), &error);
+        QVERIFY2(e.has_value(), qPrintable(error));
+        QCOMPARE(e->joints[size_t(SkeletonJoint::Nose)], std::optional(QPoint(20, 15)));
+        QCOMPARE(e->joints[size_t(SkeletonJoint::RightArm)], std::optional(QPoint(39, 59)));
+        QVERIFY(!e->joints[size_t(SkeletonJoint::LeftEar)].has_value());
+        QVERIFY(e->charged.has_value());
+        QCOMPARE(*e->charged, 0.1);
+        QCOMPARE(kSkeletonEstimateCost, 0.1);
+    }
+
+    void parseSkeletonEstimateEmpty()
+    {
+        const QString message = QStringLiteral("O PixelLab não achou o esqueleto nesse quadro.");
+        QString error;
+        QVERIFY(!parseSkeletonEstimate(R"({"keypoints":[]})", QSize(40, 60), &error).has_value());
+        QCOMPARE(error, message);
+        error.clear();
+        QVERIFY(!parseSkeletonEstimate(R"({"keypoints":[{"x":0.5,"y":0.5,"label":"TAIL"}]})", QSize(40, 60), &error));
+        QCOMPARE(error, message);
+        error.clear();
+        QVERIFY(!parseSkeletonEstimate("lixo", QSize(40, 60), &error).has_value());
+        QCOMPARE(error, message);
     }
 
     void httpErrors()

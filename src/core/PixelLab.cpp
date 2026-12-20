@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QStringList>
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -188,4 +189,46 @@ QString pixelLabHttpError(int status, const QByteArray& body)
     default:
         return QStringLiteral("O PixelLab respondeu com erro (código %1).").arg(status);
     }
+}
+
+QByteArray estimateSkeletonBody(const QImage& image)
+{
+    const QJsonObject o{{QStringLiteral("image"),
+                         QJsonObject{{QStringLiteral("type"), QStringLiteral("base64")},
+                                     {QStringLiteral("base64"), pngBase64(image)},
+                                     {QStringLiteral("format"), QStringLiteral("png")}}}};
+    return QJsonDocument(o).toJson(QJsonDocument::Compact);
+}
+
+std::optional<SkeletonEstimate> parseSkeletonEstimate(const QByteArray& json, QSize imageSize, QString* error)
+{
+    SkeletonEstimate estimate;
+    bool any = false;
+    const auto obj = parseObject(json, nullptr);
+    if (obj && imageSize.width() > 0 && imageSize.height() > 0) {
+        for (const QJsonValue& value : obj->value(QStringLiteral("keypoints")).toArray()) {
+            const QJsonObject k = value.toObject();
+            const std::optional<SkeletonJoint> joint = skeletonJointFromLabel(k.value(QStringLiteral("label")).toString());
+            const QJsonValue x = k.value(QStringLiteral("x"));
+            const QJsonValue y = k.value(QStringLiteral("y"));
+            if (!joint || !x.isDouble() || !y.isDouble())
+                continue;
+            const auto toPixel = [](double f, int size) {
+                const double p = std::floor(f * size);
+                return int(std::clamp(p, 0.0, double(size - 1)));
+            };
+            estimate.joints[size_t(*joint)] = QPoint(toPixel(x.toDouble(), imageSize.width()),
+                                                     toPixel(y.toDouble(), imageSize.height()));
+            any = true;
+        }
+        const QJsonValue gens = obj->value(QStringLiteral("usage")).toObject().value(QStringLiteral("generations"));
+        if (gens.isDouble())
+            estimate.charged = gens.toDouble();
+    }
+    if (!any) {
+        if (error)
+            *error = QStringLiteral("O PixelLab não achou o esqueleto nesse quadro.");
+        return std::nullopt;
+    }
+    return estimate;
 }
