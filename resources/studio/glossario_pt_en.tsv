@@ -1,0 +1,726 @@
+# Glossário português → inglês do Estúdio de Animação (tradutor sem internet).
+# Uma entrada por linha, campos separados por TAB. Linhas com # são comentários.
+#   v      <infinitivo> <en-base> <en-ing> <en-3ª-pessoa> [formas-extra]
+#          formas-extra: forma:ger|3s|base[=inglês], separadas por vírgula (verbos irregulares).
+#          Sem elas, o tradutor gera gerúndio (-ando/-endo/-indo), 3ª pessoa (-a/-e) e 3ª plural (-am/-em).
+#   n      <pt> <en> [pt-plural en-plural]      (sem plural: gerado pela regra)
+#   adj    <pt> <en> [outras formas...]          (sem formas: feminino e plural gerados)
+#   adv | prep | art | conj | pron | num   <pt> <en>     (en "-" = palavra some na tradução)
+#   frase  <pt com espaços> <en>                 (até 6 palavras; a mais longa ganha)
+
+# Verbos
+v	andar	walk	walking	walks
+v	caminhar	walk	walking	walks
+v	correr	run	running	runs
+v	pular	jump	jumping	jumps
+v	saltar	leap	leaping	leaps
+v	saltitar	hop	hopping	hops
+v	cair	fall	falling	falls	cai:3s,caem:base,caindo:ger
+v	rolar	roll	rolling	rolls
+v	girar	spin	spinning	spins
+v	rodar	spin	spinning	spins
+v	esquivar	dodge	dodging	dodges
+v	desviar	dodge	dodging	dodges
+v	atacar	attack	attacking	attacks
+v	golpear	strike	striking	strikes
+v	cortar	slash	slashing	slashes
+v	chutar	kick	kicking	kicks
+v	socar	punch	punching	punches
+v	bater	hit	hitting	hits
+v	lutar	fight	fighting	fights
+v	bloquear	block	blocking	blocks
+v	defender	defend	defending	defends
+v	proteger	protect	protecting	protects
+v	agachar	crouch	crouching	crouches
+v	ajoelhar	kneel	kneeling	kneels
+v	levantar	raise	raising	raises
+v	erguer	lift	lifting	lifts
+v	abaixar	lower	lowering	lowers
+v	inclinar	lean	leaning	leans
+v	lançar	throw	throwing	throws
+v	jogar	throw	throwing	throws
+v	arremessar	hurl	hurling	hurls
+v	atirar	shoot	shooting	shoots
+v	disparar	fire	firing	fires
+v	mirar	aim	aiming	aims
+v	conjurar	cast	casting	casts
+v	invocar	summon	summoning	summons
+v	voar	fly	flying	flies
+v	flutuar	float	floating	floats
+v	pairar	hover	hovering	hovers
+v	planar	glide	gliding	glides
+v	levitar	levitate	levitating	levitates
+v	nadar	swim	swimming	swims
+v	mergulhar	dive	diving	dives
+v	escalar	climb	climbing	climbs
+v	subir	climb	climbing	climbs	sobe:3s,sobem:base,subindo:ger
+v	descer	descend	descending	descends
+v	empurrar	push	pushing	pushes
+v	puxar	pull	pulling	pulls
+v	segurar	hold	holding	holds
+v	agarrar	grab	grabbing	grabs
+v	pegar	grab	grabbing	grabs
+v	soltar	release	releasing	releases
+v	sacar	draw	drawing	draws
+v	guardar	sheathe	sheathing	sheathes
+v	empunhar	wield	wielding	wields
+v	balançar	swing	swinging	swings
+v	tremer	shake	shaking	shakes
+v	respirar	breathe	breathing	breathes
+v	bocejar	yawn	yawning	yawns
+v	tossir	cough	coughing	coughs
+v	morrer	die	dying	dies
+v	desmaiar	faint	fainting	faints
+v	sangrar	bleed	bleeding	bleeds
+v	comemorar	celebrate	celebrating	celebrates
+v	dançar	dance	dancing	dances
+v	cantar	sing	singing	sings
+v	acenar	wave	waving	waves
+v	apontar	point	pointing	points
+v	virar	turn	turning	turns
+v	voltar	return	returning	returns
+v	recuar	step back	stepping back	steps back
+v	avançar	advance	advancing	advances
+v	investir	charge	charging	charges
+v	estar	be	being	is	está:3s,estão:base=are,estando:ger
+v	ser	be	being	is	é:3s,são:base=are,sendo:ger
+v	ter	have	having	has	tem:3s,têm:base=have,tendo:ger
+v	ir	go	going	goes	vai:3s,vão:base,indo:ger
+v	vir	come	coming	comes	vem:3s,vêm:base,vindo:ger
+v	fazer	do	doing	does	faz:3s,fazem:base,fazendo:ger
+v	ver	see	seeing	sees	vê:3s,veem:base,vendo:ger
+v	levar	take	taking	takes
+v	sofrer	suffer	suffering	suffers
+v	receber	receive	receiving	receives
+v	carregar	carry	carrying	carries
+v	beber	drink	drinking	drinks
+v	comer	eat	eating	eats
+v	dormir	sleep	sleeping	sleeps
+v	sentar	sit	sitting	sits
+v	deitar	lie down	lying down	lies down
+v	olhar	look	looking	looks
+v	observar	watch	watching	watches
+v	esperar	wait	waiting	waits
+v	gritar	scream	screaming	screams
+v	rir	laugh	laughing	laughs	ri:3s,riem:base,rindo:ger
+v	sorrir	smile	smiling	smiles	sorri:3s,sorriem:base,sorrindo:ger
+v	chorar	cry	crying	cries
+v	usar	use	using	uses
+v	parar	stop	stopping	stops
+v	ficar	stay	staying	stays
+v	brilhar	glow	glowing	glows
+v	piscar	blink	blinking	blinks
+v	explodir	explode	exploding	explodes
+v	queimar	burn	burning	burns
+v	congelar	freeze	freezing	freezes
+v	derreter	melt	melting	melts
+v	quebrar	break	breaking	breaks
+v	esmagar	smash	smashing	smashes
+v	mover	move	moving	moves
+v	esticar	stretch	stretching	stretches
+v	curar	heal	healing	heals
+v	transformar	transform	transforming	transforms
+v	crescer	grow	growing	grows
+v	encolher	shrink	shrinking	shrinks
+v	aparecer	appear	appearing	appears
+v	desaparecer	disappear	disappearing	disappears
+v	morder	bite	biting	bites
+v	arranhar	scratch	scratching	scratches
+v	rugir	roar	roaring	roars
+v	uivar	howl	howling	howls
+v	rastejar	crawl	crawling	crawls
+v	deslizar	slide	sliding	slides
+v	tropeçar	stumble	stumbling	stumbles
+v	cambalear	stagger	staggering	staggers
+v	esfaquear	stab	stabbing	stabs
+v	apunhalar	stab	stabbing	stabs
+v	perfurar	pierce	piercing	pierces
+v	chicotear	whip	whipping	whips
+v	pisar	stomp	stomping	stomps
+v	quicar	bounce	bouncing	bounces
+v	cavalgar	ride	riding	rides
+v	montar	mount	mounting	mounts
+v	abrir	open	opening	opens
+v	fechar	close	closing	closes
+v	tocar	touch	touching	touches
+v	cobrir	cover	covering	covers
+v	fugir	flee	fleeing	flees	foge:3s,fogem:base,fugindo:ger
+v	perseguir	chase	chasing	chases	persegue:3s,perseguem:base,perseguindo:ger
+v	preparar	prepare	preparing	prepares
+v	recarregar	reload	reloading	reloads
+v	cuspir	spit	spitting	spits	cospe:3s,cospem:base,cuspindo:ger
+v	soprar	blow	blowing	blows
+v	lamber	lick	licking	licks
+
+# Substantivos
+n	cabeça	head
+n	braço	arm
+n	mão	hand	mãos	hands
+n	perna	leg
+n	pé	foot	pés	feet
+n	corpo	body
+n	olho	eye
+n	boca	mouth
+n	cabelo	hair	cabelos	hair
+n	asa	wing
+n	cauda	tail
+n	rabo	tail
+n	costas	back	costas	back
+n	ombro	shoulder
+n	joelho	knee
+n	cotovelo	elbow
+n	punho	fist
+n	dedo	finger
+n	peito	chest
+n	barriga	belly
+n	rosto	face
+n	cara	face
+n	dente	tooth	dentes	teeth
+n	língua	tongue
+n	pescoço	neck
+n	orelha	ear
+n	nariz	nose
+n	garra	claw
+n	chifre	horn
+n	presa	fang
+n	pata	paw
+n	casco	hoof	cascos	hooves
+n	bico	beak
+n	tentáculo	tentacle
+n	escama	scale
+n	espada	sword
+n	machado	axe
+n	arco	bow
+n	flecha	arrow
+n	cajado	staff
+n	escudo	shield
+n	lança	spear
+n	adaga	dagger
+n	punhal	dagger
+n	faca	knife	facas	knives
+n	martelo	hammer
+n	maça	mace
+n	foice	scythe
+n	chicote	whip
+n	clava	club
+n	tridente	trident
+n	alabarda	halberd
+n	mangual	flail
+n	besta	crossbow
+n	katana	katana
+n	arma	weapon
+n	varinha	wand
+n	bastão	rod
+n	orbe	orb
+n	cristal	crystal
+n	gema	gem
+n	joia	jewel
+n	livro	book
+n	poção	potion
+n	tocha	torch
+n	bomba	bomb
+n	pedra	rock
+n	corda	rope
+n	chave	key
+n	bolsa	bag
+n	baú	chest
+n	moeda	coin
+n	coroa	crown
+n	anel	ring
+n	lâmina	blade
+n	capa	cape
+n	elmo	helmet
+n	capacete	helmet
+n	armadura	armor
+n	manto	cloak
+n	capuz	hood
+n	bota	boot
+n	luva	glove
+n	cinto	belt
+n	chapéu	hat
+n	máscara	mask
+n	colar	necklace
+n	bandeira	flag
+n	tambor	drum
+n	garrafa	bottle
+n	projétil	projectile	projéteis	projectiles
+n	tiro	shot
+n	bala	bullet
+n	fogo	fire
+n	gelo	ice
+n	raio	lightning
+n	trovão	thunder
+n	magia	magic
+n	feitiço	spell
+n	poder	power
+n	energia	energy
+n	aura	aura
+n	brilho	glow
+n	luz	light
+n	sombra	shadow
+n	escuridão	darkness
+n	fumaça	smoke
+n	sangue	blood
+n	veneno	poison
+n	água	water
+n	terra	earth
+n	vento	wind
+n	ar	air
+n	faísca	spark
+n	chama	flame
+n	explosão	explosion
+n	poeira	dust
+n	neve	snow
+n	chuva	rain
+n	folha	leaf	folhas	leaves
+n	onda	wave
+n	rajada	blast
+n	impacto	impact
+n	nuvem	cloud
+n	estrela	star
+n	partícula	particle
+n	rastro	trail
+n	portal	portal
+n	círculo	circle
+n	runa	rune
+n	barreira	barrier
+n	teia	web
+n	bolha	bubble
+n	golpe	strike
+n	ataque	attack
+n	defesa	defense
+n	salto	jump
+n	pulo	jump
+n	chute	kick
+n	soco	punch
+n	corte	slash
+n	giro	spin
+n	queda	fall
+n	dano	damage
+n	vida	life
+n	morte	death
+n	cura	healing
+n	esquiva	dodge
+n	rolamento	roll
+n	combo	combo
+n	investida	charge
+n	mordida	bite
+n	arranhão	scratch
+n	grito	scream
+n	rugido	roar
+n	risada	laugh
+n	lágrima	tear
+n	suor	sweat
+n	osso	bone
+n	caveira	skull
+n	crânio	skull
+n	movimento	movement
+n	passo	step
+n	pose	pose
+n	animação	animation
+n	dança	dance
+n	luta	fight
+n	vitória	victory
+n	derrota	defeat
+n	batalha	battle
+n	vez	time
+n	lado	side
+n	frente	front
+n	tempo	time
+n	chão	ground	chãos	grounds
+n	parede	wall
+n	céu	sky
+n	mundo	world
+n	porta	door
+n	árvore	tree
+n	caixa	box
+n	cavalo	horse
+n	cavaleiro	knight
+n	guerreiro	warrior
+n	mago	mage
+n	bruxa	witch
+n	feiticeiro	sorcerer
+n	arqueiro	archer
+n	ladrão	thief	ladrões	thieves
+n	paladino	paladin
+n	necromante	necromancer
+n	monstro	monster
+n	dragão	dragon
+n	esqueleto	skeleton
+n	zumbi	zombie
+n	goblin	goblin
+n	orc	orc
+n	slime	slime
+n	golem	golem
+n	lobo	wolf	lobos	wolves
+n	lobisomem	werewolf	lobisomens	werewolves
+n	vampiro	vampire
+n	fantasma	ghost
+n	demônio	demon
+n	rei	king
+n	rainha	queen
+n	princesa	princess
+n	príncipe	prince
+n	soldado	soldier
+n	ninja	ninja
+n	samurai	samurai
+n	robô	robot
+n	gato	cat
+n	cachorro	dog
+n	pássaro	bird
+n	morcego	bat
+n	aranha	spider
+n	cobra	snake
+n	fera	beast
+n	herói	hero	heróis	heroes
+n	vilão	villain
+n	personagem	character
+n	inimigo	enemy
+n	homem	man	homens	men
+n	mulher	woman	mulheres	women
+n	menino	boy
+n	menina	girl
+n	criança	child	crianças	children
+n	pessoa	person	pessoas	people
+n	elfo	elf	elfos	elves
+n	anão	dwarf	anões	dwarves
+
+# Adjetivos
+adj	grande	big
+adj	pequeno	small
+adj	enorme	huge
+adj	gigante	giant
+adj	gigantesco	huge
+adj	minúsculo	tiny
+adj	alto	high
+adj	longo	long
+adj	comprido	long
+adj	curto	short
+adj	rápido	fast
+adj	veloz	swift
+adj	lento	slow
+adj	forte	strong
+adj	poderoso	powerful
+adj	fraco	weak
+adj	leve	light
+adj	pesado	heavy
+adj	escuro	dark
+adj	sombrio	gloomy
+adj	claro	bright
+adj	brilhante	shiny
+adj	vermelho	red
+adj	azul	blue	azuis
+adj	verde	green
+adj	amarelo	yellow
+adj	preto	black
+adj	negro	black
+adj	branco	white
+adj	roxo	purple
+adj	laranja	orange
+adj	cinza	gray
+adj	dourado	golden
+adj	prateado	silver
+adj	rosa	pink
+adj	marrom	brown
+adj	sinistro	sinister
+adj	misterioso	mysterious
+adj	mágico	magical
+adj	flamejante	flaming
+adj	congelado	frozen
+adj	envenenado	poisoned
+adj	ferido	wounded
+adj	morto	dead
+adj	vivo	alive
+adj	cansado	tired
+adj	feliz	happy
+adj	triste	sad
+adj	bravo	angry
+adj	furioso	furious
+adj	assustado	scared
+adj	calmo	calm
+adj	suave	smooth
+adj	épico	epic
+adj	novo	new
+adj	velho	old
+adj	antigo	ancient
+adj	quebrado	broken
+adj	duplo	double
+adj	triplo	triple
+adj	circular	circular
+adj	elétrico	electric
+adj	sagrado	holy
+adj	maldito	cursed
+adj	especial	special
+adj	final	final
+adj	giratório	spinning
+adj	mortal	deadly
+adj	aberto	open
+adj	fechado	closed
+adj	parado	idle
+adj	pronto	ready
+adj	agachado	crouched
+adj	deitado	lying down
+adj	sentado	sitting
+adj	caído	fallen
+adj	tonto	dizzy
+adj	atordoado	stunned
+adj	invisível	invisible	invisíveis
+adj	selvagem	wild
+adj	feroz	fierce
+adj	sangrento	bloody
+adj	cruel	cruel	cruéis
+adj	nobre	noble
+adj	transparente	transparent
+adj	primeiro	first
+adj	segundo	second
+adj	terceiro	third
+adj	último	last
+adj	próximo	next
+adj	esquerdo	left
+adj	direito	right
+adj	inteiro	whole
+adj	mesmo	same
+adj	erguido	raised
+adj	levantado	raised
+adj	abaixado	lowered
+adj	estendido	outstretched
+adj	cruzado	crossed
+
+# Advérbios, preposições e contrações, artigos, pronomes, conjunções, números
+adv	devagar	slowly
+adv	rapidamente	quickly
+adv	lentamente	slowly
+adv	depressa	quickly
+adv	suavemente	gently
+adv	levemente	slightly
+adv	fortemente	hard
+adv	violentamente	violently
+adv	repetidamente	repeatedly
+adv	completamente	completely
+adv	muito	very
+adv	pouco	little
+adv	quase	almost
+adv	bem	well
+adv	mal	badly
+adv	mais	more
+adv	menos	less
+adv	sempre	always
+adv	nunca	never
+adv	ainda	still
+adv	também	also
+adv	só	only
+adv	apenas	only
+adv	aqui	here
+adv	ali	there
+adv	lá	there
+adv	longe	far
+adv	perto	near
+adv	junto	together
+adv	atrás	behind
+adv	adiante	ahead
+adv	acima	above
+adv	abaixo	below
+adv	embaixo	below
+adv	dentro	inside
+adv	fora	outside
+adv	novamente	again
+adv	depois	then
+adv	antes	before
+adv	agora	now
+adv	então	then
+adv	cima	up
+adv	baixo	down
+adv	trás	back
+prep	com	with
+prep	sem	without
+prep	de	of
+prep	em	in
+prep	para	to
+prep	pra	to
+prep	por	by
+prep	até	to
+prep	sobre	over
+prep	sob	under
+prep	contra	against
+prep	entre	between
+prep	durante	during
+prep	após	after
+prep	desde	since
+prep	no	in the
+prep	na	in the
+prep	nos	in the
+prep	nas	in the
+prep	do	of the
+prep	da	of the
+prep	dos	of the
+prep	das	of the
+prep	ao	to the
+prep	aos	to the
+prep	à	to the
+prep	às	to the
+prep	pelo	through the
+prep	pela	through the
+prep	pelos	through the
+prep	pelas	through the
+prep	num	in a
+prep	numa	in a
+prep	dum	of a
+prep	duma	of a
+art	o	the
+art	a	the
+art	os	the
+art	as	the
+art	um	a
+art	uma	a
+art	uns	some
+art	umas	some
+art	seu	their
+art	sua	their
+art	seus	their
+art	suas	their
+art	meu	my
+art	minha	my
+art	meus	my
+art	minhas	my
+art	este	this
+art	esse	that
+art	essa	that
+art	aquele	that
+art	aquela	that
+art	cada	each
+art	outro	another
+art	outra	another
+art	outros	other
+art	outras	other
+pron	ele	he
+pron	ela	she
+pron	eles	they
+pron	elas	they
+pron	eu	I
+pron	você	you
+pron	vocês	you
+pron	nós	we
+pron	se	-
+pron	me	me
+pron	isso	this
+pron	isto	this
+pron	aquilo	that
+pron	que	that
+pron	quem	who
+pron	tudo	everything
+pron	todos	everyone
+pron	algo	something
+pron	alguém	someone
+conj	e	and
+conj	ou	or
+conj	mas	but
+conj	nem	nor
+conj	enquanto	while
+conj	quando	when
+conj	porque	because
+conj	como	like
+num	dois	two
+num	duas	two
+num	três	three
+num	quatro	four
+num	cinco	five
+num	seis	six
+num	sete	seven
+num	oito	eight
+num	nove	nine
+num	dez	ten
+
+# Frases (a mais longa ganha)
+frase	de cima para baixo	from top to bottom
+frase	de baixo para cima	from bottom to top
+frase	da esquerda para a direita	from left to right
+frase	da direita para a esquerda	from right to left
+frase	de um lado para o outro	from side to side
+frase	para cima e para baixo	up and down
+frase	bola de fogo	fireball
+frase	bolas de fogo	fireballs
+frase	bola de gelo	ice ball
+frase	raio de luz	beam of light
+frase	levar dano	take damage
+frase	levando dano	taking damage
+frase	leva dano	takes damage
+frase	levar um golpe	get hit
+frase	levando um golpe	getting hit
+frase	leva um golpe	gets hit
+frase	para frente	forward
+frase	pra frente	forward
+frase	em frente	forward
+frase	para trás	backward
+frase	pra trás	backward
+frase	para cima	upward
+frase	pra cima	upward
+frase	para baixo	downward
+frase	pra baixo	downward
+frase	para a esquerda	to the left
+frase	para a direita	to the right
+frase	pra esquerda	to the left
+frase	pra direita	to the right
+frase	para o lado	to the side
+frase	de lado	sideways
+frase	de frente	facing forward
+frase	de costas	facing away
+frase	no ar	in the air
+frase	no chão	on the ground
+frase	ao chão	to the ground
+frase	até o chão	to the ground
+frase	em pé	standing
+frase	de pé	standing
+frase	de joelhos	kneeling
+frase	golpe de espada	sword strike
+frase	golpe final	finishing blow
+frase	salto mortal	somersault
+frase	chute alto	high kick
+frase	chute baixo	low kick
+frase	ataque giratório	spin attack
+frase	em círculo	in a circle
+frase	em volta	around
+frase	ao redor	around
+frase	em volta de	around
+frase	ao redor de	around
+frase	em cima de	on top of
+frase	perto de	near
+frase	longe de	far from
+frase	atrás de	behind
+frase	na frente de	in front of
+frase	em frente a	in front of
+frase	dentro de	inside
+frase	fora de	out of
+frase	através de	through
+frase	antes de	before
+frase	depois de	after
+frase	em direção a	toward
+frase	em direção ao	toward the
+frase	em direção à	toward the
+frase	de novo	again
+frase	outra vez	again
+frase	duas vezes	twice
+frase	ao mesmo tempo	at the same time
+frase	o tempo todo	all the time
+frase	com força	hard
+frase	com as duas mãos	with both hands
+frase	com uma mão	with one hand
+frase	em câmera lenta	in slow motion
+frase	bater as asas	flap the wings
+frase	bate as asas	flaps the wings
+frase	batendo as asas	flapping the wings
+frase	ficar parado	stand still
+frase	fica parado	stands still
+frase	ficando parado	standing still
+frase	pegar fogo	catch fire
+frase	pega fogo	catches fire
+frase	pegando fogo	catching fire
+frase	em chamas	on fire
+frase	cheio de	full of
+frase	um pouco	a little
+frase	pouco a pouco	little by little
+frase	de repente	suddenly
+frase	sem parar	nonstop
+frase	do chão	from the ground
+frase	se levanta	gets up
+frase	se levantando	getting up
+frase	se levantar	get up
