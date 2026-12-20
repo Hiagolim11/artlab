@@ -321,6 +321,15 @@ void PreferencesDialog::setAiServices(ApiKeyStore* keys, PixelLabClient* client)
     });
     connect(testClient_, &PixelLabClient::balanceFailed, this,
             [this](const QString& message) { aiStatus_->setText(message); });
+    // O cofre pode responder com o diálogo já aberto: o campo não editado acompanha a chave que chegou (senão
+    // "Aplicar" com o campo vazio apagaria a chave guardada).
+    shownKey_ = keys_->key();
+    connect(keys_, &ApiKeyStore::changed, this, [this] {
+        if (aiKey_->text() == shownKey_)
+            aiKey_->setText(keys_->key());
+        shownKey_ = keys_->key();
+        refreshAiStatus();
+    });
     connect(forget, &QPushButton::clicked, this, [this] {
         keys_->forget();
         aiKey_->clear();

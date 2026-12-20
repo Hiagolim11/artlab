@@ -63,6 +63,7 @@ private:
     ApiKeyStore* keys_ = nullptr;
     PixelLabClient* testClient_ = nullptr;
     QLineEdit* aiKey_ = nullptr;
+    QString shownKey_; // a chave que o campo mostrava por último (vinda do cofre)
     QLabel* aiStatus_ = nullptr;
     ThemeManager* themes_;
     QButtonGroup* cards_;

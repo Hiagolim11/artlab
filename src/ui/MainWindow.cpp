@@ -1,5 +1,8 @@
 #include "MainWindow.h"
 
+#include "AnimationStudio.h"
+#include "ApiKeyStore.h"
+#include "PixelLabClient.h"
 #include "PreferencesDialog.h"
 #include "ThemeManager.h"
 #include "ThemeWidgets.h"
@@ -45,6 +48,7 @@
 #include "TouchShell.h"
 
 #include <QActionGroup>
+#include <QButtonGroup>
 #include <QBoxLayout>
 #include <QClipboard>
 #include <QCloseEvent>
@@ -186,6 +190,17 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     showError = [this](const QString& message) {
         QMessageBox box(QMessageBox::Warning, tr("ArtLab"), message, QMessageBox::Ok, this);
         execDialog(box);
+    };
+    askDiscardStudioWork = [this] {
+        QMessageBox box(QMessageBox::Warning, tr("Estúdio de Animação"),
+                        tr("O Estúdio de Animação tem tomadas que não foram para o projeto ou uma geração em "
+                           "andamento. Descartar?"),
+                        QMessageBox::NoButton, this);
+        QPushButton* discard = box.addButton(tr("Descartar"), QMessageBox::DestructiveRole);
+        QPushButton* cancel = box.addButton(tr("Cancelar"), QMessageBox::RejectRole);
+        box.setDefaultButton(cancel);
+        execDialog(box);
+        return box.clickedButton() == discard;
     };
     askSavePath = [this](const QString& suggested) {
         return QFileDialog::getSaveFileName(this, tr("Salvar como"), suggested, fileFilter());
@@ -368,6 +383,7 @@ MainWindow::MainWindow(QWidget* parent, const MainWindowOptions& options)
     createDocks();
     createStatusBar();
     createThemeControls();
+    createStudio();
     createHelpMenu();
     if (options_.touch)
         createTouchShell();
@@ -408,6 +424,7 @@ MainWindow::~MainWindow()
     timelinePanel_->setDocument(nullptr);
     previewPanel_->setDocument(nullptr);
     tilesetPanel_->setDocument(nullptr);
+    studio_->setDocument(nullptr);
     // Ao ser destruída, a pilha de desfazer avisa "voltou ao salvo": a janela, já pela metade,
     // não pode receber esse aviso.
     releaseDocument(doc_.get());
@@ -840,7 +857,34 @@ void MainWindow::createThemeControls()
     auto* buttonMenu = new QMenu(themeButton_);
     buttonMenu->addActions(themeGroup_->actions());
     themeButton_->setMenu(buttonMenu);
-    menuBar()->setCornerWidget(themeButton_, Qt::TopRightCorner);
+
+    // Desenhar | Animar, à esquerda do botão de tema (o mesmo que Janela › Estúdio de Animação).
+    menuCorner_ = new QWidget(menuBar());
+    menuCorner_->setObjectName(QStringLiteral("menu-corner"));
+    auto* cornerLayout = new QHBoxLayout(menuCorner_);
+    cornerLayout->setContentsMargins(0, 0, 0, 0);
+    cornerLayout->setSpacing(2);
+    auto* modes = new QButtonGroup(menuCorner_);
+    auto modeButton = [&](const char* name, const QString& text, const QString& tip) {
+        auto* b = new QToolButton(menuCorner_);
+        b->setObjectName(QLatin1String(name));
+        b->setText(text);
+        b->setToolTip(tip);
+        b->setCheckable(true);
+        b->setAutoRaise(true);
+        b->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        modes->addButton(b);
+        cornerLayout->addWidget(b);
+        return b;
+    };
+    drawModeButton_ = modeButton("mode-draw", tr("Desenhar"), tr("Editor de pixels (canvas, camadas e quadros)"));
+    animateModeButton_ = modeButton("mode-animate", tr("Animar"), tr("Estúdio de Animação (F6)"));
+    drawModeButton_->setChecked(true);
+    connect(drawModeButton_, &QToolButton::clicked, this, [this] { setStudioMode(false); });
+    connect(animateModeButton_, &QToolButton::clicked, this, [this] { setStudioMode(true); });
+    cornerLayout->addSpacing(8);
+    cornerLayout->addWidget(themeButton_);
+    menuBar()->setCornerWidget(menuCorner_, Qt::TopRightCorner);
 
     connect(themes_, &ThemeManager::themeChanged, this, &MainWindow::applyTheme);
     connect(themes_, &ThemeManager::effectsLevelChanged, this, &MainWindow::applyEffectsLevel);
@@ -852,6 +896,84 @@ void MainWindow::createThemeControls()
     });
     applyTheme(themes_->current());
     applyEffectsLevel(themes_->effectsLevel());
+}
+
+void MainWindow::createStudio()
+{
+    keys_ = new ApiKeyStore(options_.memoryKeyStore ? ApiKeyStore::memoryBackend() : ApiKeyStore::systemBackend(),
+                            this);
+    pixelLab_ = new PixelLabClient(this);
+    studio_ = new AnimationStudio(keys_, pixelLab_, this);
+    studio_->hide();
+    connect(studio_, &AnimationStudio::keyRequested, this, [this] { openPreferences(true); });
+    connect(studio_, &AnimationStudio::framesAdded, this, [this](int first) {
+        timelinePanel_->setCurrentFrame(first);
+        for (const FrameTag& tag : doc_->sprite().tags()) {
+            if (tag.from != first)
+                continue;
+            const int count = tag.to - tag.from + 1;
+            statusBar()->showMessage(count == 1 ? tr("Animação '%1' adicionada (1 quadro).").arg(tag.name)
+                                                : tr("Animação '%1' adicionada (%2 quadros).").arg(tag.name).arg(count),
+                                     kStatusMs);
+            break;
+        }
+    });
+    connect(layersPanel_, &LayersPanel::currentLayerChanged, studio_, &AnimationStudio::setCurrentLayer);
+
+    QMenu* window = menuBar()->addMenu(tr("Janela"));
+    studioAction_ = window->addAction(tr("Estúdio de Animação"));
+    studioAction_->setObjectName(QStringLiteral("studio-action"));
+    studioAction_->setCheckable(true);
+    studioAction_->setShortcut(QKeySequence(Qt::Key_F6));
+    connect(studioAction_, &QAction::triggered, this, &MainWindow::setStudioMode);
+    keys_->load();
+}
+
+void MainWindow::setStudioMode(bool on)
+{
+    if (on == studioMode_) {
+        syncStudioControls();
+        return;
+    }
+    if (on) {
+        canvas_->finishInteraction();
+        setPlaying(false);
+        drawState_ = saveState();
+        for (QDockWidget* dock : findChildren<QDockWidget*>(Qt::FindDirectChildrenOnly))
+            dock->hide();
+        for (QToolBar* bar : findChildren<QToolBar*>(Qt::FindDirectChildrenOnly))
+            bar->hide();
+        drawCentral_ = takeCentralWidget(); // takeCentralWidget solta o widget: ele continua da janela
+        drawCentral_->setParent(this);
+        drawCentral_->hide();
+        setCentralWidget(studio_);
+        studio_->show();
+        if (options_.touch)
+            menuBar()->show(); // a TouchShell (com o ☰) sai junto com o canvas
+        studio_->setFocus();
+    } else {
+        QWidget* studio = takeCentralWidget();
+        studio->setParent(this);
+        studio->hide();
+        setCentralWidget(drawCentral_);
+        drawCentral_->show();
+        drawCentral_ = nullptr;
+        restoreState(drawState_);
+        if (options_.touch)
+            menuBar()->hide();
+        canvas_->setFocus();
+    }
+    studioMode_ = on;
+    syncStudioControls();
+}
+
+void MainWindow::syncStudioControls()
+{
+    {
+        const QSignalBlocker block(studioAction_);
+        studioAction_->setChecked(studioMode_);
+    }
+    (studioMode_ ? animateModeButton_ : drawModeButton_)->setChecked(true);
 }
 
 void MainWindow::createHelpMenu()
@@ -884,7 +1006,7 @@ void MainWindow::applyTheme(const Theme& theme)
     logo_->setTheme(theme);
     themeButton_->setText(tr("Tema: %1").arg(theme.name));
     // A QMenuBar só refaz a geometria dos cantos ao (re)definir o widget: o nome novo pode ser mais largo.
-    menuBar()->setCornerWidget(themeButton_, Qt::TopRightCorner);
+    menuBar()->setCornerWidget(menuCorner_, Qt::TopRightCorner);
     toolPulse_->setColor(theme.color(QStringLiteral("accent")));
     const QStringList& keys = toolIconKeys();
     for (const auto& [tool, action] : std::as_const(toolActions_)) {
@@ -1006,7 +1128,16 @@ void MainWindow::onShortcuts()
 
 void MainWindow::onPreferences()
 {
+    openPreferences(false);
+}
+
+// aiTab: abre já na aba IA (botão "Chave…" do Estúdio).
+void MainWindow::openPreferences(bool aiTab)
+{
     PreferencesDialog dialog(themes_, this);
+    dialog.setAiServices(keys_, pixelLab_);
+    if (aiTab)
+        dialog.showAiTab();
     if (execPreferences(dialog) == QDialog::Accepted)
         canvas_->setPenOnly(loadPenOnly());
 }
@@ -1079,6 +1210,8 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc)
     tilesetPanel_->setDocument(doc_.get());
     tilesetPanel_->setCurrentLayer(layersPanel_->currentLayer());
     tilesetPanel_->setCurrentFrame(timelinePanel_->currentFrame());
+    studio_->setDocument(doc_.get()); // tomadas e geração do documento que sai são descartadas
+    studio_->setCurrentLayer(layersPanel_->currentLayer());
     player_.setDurations(frameDurations(doc_->sprite()));
     player_.setFrame(0);
     connect(doc_.get(), &Document::framesChanged, this, [this] {
@@ -1690,6 +1823,8 @@ void MainWindow::updateZoomLabel(int zoom)
 
 bool MainWindow::maybeSave()
 {
+    if (studio_->hasPendingWork() && !askDiscardStudioWork())
+        return false;
     if (!doc_ || !doc_->isModified())
         return true;
     switch (askSaveChanges(doc_->displayName())) {
@@ -1811,7 +1946,7 @@ void MainWindow::closeEvent(QCloseEvent* ev)
     if (!options_.touch) {
         QSettings settings;
         settings.setValue(kGeometryKey, saveGeometry());
-        settings.setValue(kStateKey, saveState());
+        settings.setValue(kStateKey, studioMode_ ? drawState_ : saveState()); // docks como no modo Desenhar
     }
     recovery_->clear();
     ev->accept();

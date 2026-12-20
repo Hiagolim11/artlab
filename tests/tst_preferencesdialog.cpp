@@ -222,6 +222,72 @@ private slots:
         keys.forget();
     }
 
+    // O cofre do sistema responde depois (às vezes pede a senha do chaveiro): a chave chega com o diálogo aberto.
+    void aiLateKeyNotForgotten()
+    {
+        struct LateBackend : ApiKeyStore::Backend
+        {
+            std::function<void(bool, const QString&)>* pending;
+            QString* stored;
+            void read(std::function<void(bool, const QString&)> done) override { *pending = std::move(done); }
+            void write(const QString& key, std::function<void(bool)> done) override
+            {
+                *stored = key;
+                done(true);
+            }
+            void remove(std::function<void(bool)> done) override
+            {
+                stored->clear();
+                done(true);
+            }
+        };
+        std::function<void(bool, const QString&)> pending;
+        QString stored = QStringLiteral("pl-saved");
+        auto backend = std::make_unique<LateBackend>();
+        backend->pending = &pending;
+        backend->stored = &stored;
+        ApiKeyStore keys(std::move(backend));
+        keys.load();
+        PixelLabClient client;
+        PreferencesDialog d(themes_.get());
+        d.setAiServices(&keys, &client);
+        auto* key = d.findChild<QLineEdit*>(QStringLiteral("ai-key"));
+        QCOMPARE(key->text(), QString());
+        QVERIFY(pending);
+        pending(true, QStringLiteral("pl-saved"));
+        QCOMPARE(key->text(), QStringLiteral("pl-saved")); // campo não editado acompanha a chave que chegou
+        QCOMPARE(d.findChild<QLabel*>(QStringLiteral("ai-status"))->text(),
+                 QStringLiteral("Chave salva no cofre do sistema."));
+        button(d, QStringLiteral("Aplicar"))->click();
+        QCOMPARE(keys.key(), QStringLiteral("pl-saved"));
+        QCOMPARE(stored, QStringLiteral("pl-saved"));
+    }
+
+    void aiEditedFieldKeptWhenKeyArrives()
+    {
+        struct LateBackend : ApiKeyStore::Backend
+        {
+            std::function<void(bool, const QString&)>* pending;
+            void read(std::function<void(bool, const QString&)> done) override { *pending = std::move(done); }
+            void write(const QString&, std::function<void(bool)> done) override { done(true); }
+            void remove(std::function<void(bool)> done) override { done(true); }
+        };
+        std::function<void(bool, const QString&)> pending;
+        auto backend = std::make_unique<LateBackend>();
+        backend->pending = &pending;
+        ApiKeyStore keys(std::move(backend));
+        keys.load();
+        PixelLabClient client;
+        PreferencesDialog d(themes_.get());
+        d.setAiServices(&keys, &client);
+        auto* key = d.findChild<QLineEdit*>(QStringLiteral("ai-key"));
+        key->setText(QStringLiteral("pl-typed"));
+        pending(true, QStringLiteral("pl-saved"));
+        QCOMPARE(key->text(), QStringLiteral("pl-typed")); // o que a pessoa colou não some
+        button(d, QStringLiteral("Aplicar"))->click();
+        QCOMPARE(keys.key(), QStringLiteral("pl-typed"));
+    }
+
     void aiTestShowsBalance()
     {
         TestApiServer server;

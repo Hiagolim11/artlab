@@ -1,9 +1,12 @@
 #include <QtTest>
 
+#include <QBuffer>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QDockWidget>
 #include <QLabel>
+#include <QLineEdit>
+#include <QTabWidget>
 #include <QListWidget>
 #include <QMenu>
 #include <QPointingDevice>
@@ -74,6 +77,10 @@
 #include "TouchShell.h"
 #include "UiMode.h"
 #include "TestHttpServer.h"
+#include "TestApiServer.h"
+#include "AnimationStudio.h"
+#include "ApiKeyStore.h"
+#include "PixelLabClient.h"
 
 namespace {
 void paint(Document& doc, QPoint from, QPoint to, QRgb color = qRgba(255, 0, 0, 255))
@@ -124,6 +131,26 @@ QAction* undoAction(QWidget* w)
             return a;
     return nullptr;
 }
+
+// Resposta de uma animação pronta do PixelLab falso: 2 quadros 20×20 com um pixel quase vermelho.
+QByteArray studioCompletedJob()
+{
+    QImage img(20, 20, QImage::Format_ARGB32);
+    img.fill(Qt::transparent);
+    img.setPixel(0, 0, qRgba(240, 20, 10, 255));
+    QByteArray bytes;
+    QBuffer buf(&bytes);
+    buf.open(QIODevice::WriteOnly);
+    img.save(&buf, "PNG");
+    const QJsonObject frame{{"type", "base64"}, {"base64", QString::fromLatin1(bytes.toBase64())}, {"format", "png"}};
+    return QJsonDocument(QJsonObject{{"id", "j1"},
+                                     {"status", "completed"},
+                                     {"last_response", QJsonObject{{"images", QJsonArray{frame, frame}}}}})
+        .toJson(QJsonDocument::Compact);
+}
+const QByteArray kStudioSubmitted = R"({"background_job_id":"j1","status":"processing"})";
+const QByteArray kStudioProcessing = R"({"id":"j1","status":"processing"})";
+const QByteArray kStudioBalance = R"({"subscription":{"status":"active","generations":12,"total":40}})";
 
 QPoint at(MainWindow& w, QPoint pixel)
 {
@@ -304,6 +331,7 @@ private slots:
         settings.remove(QStringLiteral("aparencia"));
         settings.remove(QStringLiteral("interface"));
         QDir(RecoverySession::defaultDir()).removeRecursively();
+        ApiKeyStore(ApiKeyStore::memoryBackend()).forget(); // o cofre de teste é um só no processo
     }
 
     // ---- Modo toque ----
@@ -799,7 +827,7 @@ private slots:
         QStringList titles;
         for (QAction* a : w.menuBar()->actions())
             titles << a->text();
-        QCOMPARE(titles, (QStringList{"Arquivo", "Editar", "Imagem", "Quadro", "Tilemap", "Ver", "Ajuda"}));
+        QCOMPARE(titles, (QStringList{"Arquivo", "Editar", "Imagem", "Quadro", "Tilemap", "Ver", "Janela", "Ajuda"}));
         for (const char* t : {"Novo…", "Abrir…", "Salvar", "Salvar como…", "Sair", "Ajustar à janela", "100%",
                               "Grade de pixel", "Lápis", "Borracha", "Balde", "Linha", "Retângulo", "Elipse",
                               "Seleção", "Mover", "Conta-gotas", "Desfazer", "Refazer", "Recortar", "Copiar",
@@ -3454,6 +3482,335 @@ private slots:
         QVERIFY2(exportGif(doc.sprite(), base + QStringLiteral(".gif"), options, &error), qPrintable(error));
     }
 
+    // ---- Estúdio de Animação ----
+
+    static MainWindowOptions studioOptions(bool touch = false)
+    {
+        MainWindowOptions o;
+        o.memoryKeyStore = true;
+        o.touch = touch;
+        return o;
+    }
+    // Liga o Estúdio da janela ao PixelLab falso, com chave, e pinta um personagem 8×12 no quadro 0.
+    static void prepareStudio(MainWindow& w, TestApiServer& server, QList<TestApiServer::Reply> polls)
+    {
+        server.on(QStringLiteral("GET /v2/balance"), {{200, kStudioBalance}});
+        server.on(QStringLiteral("POST /v2/animate-with-text-v3"), {{200, kStudioSubmitted}});
+        server.on(QStringLiteral("GET /v2/background-jobs/j1"), std::move(polls));
+        server.on(QStringLiteral("DELETE /v2/background-jobs/j1"), {{200, "{}"}});
+        w.pixelLab()->setBaseUrl(server.base());
+        w.pixelLab()->setPollInterval(20);
+        w.apiKeys()->setKey(QStringLiteral("pl-k"));
+        w.studio()->confirmCost = [](const QString&) { return true; };
+        w.studio()->showError = [](const QString& m) { QFAIL(qPrintable(m)); };
+        Document& doc = *w.document();
+        for (int y = 10; y < 22; ++y)
+            paint(doc, {12, y}, {19, y});
+    }
+    // Mostra a janela no modo Animar (o quadro base do Estúdio se atualiza com ele à vista) e pede "andar".
+    static void startWalk(MainWindow& w)
+    {
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.setStudioMode(true);
+        w.studio()->findChild<QToolButton*>(QStringLiteral("studio-action-andar"))->click();
+        auto* gen = w.studio()->findChild<QPushButton*>(QStringLiteral("studio-generate-ai"));
+        QVERIFY2(gen->isEnabled(), qPrintable(w.studio()->findChild<QLabel*>(QStringLiteral("studio-ai-reason"))->text()));
+        gen->click();
+    }
+    static void makeTake(MainWindow& w, TestApiServer& server)
+    {
+        prepareStudio(w, server, {{200, studioCompletedJob()}});
+        startWalk(w);
+        QTRY_COMPARE(int(w.studio()->takes().size()), 1);
+    }
+
+    void studioModeSwapsCentralAndRestores()
+    {
+        MainWindow w(nullptr, studioOptions());
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QList<QDockWidget*> docks;
+        for (QDockWidget* d : w.findChildren<QDockWidget*>())
+            if (d->isVisible())
+                docks << d;
+        QVERIFY(!docks.isEmpty());
+        QCOMPARE(w.centralWidget(), w.canvas());
+        QVERIFY(!w.studioMode());
+        QVERIFY(!w.studio()->isVisible());
+
+        w.setStudioMode(true);
+        QVERIFY(w.studioMode());
+        QCOMPARE(w.centralWidget(), w.studio());
+        QVERIFY(w.studio()->isVisible());
+        QVERIFY(!w.canvas()->isVisible());
+        QCOMPARE(w.findChild<CanvasView*>(), w.canvas()); // o canvas continua da janela
+        for (QDockWidget* d : w.findChildren<QDockWidget*>())
+            QVERIFY2(!d->isVisible(), qPrintable(d->objectName()));
+        for (QToolBar* t : w.findChildren<QToolBar*>())
+            QVERIFY2(!t->isVisible(), qPrintable(t->objectName()));
+
+        w.setStudioMode(false);
+        QVERIFY(!w.studioMode());
+        QCOMPARE(w.centralWidget(), w.canvas());
+        QVERIFY(w.canvas()->isVisible());
+        QVERIFY(!w.studio()->isVisible());
+        QCOMPARE(w.findChild<AnimationStudio*>(), w.studio());
+        for (QDockWidget* d : docks)
+            QVERIFY2(d->isVisible(), qPrintable(d->objectName()));
+        QVERIFY(w.findChild<QToolBar*>()->isVisible());
+        QCOMPARE(w.focusWidget(), w.canvas());
+    }
+
+    void touchStudioSwapsShell()
+    {
+        MainWindow w(nullptr, studioOptions(true));
+        showAt(w, {900, 700});
+        TouchShell* shell = shellOf(w);
+        QVERIFY(shell);
+        QVERIFY(!w.menuBar()->isVisible());
+        w.setStudioMode(true);
+        QCOMPARE(w.centralWidget(), w.studio());
+        QVERIFY(!shell->isVisible());
+        QVERIFY(w.menuBar()->isVisible()); // os botões Desenhar | Animar ficam na barra de menus
+        w.setStudioMode(false);
+        QCOMPARE(w.centralWidget(), shell);
+        QVERIFY(shell->isVisible());
+        QVERIFY(!w.menuBar()->isVisible());
+    }
+
+    void f6TogglesStudio()
+    {
+        MainWindow w(nullptr, studioOptions());
+        QVERIFY(showActive(w));
+        auto* action = w.findChild<QAction*>(QStringLiteral("studio-action"));
+        QVERIFY(action);
+        QCOMPARE(action->text(), QStringLiteral("Estúdio de Animação"));
+        QVERIFY(action->isCheckable());
+        QCOMPARE(action->shortcut(), QKeySequence(Qt::Key_F6));
+        QStringList menus;
+        for (QAction* m : w.menuBar()->actions())
+            menus << QString(m->text()).remove(QLatin1Char('&'));
+        QVERIFY(menus.contains(QStringLiteral("Janela")));
+        QCOMPARE(menus.indexOf(QStringLiteral("Janela")) + 1, menus.indexOf(QStringLiteral("Ajuda")));
+
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_F6);
+        QVERIFY(w.studioMode());
+        QVERIFY(action->isChecked());
+        QTest::keyClick(QApplication::focusWidget() ? QApplication::focusWidget() : &w, Qt::Key_F6);
+        QVERIFY(!w.studioMode());
+        QVERIFY(!action->isChecked());
+
+        QList<ShortcutEntry> seen;
+        w.askShortcuts = [&](const QList<ShortcutEntry>& entries) -> std::optional<QList<ShortcutEntry>> {
+            seen = entries;
+            return std::nullopt;
+        };
+        findAction(&w, QStringLiteral("Atalhos de teclado…"))->trigger();
+        QCOMPARE(entryFor(seen, QStringLiteral("Janela › Estúdio de Animação")).defaults,
+                 QList<QKeySequence>{QKeySequence(Qt::Key_F6)});
+    }
+
+    void modeButtonsFollow()
+    {
+        MainWindow w(nullptr, studioOptions());
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* draw = w.findChild<QToolButton*>(QStringLiteral("mode-draw"));
+        auto* animate = w.findChild<QToolButton*>(QStringLiteral("mode-animate"));
+        auto* theme = w.findChild<QToolButton*>(QStringLiteral("themeButton"));
+        auto* action = w.findChild<QAction*>(QStringLiteral("studio-action"));
+        QVERIFY(draw && animate && theme && action);
+        QCOMPARE(draw->text(), QStringLiteral("Desenhar"));
+        QCOMPARE(animate->text(), QStringLiteral("Animar"));
+        QVERIFY(draw->isVisible() && animate->isVisible() && theme->isVisible());
+        const auto x = [&w](QWidget* b) { return b->mapTo(&w, QPoint()).x(); };
+        QVERIFY(x(draw) < x(animate));
+        QVERIFY(x(animate) < x(theme));
+        QVERIFY(x(draw) > w.width() / 2); // canto direito
+        QVERIFY(draw->isChecked() && !animate->isChecked());
+
+        animate->click();
+        QVERIFY(w.studioMode());
+        QVERIFY(animate->isChecked() && !draw->isChecked() && action->isChecked());
+        animate->click(); // exclusivos: clicar no marcado não sai
+        QVERIFY(w.studioMode());
+        QVERIFY(animate->isChecked());
+        draw->click();
+        QVERIFY(!w.studioMode());
+        QVERIFY(draw->isChecked() && !animate->isChecked() && !action->isChecked());
+        action->trigger();
+        QVERIFY(w.studioMode());
+        QVERIFY(animate->isChecked() && !draw->isChecked());
+        w.setStudioMode(false);
+        QVERIFY(draw->isChecked() && !animate->isChecked() && !action->isChecked());
+    }
+
+    void studioGetsNewDocument()
+    {
+        MainWindow w(nullptr, studioOptions());
+        TestApiServer server;
+        QVERIFY(server.listen());
+        makeTake(w, server);
+        w.askSaveChanges = [](const QString&) { return QMessageBox::Discard; };
+        w.askDiscardStudioWork = [] { return true; };
+        QVERIFY(w.newSprite(NewSpriteOptions{}));
+        QVERIFY(w.studio()->takes().empty());
+        QVERIFY(!w.studio()->hasPendingWork());
+        // O Estúdio trabalha no documento novo: o quadro base vazio bloqueia a IA.
+        w.studio()->findChild<QToolButton*>(QStringLiteral("studio-action-andar"))->setChecked(true);
+        QVERIFY(!w.studio()->findChild<QPushButton*>(QStringLiteral("studio-generate-ai"))->isEnabled());
+        QVERIFY(w.studio()->findChild<QLabel*>(QStringLiteral("studio-ai-reason"))->text().contains(QStringLiteral("vazio")));
+    }
+
+    void pendingWorkAsksBeforeNew()
+    {
+        MainWindow w(nullptr, studioOptions());
+        TestApiServer server;
+        QVERIFY(server.listen());
+        makeTake(w, server);
+        int asked = 0;
+        bool discard = false;
+        w.askDiscardStudioWork = [&] {
+            ++asked;
+            return discard;
+        };
+        w.askSaveChanges = [](const QString&) { return QMessageBox::Discard; };
+        Document* before = w.document();
+        QVERIFY(!w.newSprite(NewSpriteOptions{}));
+        QCOMPARE(asked, 1);
+        QCOMPARE(w.document(), before);
+        QCOMPARE(int(w.studio()->takes().size()), 1);
+
+        discard = true;
+        QVERIFY(w.newSprite(NewSpriteOptions{}));
+        QCOMPARE(asked, 2);
+        QVERIFY(w.studio()->takes().empty());
+        QVERIFY(w.newSprite(NewSpriteOptions{})); // nada pendente: não pergunta
+        QCOMPARE(asked, 2);
+    }
+
+    void discardCancelsGeneration()
+    {
+        MainWindow w(nullptr, studioOptions());
+        TestApiServer server;
+        QVERIFY(server.listen());
+        prepareStudio(w, server, {{200, kStudioProcessing}});
+        startWalk(w);
+        QTRY_VERIFY(server.count(QStringLiteral("GET /v2/background-jobs/j1")) >= 1);
+        QVERIFY(w.studio()->hasPendingWork());
+        w.askSaveChanges = [](const QString&) { return QMessageBox::Discard; };
+        int asked = 0;
+        w.askDiscardStudioWork = [&] {
+            ++asked;
+            return true;
+        };
+        QVERIFY(w.newSprite(NewSpriteOptions{}));
+        QCOMPARE(asked, 1);
+        QTRY_COMPARE(server.count(QStringLiteral("DELETE /v2/background-jobs/j1")), 1);
+        QVERIFY(!w.studio()->hasPendingWork());
+    }
+
+    void framesAddedMovesTimeline()
+    {
+        MainWindow w(nullptr, studioOptions());
+        TestApiServer server;
+        QVERIFY(server.listen());
+        makeTake(w, server);
+        QVERIFY(w.studioMode());
+        QCOMPARE(w.document()->sprite().frameCount(), 1);
+        w.studio()->findChild<QPushButton*>(QStringLiteral("studio-add"))->click();
+        QCOMPARE(w.document()->sprite().frameCount(), 3);
+        QCOMPARE(w.timelinePanel()->currentFrame(), 1);
+        QCOMPARE(w.canvas()->currentFrame(), 1);
+        QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Animação 'andar' adicionada (2 quadros)."));
+        QVERIFY(w.studio()->takes().empty());
+    }
+
+    void studioUsesCurrentLayer()
+    {
+        MainWindow w(nullptr, studioOptions());
+        TestApiServer server;
+        QVERIFY(server.listen());
+        makeTake(w, server);
+        w.setStudioMode(false);
+        QTest::mouseClick(w.layersPanel()->findChild<QPushButton*>(QStringLiteral("addLayerButton")), Qt::LeftButton);
+        QCOMPARE(w.document()->sprite().layerCount(), 2);
+        QCOMPARE(w.layersPanel()->currentLayer(), 1);
+        w.setStudioMode(true);
+        w.studio()->findChild<QPushButton*>(QStringLiteral("studio-add"))->click();
+        QCOMPARE(w.document()->sprite().layerCount(), 2); // foi para a camada atual, sem criar "Animação"
+        QVERIFY(!w.document()->sprite().cel(1, 1).isNull());
+        QVERIFY(w.document()->sprite().cel(0, 1).isNull());
+    }
+
+    void keyButtonOpensAiPreferences()
+    {
+        MainWindow w(nullptr, studioOptions());
+        QString tab;
+        int opened = 0;
+        w.execPreferences = [&](PreferencesDialog& d) {
+            ++opened;
+            auto* tabs = d.findChild<QTabWidget*>();
+            tab = tabs ? tabs->tabText(tabs->currentIndex()) : QString();
+            d.findChild<QLineEdit*>(QStringLiteral("ai-key"))->setText(QStringLiteral("  pl-nova\n"));
+            d.accept();
+            return int(QDialog::Accepted);
+        };
+        w.studio()->findChild<QPushButton*>(QStringLiteral("studio-key"))->click();
+        QCOMPARE(opened, 1);
+        QCOMPARE(tab, QStringLiteral("IA"));
+        QCOMPARE(w.apiKeys()->key(), QStringLiteral("pl-nova"));
+        // Preferências pelo menu também têm a aba IA (abre na Aparência).
+        bool hasKeyField = false;
+        w.execPreferences = [&](PreferencesDialog& d) {
+            ++opened;
+            auto* tabs = d.findChild<QTabWidget*>();
+            tab = tabs ? tabs->tabText(tabs->currentIndex()) : QString();
+            hasKeyField = d.findChild<QLineEdit*>(QStringLiteral("ai-key")) != nullptr;
+            return int(QDialog::Rejected);
+        };
+        findAction(&w, QStringLiteral("Preferências…"))->trigger();
+        QCOMPARE(opened, 2);
+        QVERIFY(hasKeyField);
+        QCOMPARE(tab, QStringLiteral("Aparência"));
+    }
+
+    void balanceFetchedOnlyInStudio()
+    {
+        MainWindow w(nullptr, studioOptions());
+        TestApiServer server;
+        QVERIFY(server.listen());
+        server.on(QStringLiteral("GET /v2/balance"), {{200, kStudioBalance}});
+        w.pixelLab()->setBaseUrl(server.base());
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.apiKeys()->setKey(QStringLiteral("pl-k"));
+        QTest::qWait(100);
+        QCOMPARE(server.count(QStringLiteral("GET /v2/balance")), 0); // quem só desenha não fala com o PixelLab
+        w.setStudioMode(true);
+        QTRY_COMPARE(server.count(QStringLiteral("GET /v2/balance")), 1);
+        QCOMPARE(server.requests.last().headers.value("authorization"), QByteArray("Bearer pl-k"));
+    }
+
+    void closingInStudioKeepsDockLayout()
+    {
+        {
+            MainWindow w(nullptr, studioOptions());
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            w.setStudioMode(true);
+            QVERIFY(w.close());
+        }
+        MainWindow w(nullptr, studioOptions());
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(!w.studioMode());
+        QVERIFY(w.findChild<QToolBar*>()->isVisible());
+        QVERIFY(w.timelinePanel()->isVisible());
+        QVERIFY(w.layersPanel()->isVisible());
+    }
+
     void screenshotThemes()
     {
         const QString dir = qEnvironmentVariable("ARTLAB_SCREENSHOT_DIR");
@@ -3468,6 +3825,12 @@ private slots:
             w.themes()->setTheme(QLatin1String(id));
             QTest::qWait(400);
             QVERIFY(w.grab().save(dir + QStringLiteral("/%1.png").arg(QLatin1String(id))));
+        }
+        w.setStudioMode(true); // modo Animar, sem chave
+        for (const char* id : {"cripta", "grimorio"}) {
+            w.themes()->setTheme(QLatin1String(id));
+            QTest::qWait(400);
+            QVERIFY(w.grab().save(dir + QStringLiteral("/janela-estudio-%1.png").arg(QLatin1String(id))));
         }
     }
 };

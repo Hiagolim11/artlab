@@ -157,6 +157,10 @@ private slots:
 
     void showsBalance()
     {
+        QTest::qWait(50);
+        QCOMPARE(server->count(QStringLiteral("GET /v2/balance")), 0); // fechado, não fala com o PixelLab
+        studio->show();
+        QVERIFY(QTest::qWaitForWindowExposed(studio.get()));
         auto* balance = child<QLabel>(QStringLiteral("studio-balance"));
         QTRY_COMPARE(balance->text(), QStringLiteral("PixelLab: 12 gerações"));
         QVERIFY(!balance->isHidden());
@@ -225,6 +229,8 @@ private slots:
 
     void chipUsedWhenTextEmpty()
     {
+        studio->show();
+        QVERIFY(QTest::qWaitForWindowExposed(studio.get()));
         QTRY_COMPARE(child<QLabel>(QStringLiteral("studio-balance"))->text(), QStringLiteral("PixelLab: 12 gerações"));
         generateWalk();
         QCOMPARE(confirms, 1);

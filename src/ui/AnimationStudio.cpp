@@ -19,6 +19,7 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QShowEvent>
 #include <QSpinBox>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -323,16 +324,18 @@ void AnimationStudio::showEvent(QShowEvent* ev)
     QWidget::showEvent(ev);
     if (baseDirty_)
         refreshBase();
+    if (!ev->spontaneous() && keys_->hasKey())
+        client_->fetchBalance(); // saldo atualizado a cada vez que o Estúdio abre
 }
 
 void AnimationStudio::onKeyChanged()
 {
     client_->setApiKey(keys_->key());
     balanceLabel_->setVisible(keys_->hasKey() && !balanceLabel_->text().isEmpty());
-    if (keys_->hasKey())
-        client_->fetchBalance();
-    else
+    if (!keys_->hasKey())
         balance_.reset();
+    else if (isVisible()) // fechado, não fala com o PixelLab: o saldo vem ao abrir (showEvent)
+        client_->fetchBalance();
     updateAiState();
 }
 
